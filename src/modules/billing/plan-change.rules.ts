@@ -1,12 +1,16 @@
 import { BillingCycle, BillingModule, PlanScope } from '@prisma/client';
 
-/** Immediate and prorated, or deferred to the period end. */
+/**
+ * When the change takes effect: UPGRADE = now, DOWNGRADE = at the period end.
+ * (A same-price SWITCH is "now" too, with nothing to charge.)
+ */
 export type ChangeDirection = 'UPGRADE' | 'DOWNGRADE';
 
 /**
  * What the change means to the customer. A SWITCH (Make Food Count ↔ Saveful
- * Connect) is billed like a downgrade — deferred to the period end — but is
- * neither a step up nor down, so it is worded differently.
+ * Connect, or another plan at the same price) is neither a step up nor down, so
+ * it is worded differently: at the same price it applies now with nothing to
+ * charge; to a cheaper plan it waits for the period end.
  */
 export type ChangeKind = 'UPGRADE' | 'DOWNGRADE' | 'SWITCH';
 
@@ -30,12 +34,13 @@ const MODULE_RANK: Record<BillingModule, number> = {
  * confirmation dialog always describes what will actually happen.
  *
  * Within one scope the module decides first:
- *   - gaining a module (→ COMPLETE) is an immediate, prorated upgrade
+ *   - gaining a module (→ COMPLETE) is an immediate upgrade; on the same cycle
+ *     only the prorated difference is charged and the renewal date stays
  *   - losing one (COMPLETE →) waits for the period end
- *   - MFC ↔ CONNECT is a switch, also at the period end, so the org keeps
- *     what it paid for this period
+ *   - MFC ↔ CONNECT at the same price switches now, with nothing charged
  * Same module (e.g. legacy Single Site + → Saveful Connect), or a move between
- * single and multi site, falls back to the monthly list price, then the cycle.
+ * single and multi site, falls back to the monthly list price, then the cycle;
+ * two plans at the same price and cycle switch now too.
  *
  * Returns null when nothing would change.
  */
@@ -53,7 +58,16 @@ export function resolvePlanChange(params: {
     const rankDelta = MODULE_RANK[newPlan.module] - MODULE_RANK[currentPlan.module];
     if (rankDelta > 0) return { direction: 'UPGRADE', kind: 'UPGRADE' };
     if (rankDelta < 0) return { direction: 'DOWNGRADE', kind: 'DOWNGRADE' };
-    return { direction: 'DOWNGRADE', kind: 'SWITCH' };
+
+    // MFC ↔ CONNECT: a pricier module is charged the difference now, a cheaper
+    // one waits for the period end, and the same price swaps today for nothing.
+    const priceDelta = tierAmount(newPlan) - tierAmount(currentPlan);
+    if (priceDelta > 0) return { direction: 'UPGRADE', kind: 'UPGRADE' };
+    if (priceDelta < 0) return { direction: 'DOWNGRADE', kind: 'SWITCH' };
+    if (currentCycle === newCycle) return { direction: 'UPGRADE', kind: 'SWITCH' };
+    return newCycle === BillingCycle.ANNUAL
+      ? { direction: 'UPGRADE', kind: 'UPGRADE' }
+      : { direction: 'DOWNGRADE', kind: 'DOWNGRADE' };
   }
 
   const tierDelta = tierAmount(newPlan) - tierAmount(currentPlan);
@@ -63,9 +77,9 @@ export function resolvePlanChange(params: {
   // Same tier price: only the cycle can differ. Annual prepays, so it applies now.
   if (currentPlan.id === newPlan.id && currentCycle === newCycle) return null;
   if (currentCycle === newCycle) {
-    // Two different plans at the same price and module (legacy → new at equal
-    // price): treat like a switch so nobody pays twice in one period.
-    return { direction: 'DOWNGRADE', kind: 'SWITCH' };
+    // Two different plans at the same price and module (legacy Single Site →
+    // Saveful Connect): swap today, nothing charged, renewal date unchanged.
+    return { direction: 'UPGRADE', kind: 'SWITCH' };
   }
   return newCycle === BillingCycle.ANNUAL
     ? { direction: 'UPGRADE', kind: 'UPGRADE' }

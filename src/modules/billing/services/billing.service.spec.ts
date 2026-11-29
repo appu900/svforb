@@ -103,7 +103,13 @@ describe('BillingService (modular billing)', () => {
       },
       paymentMethods: { list: jest.fn().mockResolvedValue({ data: options.hasCard ? [{ id: 'pm_1' }] : [] }) },
       subscriptionSchedules: { release: jest.fn() },
-      invoices: { createPreview: jest.fn() },
+      invoices: {
+        createPreview: jest.fn().mockResolvedValue({
+          amount_due: 2000,
+          currency: 'aud',
+          period_end: Math.floor(Date.UTC(2026, 11, 20) / 1000),
+        }),
+      },
     };
     const stripeService = { stripe, ensureCustomer: jest.fn().mockResolvedValue('cus_1') };
     const config = { get: jest.fn((_key: string, fallback?: string) => fallback) };
@@ -210,11 +216,55 @@ describe('BillingService (modular billing)', () => {
     });
   });
 
-  describe('switching modules', () => {
-    it('Make Food Count → Saveful Connect previews as a switch with nothing due', async () => {
-      const { service } = build({ orgSub: liveSub(MFC_SINGLE) });
+  describe('switching modules (same price)', () => {
+    it('previews as a switch that applies now with nothing due, without asking Stripe', async () => {
+      const { service, stripe } = build({ orgSub: liveSub(MFC_SINGLE) });
       const preview = await service.previewPlanChange(admin(), { planId: CONNECT_SINGLE.id } as never);
-      expect(preview).toMatchObject({ direction: 'DOWNGRADE', changeType: 'SWITCH', amountDueToday: 0 });
+      expect(preview).toMatchObject({ direction: 'UPGRADE', changeType: 'SWITCH', amountDueToday: 0 });
+      expect(preview.nextBillingDate).toEqual(new Date('2026-12-20T00:00:00Z'));
+      expect(stripe.invoices.createPreview).not.toHaveBeenCalled();
+    });
+
+    it('swaps the plan today: no proration, no new billing date', async () => {
+      const { service, stripe, prisma } = build({ orgSub: liveSub(MFC_SINGLE) });
+      const result = await service.changePlan(admin(), { planId: CONNECT_SINGLE.id } as never);
+      expect(result).toMatchObject({ type: 'UPGRADED', changeType: 'SWITCH', planId: CONNECT_SINGLE.id });
+      const params = stripe.subscriptions.update.mock.calls[0][1];
+      expect(params.proration_behavior).toBe('none');
+      expect(params.billing_cycle_anchor).toBeUndefined();
+      expect(stripe.subscriptionSchedules.release).not.toHaveBeenCalled();
+      expect(prisma.orgSubscription.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ planId: CONNECT_SINGLE.id }) }),
+      );
+    });
+  });
+
+  describe('upgrading a paid plan', () => {
+    it('same cycle: bills only the difference now and keeps the renewal date', async () => {
+      const { service, stripe } = build({ orgSub: liveSub(CONNECT_SINGLE), hasCard: true });
+      const result = await service.changePlan(admin(), { planId: COMPLETE_SINGLE.id } as never);
+      const params = stripe.subscriptions.update.mock.calls[0][1];
+      expect(params.proration_behavior).toBe('always_invoice');
+      expect(params.billing_cycle_anchor).toBeUndefined();
+      expect(result.message).toContain('renewal date stays the same');
+    });
+
+    it('same cycle: previews the prorated difference, renewing on the current date', async () => {
+      const { service, stripe } = build({ orgSub: liveSub(CONNECT_SINGLE), hasCard: true });
+      const preview = await service.previewPlanChange(admin(), { planId: COMPLETE_SINGLE.id } as never);
+      const details = stripe.invoices.createPreview.mock.calls[0][0].subscription_details;
+      expect(details.proration_behavior).toBe('always_invoice');
+      expect(details.billing_cycle_anchor).toBeUndefined();
+      expect(preview).toMatchObject({ direction: 'UPGRADE', changeType: 'UPGRADE', amountDueToday: 20 });
+      expect(preview.nextBillingDate).toEqual(new Date('2026-12-20T00:00:00Z'));
+    });
+
+    it('monthly → annual: a new yearly period starts today', async () => {
+      const { service, stripe } = build({ orgSub: liveSub(CONNECT_SINGLE), hasCard: true });
+      await service.changePlan(admin(), { planId: COMPLETE_SINGLE.id, billingCycle: BillingCycle.ANNUAL } as never);
+      const params = stripe.subscriptions.update.mock.calls[0][1];
+      expect(params.billing_cycle_anchor).toBe('now');
+      expect(params.proration_behavior).toBe('always_invoice');
     });
   });
 

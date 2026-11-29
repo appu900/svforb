@@ -225,7 +225,7 @@ export class BillingService {
 
     const result =
       change.direction === 'UPGRADE'
-        ? await this.applyImmediateChange(sub, newPlan, targetCycle, priceData, quantity)
+        ? await this.applyImmediateChange(sub, newPlan, targetCycle, priceData, quantity, change.kind)
         : await this.scheduleChangeAtPeriodEnd(
             sub,
             newPlan,
@@ -280,6 +280,24 @@ export class BillingService {
       };
     }
 
+    // Same price (Make Food Count ↔ Saveful Connect): swaps today, nothing to
+    // bill, and the renewal date stays.
+    if (change.kind === 'SWITCH') {
+      return {
+        direction: change.direction,
+        changeType: change.kind,
+        currency,
+        amountDueToday: 0,
+        recurringAmount,
+        effectiveAt: new Date(),
+        nextBillingDate: sub.currentPeriodEnd,
+        planDisplayName: newPlan.displayName,
+        billingCycle: targetCycle,
+        requiresPaymentMethod: false,
+        endsTrialEarly: false,
+      };
+    }
+
     const stripeSub = await this.stripeService.stripe.subscriptions.retrieve(
       sub.stripeSubscriptionId,
     );
@@ -292,6 +310,7 @@ export class BillingService {
     // anchors the first paid period to today, so billing_cycle_anchor would
     // conflict with the still-open trial_end.
     const isTrialing = stripeSub.status === 'trialing';
+    const sameCycle = targetCycle === sub.billingCycle;
 
     // Moving to another plan that has a trial (Saveful Connect → Complete)
     // keeps the trial running, so nothing is billed and no card is needed.
@@ -324,11 +343,18 @@ export class BillingService {
             trial_end: 'now',
             proration_behavior: 'none',
           }
-        : {
-            items: [{ id: itemId, price_data: priceData, quantity }],
-            billing_cycle_anchor: 'now',
-            proration_behavior: 'create_prorations',
-          };
+        : sameCycle
+          ? {
+              // Only the difference for the rest of this period; renewal date unchanged.
+              items: [{ id: itemId, price_data: priceData, quantity }],
+              proration_behavior: 'always_invoice',
+            }
+          : {
+              // A new billing interval starts a new period today (Stripe requires it).
+              items: [{ id: itemId, price_data: priceData, quantity }],
+              billing_cycle_anchor: 'now',
+              proration_behavior: 'create_prorations',
+            };
 
     let preview: Stripe.Invoice;
     try {
@@ -348,7 +374,13 @@ export class BillingService {
       amountDueToday: (preview.amount_due ?? 0) / 100,
       recurringAmount,
       effectiveAt: new Date(),
-      nextBillingDate: preview.period_end ? new Date(preview.period_end * 1000) : null,
+      // Same cycle keeps the renewal date; a new interval starts its period today.
+      nextBillingDate:
+        sameCycle && !isTrialing
+          ? sub.currentPeriodEnd
+          : preview.period_end
+            ? new Date(preview.period_end * 1000)
+            : null,
       planDisplayName: newPlan.displayName,
       billingCycle: targetCycle,
       /** True when the org must add a card before this change can be confirmed. */
@@ -426,12 +458,23 @@ export class BillingService {
     };
   }
 
+  /**
+   * Applies a change now. Three cases, so nobody pays twice for the same days:
+   * - SWITCH (same price, e.g. Make Food Count ↔ Saveful Connect): swap the
+   *   price, nothing billed, renewal date unchanged
+   * - upgrade on the same cycle: bill only the prorated difference for the rest
+   *   of this period, renewal date unchanged
+   * - new billing interval (monthly → yearly): a new period starts today, with
+   *   credit for the unused part of the old one
+   * Trials: a trialled target keeps the trial; otherwise the trial ends now.
+   */
   private async applyImmediateChange(
-    sub: { organisationId: number; stripeSubscriptionId: string },
+    sub: { organisationId: number; stripeSubscriptionId: string; billingCycle: BillingCycle },
     newPlan: SubscriptionPlan,
     billingCycle: BillingCycle,
     priceData: Stripe.SubscriptionUpdateParams.Item.PriceData,
     quantity: number,
+    kind: ChangeKind = 'UPGRADE',
   ) {
     const stripeSub = await this.stripeService.stripe.subscriptions.retrieve(
       sub.stripeSubscriptionId,
@@ -442,9 +485,12 @@ export class BillingService {
     }
 
     const isTrialing = stripeSub.status === 'trialing';
+    const isSwitch = kind === 'SWITCH';
+    const sameCycle = billingCycle === sub.billingCycle;
     // Upgrading to a plan that is itself trialled (Saveful Connect → Complete)
     // swaps the plan and leaves the trial running: nothing to bill, no card.
-    const keepsTrial = isTrialing && newPlan.trialDays > 0;
+    // A same-price switch never ends a trial either.
+    const keepsTrial = isTrialing && (newPlan.trialDays > 0 || isSwitch);
 
     // Refuse before the trial is ended rather than after. Stripe would reject
     // the update anyway, but its message reads as a declined card, which is
@@ -455,11 +501,14 @@ export class BillingService {
 
     // Ending a trial anchors the first paid period to today on its own, so
     // setting billing_cycle_anchor as well would conflict.
-    const timing: Stripe.SubscriptionUpdateParams = keepsTrial
-      ? { proration_behavior: 'none' }
-      : isTrialing
-        ? { trial_end: 'now', proration_behavior: 'none' }
-        : { billing_cycle_anchor: 'now', proration_behavior: 'always_invoice' };
+    const timing: Stripe.SubscriptionUpdateParams =
+      keepsTrial || isSwitch
+        ? { proration_behavior: 'none' }
+        : isTrialing
+          ? { trial_end: 'now', proration_behavior: 'none' }
+          : sameCycle
+            ? { proration_behavior: 'always_invoice' }
+            : { billing_cycle_anchor: 'now', proration_behavior: 'always_invoice' };
 
     let updated: Stripe.Subscription;
     try {
@@ -495,8 +544,8 @@ export class BillingService {
 
     const periodEnd = readItemPeriodEnd(updated);
     this.logger.log(
-      `Plan upgraded immediately: org=${sub.organisationId} plan=${newPlan.name} ` +
-        `cycle=${billingCycle} qty=${quantity}`,
+      `Plan ${isSwitch ? 'switched' : 'upgraded'} immediately: org=${sub.organisationId} ` +
+        `plan=${newPlan.name} cycle=${billingCycle} qty=${quantity} keepsDate=${isSwitch || sameCycle}`,
     );
 
     const trialEnd = keepsTrial && updated.trial_end ? new Date(updated.trial_end * 1000) : null;
@@ -511,7 +560,12 @@ export class BillingService {
       message: keepsTrial
         ? `You're now on ${newPlan.displayName}. Your free trial continues` +
           (trialEnd ? ` until ${trialEnd.toDateString()}.` : '.')
-        : `You're now on ${newPlan.displayName}. Your new billing cycle starts today.`,
+        : isSwitch
+          ? `You're now on ${newPlan.displayName}. Nothing is charged today, and your renewal date stays the same.`
+          : sameCycle
+            ? `You're now on ${newPlan.displayName}. You've been charged the difference for the rest of this ` +
+              'billing period, and your renewal date stays the same.'
+            : `You're now on ${newPlan.displayName}. Your new billing cycle starts today.`,
     };
   }
 

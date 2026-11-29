@@ -33,17 +33,28 @@ Within one scope, the module decides:
 
 | From \ To | MFC | CONNECT | COMPLETE |
 |---|---|---|---|
-| MFC | cycle only | SWITCH (period end) | UPGRADE (now, prorated) |
-| CONNECT | SWITCH (period end) | cycle only | UPGRADE (now) |
+| MFC | cycle only | SWITCH now, nothing charged | UPGRADE now |
+| CONNECT | SWITCH now, nothing charged | cycle only | UPGRADE now |
 | COMPLETE | DOWNGRADE (period end) | DOWNGRADE (period end) | cycle only |
 
-- Same module (e.g. legacy Single Site + → Saveful Connect), or a change of scope: the monthly list price decides,
-  then the cycle (annual applies now, monthly waits). Different plans at the same price and cycle are a SWITCH.
-- Same plan and cycle: `409 ALREADY_ON_PLAN`.
-- `change-plan` and `change-plan/preview` responses add `changeType: 'UPGRADE' | 'DOWNGRADE' | 'SWITCH'`.
-- **Upgrading while TRIALING** to a plan with `trialDays > 0` (Connect → Complete) swaps the price and keeps the
-  trial: no `trial_end: 'now'`, no card needed, nothing billed. To a plan without a trial, the trial ends now and a
-  card is required (`PAYMENT_METHOD_REQUIRED`), as before.
+How "now" is billed (`applyImmediateChange`), so nobody pays twice for the same days:
+- **Same-price switch** (MFC ↔ Connect, or two plans at the same price such as legacy Single Site → Saveful
+  Connect): the price is swapped with `proration_behavior: 'none'`. Nothing is billed and the renewal date stays.
+- **Upgrade on the same cycle:** `proration_behavior: 'always_invoice'` with **no** `billing_cycle_anchor`. Stripe
+  bills only the prorated difference for the rest of the period (Connect → Complete on day 15 of 30 is
+  (89 − 49) × 15/30 = A$20), and the renewal date stays.
+- **New billing interval** (monthly → yearly): `billing_cycle_anchor: 'now'`. A new period starts today, with credit
+  for the unused part of the old one. Stripe requires this when the interval changes.
+- **Trials:** an upgrade to a trialled plan, or a same-price switch, keeps the trial. To a plan without a trial,
+  the trial ends now and a card is required (`PAYMENT_METHOD_REQUIRED`).
+
+Waiting for the period end (a Subscription Schedule, nothing billed today, no refunds): losing a module
+(COMPLETE →), a switch to a cheaper plan, and yearly → monthly.
+
+Same module or a change of scope: the monthly list price decides, then the cycle. Same plan and cycle returns
+`409 ALREADY_ON_PLAN`. `change-plan` and `change-plan/preview` responses add
+`changeType: 'UPGRADE' | 'DOWNGRADE' | 'SWITCH'`. `direction` is the timing: `UPGRADE` = now, `DOWNGRADE` = at the
+period end. The preview's `amountDueToday` is what Stripe will charge, and its `nextBillingDate` is the renewal date.
 
 ## Per-site billing
 `chargesPerSite(plan) = plan.isPerSite`. `*_MULTI` plans bill per site: Stripe quantity = site count at checkout,

@@ -11,7 +11,7 @@ import { FoodSource } from '@prisma/client';
  * rules). Only Overproduction may be marked fit for people; every other source
  * is non-edible by default and the server enforces that.
  */
-export const TAXONOMY_VERSION = '2026-11-17.1';
+export const TAXONOMY_VERSION = '2026-11-27.1';
 
 /** Nothing sensible weighs more than this in one line; a typo usually does. */
 export const MAX_KG_PER_LINE = 500;
@@ -41,13 +41,68 @@ const sub = (key: string, label: string, listingName: string, iconKey: string): 
   ({ key, label, listingName, iconKey });
 
 export const TAXONOMY: readonly TaxonomyEntry[] = [
-  // ─── Overproduction — the only source that can be fit for people ──────────
+  // ─── Overproduction — same list and order as a Saveful Connect listing ────
+  // `bread_bakery` stays the key for baked goods so records already saved still match.
+  {
+    source: FoodSource.OVERPRODUCTION,
+    key: 'prepared_meals',
+    label: 'Prepared Meals',
+    imageKey: 'prepared_meals',
+    listingName: 'Prepared Meals',
+    listingIconKey: 'meal',
+    fitAllowed: true,
+  },
+  {
+    source: FoodSource.OVERPRODUCTION,
+    key: 'bread',
+    label: 'Bread',
+    imageKey: 'bread',
+    listingName: 'Bread',
+    listingIconKey: 'bakery',
+    fitAllowed: true,
+  },
+  {
+    source: FoodSource.OVERPRODUCTION,
+    key: 'bread_bakery',
+    label: 'Baked Goods',
+    imageKey: 'bread_bakery',
+    listingName: 'Baked Goods',
+    listingIconKey: 'bakery',
+    fitAllowed: true,
+  },
+  {
+    source: FoodSource.OVERPRODUCTION,
+    key: 'dairy',
+    label: 'Dairy',
+    imageKey: 'dairy',
+    listingName: 'Dairy',
+    listingIconKey: 'dairy',
+    fitAllowed: true,
+  },
+  {
+    source: FoodSource.OVERPRODUCTION,
+    key: 'fruit_veg',
+    label: 'Fruit & Vegetables',
+    imageKey: 'fruit_veg',
+    listingName: 'Fruit & Vegetables',
+    listingIconKey: 'produce',
+    fitAllowed: true,
+  },
+  {
+    source: FoodSource.OVERPRODUCTION,
+    key: 'salads',
+    label: 'Salads',
+    imageKey: 'salads',
+    listingName: 'Salads',
+    listingIconKey: 'produce',
+    fitAllowed: true,
+  },
   {
     source: FoodSource.OVERPRODUCTION,
     key: 'meat_poultry',
     label: 'Meat & Poultry',
     imageKey: 'meat_poultry',
-    listingName: 'Meat & poultry',
+    listingName: 'Meat & Poultry',
     listingIconKey: 'meat',
     fitAllowed: true,
     subtypes: [
@@ -55,7 +110,7 @@ export const TAXONOMY: readonly TaxonomyEntry[] = [
       sub('beef', 'Beef', 'Beef', 'beef'),
       sub('lamb', 'Lamb', 'Lamb', 'lamb'),
       sub('pork', 'Pork', 'Pork', 'pork'),
-      sub('other', 'Other', 'Meat & poultry', 'meat'),
+      sub('other', 'Other', 'Meat & Poultry', 'meat'),
     ],
   },
   {
@@ -74,38 +129,20 @@ export const TAXONOMY: readonly TaxonomyEntry[] = [
   },
   {
     source: FoodSource.OVERPRODUCTION,
-    key: 'fruit_veg',
-    label: 'Fruit & vegetables',
-    imageKey: 'fruit_veg',
-    listingName: 'Fruit & vegetables',
-    listingIconKey: 'produce',
+    key: 'snacks',
+    label: 'Snacks',
+    imageKey: 'snacks',
+    listingName: 'Snacks',
+    listingIconKey: 'other',
     fitAllowed: true,
   },
   {
     source: FoodSource.OVERPRODUCTION,
-    key: 'dairy',
-    label: 'Dairy',
-    imageKey: 'dairy',
-    listingName: 'Dairy',
-    listingIconKey: 'dairy',
-    fitAllowed: true,
-  },
-  {
-    source: FoodSource.OVERPRODUCTION,
-    key: 'bread_bakery',
-    label: 'Bread & baked goods',
-    imageKey: 'bread_bakery',
-    listingName: 'Bread & baked goods',
-    listingIconKey: 'bakery',
-    fitAllowed: true,
-  },
-  {
-    source: FoodSource.OVERPRODUCTION,
-    key: 'prepared_meals',
-    label: 'Prepared meals',
-    imageKey: 'prepared_meals',
-    listingName: 'Prepared meals',
-    listingIconKey: 'meal',
+    key: 'drinks',
+    label: 'Drinks',
+    imageKey: 'drinks',
+    listingName: 'Drinks',
+    listingIconKey: 'other',
     fitAllowed: true,
   },
   {
@@ -113,7 +150,7 @@ export const TAXONOMY: readonly TaxonomyEntry[] = [
     key: 'other',
     label: 'Other',
     imageKey: 'other',
-    listingName: 'Surplus food',
+    listingName: 'Other',
     listingIconKey: 'other',
     fitAllowed: true,
   },
