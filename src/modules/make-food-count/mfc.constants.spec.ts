@@ -1,6 +1,6 @@
 import { FoodSource } from '@prisma/client';
 import {
-  MAX_KG_PER_LINE, QTY_DECIMALS, TAXONOMY, TAXONOMY_PAYLOAD, TAXONOMY_VERSION,
+  MAX_DESCRIPTION_LENGTH, MAX_KG_PER_LINE, QTY_DECIMALS, TAXONOMY, TAXONOMY_PAYLOAD, TAXONOMY_VERSION,
   isValidSubtype, resolveFitForHumans, taxonomyEntry,
 } from './mfc.constants';
 
@@ -76,8 +76,13 @@ describe('taxonomy shape', () => {
   it('serves limits and a version alongside the entries', () => {
     expect(TAXONOMY_PAYLOAD.taxonomyVersion).toBe(TAXONOMY_VERSION);
     expect(TAXONOMY_PAYLOAD.limits).toEqual({
-      maxKgPerLine: MAX_KG_PER_LINE, decimals: QTY_DECIMALS,
+      maxKgPerLine: MAX_KG_PER_LINE, decimals: QTY_DECIMALS, maxDescriptionLength: MAX_DESCRIPTION_LENGTH,
     });
+  });
+
+  it('only Overproduction "Other" takes a free-text description', () => {
+    const describable = TAXONOMY.filter((entry) => entry.describable).map((entry) => `${entry.source}:${entry.key}`);
+    expect(describable).toEqual([`${FoodSource.OVERPRODUCTION}:other`]);
   });
 });
 

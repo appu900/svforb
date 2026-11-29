@@ -11,11 +11,13 @@ import { FoodSource } from '@prisma/client';
  * rules). Only Overproduction may be marked fit for people; every other source
  * is non-edible by default and the server enforces that.
  */
-export const TAXONOMY_VERSION = '2026-11-27.1';
+export const TAXONOMY_VERSION = '2026-11-29.1';
 
 /** Nothing sensible weighs more than this in one line; a typo usually does. */
 export const MAX_KG_PER_LINE = 500;
 export const QTY_DECIMALS = 2;
+/** Longest description on a describable line (Overproduction "Other"). */
+export const MAX_DESCRIPTION_LENGTH = 80;
 
 export interface TaxonomySubtype {
   key: string;
@@ -35,6 +37,11 @@ export interface TaxonomyEntry {
   /** False means the server forces `fitForHumans` to false on these lines. */
   fitAllowed: boolean;
   subtypes?: TaxonomySubtype[];
+  /**
+   * The line takes a short free-text description of what the food was (the open
+   * "Other" field). It is also the item's name when the line becomes a listing.
+   */
+  describable?: boolean;
 }
 
 const sub = (key: string, label: string, listingName: string, iconKey: string): TaxonomySubtype =>
@@ -153,6 +160,7 @@ export const TAXONOMY: readonly TaxonomyEntry[] = [
     listingName: 'Other',
     listingIconKey: 'other',
     fitAllowed: true,
+    describable: true,
   },
 
   // ─── Spoilage — non-edible by default ─────────────────────────────────────
@@ -300,6 +308,6 @@ export function resolveFitForHumans(
 
 export const TAXONOMY_PAYLOAD = {
   taxonomyVersion: TAXONOMY_VERSION,
-  limits: { maxKgPerLine: MAX_KG_PER_LINE, decimals: QTY_DECIMALS },
+  limits: { maxKgPerLine: MAX_KG_PER_LINE, decimals: QTY_DECIMALS, maxDescriptionLength: MAX_DESCRIPTION_LENGTH },
   entries: TAXONOMY,
 };

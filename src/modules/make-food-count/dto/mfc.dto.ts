@@ -4,7 +4,7 @@ import {
   ArrayNotEmpty, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty,
   IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
-import { MAX_KG_PER_LINE, QTY_DECIMALS } from '../mfc.constants';
+import { MAX_DESCRIPTION_LENGTH, MAX_KG_PER_LINE, QTY_DECIMALS } from '../mfc.constants';
 
 export class MfcCreateRecordDto {
   @Type(() => Number) @IsInt() siteId!: number;
@@ -27,6 +27,11 @@ export class MfcLineDto {
 
   @IsString() @IsNotEmpty() @MaxLength(60) category!: string;
   @IsString() @IsOptional() @MaxLength(60) subtype?: string;
+
+  /** What the food was. Kept only for describable categories (Overproduction "Other"). */
+  @IsString() @IsOptional() @MaxLength(MAX_DESCRIPTION_LENGTH,
+    { message: `A description can be at most ${MAX_DESCRIPTION_LENGTH} characters.` })
+  description?: string;
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: QTY_DECIMALS },

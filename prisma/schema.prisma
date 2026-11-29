@@ -2409,6 +2409,8 @@ model FoodRecordLine {
   category  String
   /// e.g. "chicken".
   subtype   String?
+  /// What the food was, for describable categories only (Overproduction "Other").
+  description String? @db.VarChar(80)
 
   qtyKg Decimal @db.Decimal(10, 2)
   unit  String  @default("kg")

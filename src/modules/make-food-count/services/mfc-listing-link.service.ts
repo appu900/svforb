@@ -196,8 +196,8 @@ export class MfcListingLinkService {
         const qty = Number(line.qtyKg);
         return {
           lineId: line.id,
-          // Charity-facing wording, not the kitchen's internal label.
-          name: subtype?.listingName ?? entry?.listingName ?? line.category,
+          // The kitchen's own words for "Other" food, else the charity-facing wording.
+          name: line.description ?? subtype?.listingName ?? entry?.listingName ?? line.category,
           category: line.category,
           subtype: line.subtype,
           iconKey: subtype?.iconKey ?? entry?.listingIconKey ?? 'other',

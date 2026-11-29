@@ -174,6 +174,7 @@ export class MfcRecordService {
         source: line.source,
         category: line.category,
         subtype: line.subtype,
+        description: line.description,
         qtyKg: qty,
         unit: line.unit,
         fitForHumans: line.fitForHumans,
@@ -454,6 +455,8 @@ export class MfcRecordService {
       source: line.source,
       category: line.category,
       subtype: line.subtype ?? null,
+      // Ignored on categories without the open field; blank means none.
+      description: entry.describable ? line.description?.trim() || null : null,
       qtyKg: line.qtyKg,
       // Never trusted from the client: only Overproduction can be fit.
       fitForHumans: resolveFitForHumans(line.source, entry, line.fitForHumans),
