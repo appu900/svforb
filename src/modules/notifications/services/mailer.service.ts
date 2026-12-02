@@ -385,6 +385,46 @@ export class MailerService {
    * Sent when an existing member is given Site Admin on another site.
    * They already have a password, so this is a notification — not an activation.
    */
+  /** A site user asks the organisation's admin to add a module (Make Food Count, Saveful Connect) to the plan. */
+  async sendModuleRequest(payload: {
+    to: string;
+    adminName: string;
+    requesterName: string;
+    requesterEmail: string;
+    siteName: string | null;
+    moduleLabel: string;
+    plansUrl: string;
+  }): Promise<void> {
+    const { to, adminName, requesterName, requesterEmail, siteName, moduleLabel, plansUrl } = payload;
+    const where = siteName ? ` at ${siteName}` : '';
+    const intro = `${requesterName}${where} would like to use ${moduleLabel} and has asked you to add it to your organisation's Saveful plan.`;
+    await this.sendMail({
+      to,
+      subject: `${requesterName} would like to use ${moduleLabel}`,
+      text:
+        `Hello ${adminName},\n\n${intro}\n\n` +
+        `You can add ${moduleLabel} from your plans page:\n${plansUrl}\n\n` +
+        `You can reply to ${requesterName} at ${requesterEmail}.\n`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
+          ${this.logoMarkup(180)}
+          <h2 style="color:#1a1a1a;margin-bottom:8px;">${requesterName} would like to use ${moduleLabel}</h2>
+          <p>Hello <strong>${adminName}</strong>,</p>
+          <p>${intro}</p>
+          <div style="text-align:center;margin:28px 0;">
+            <a href="${plansUrl}"
+               style="background:#1f5c43;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:8px;font-weight:bold;display:inline-block;">
+              View plans &amp; pricing
+            </a>
+          </div>
+          <p style="font-size:14px;color:#444;">You can reply to ${requesterName} at <a href="mailto:${requesterEmail}">${requesterEmail}</a>.</p>
+          <hr style="margin:24px 0;border:none;border-top:1px solid #eee;" />
+          <p style="font-size:12px;color:#999;">Saveful for Business</p>
+        </div>
+      `,
+    });
+  }
+
   async sendSiteAdminAssigned(payload: {
     to: string;
     name: string;

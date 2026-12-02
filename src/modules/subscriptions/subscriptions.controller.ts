@@ -17,6 +17,7 @@ import { Jwtpayload } from '../auth/interface/jwt.interface';
 import { SkipSubscriptionCheck } from './decorators/skip-subscription-check.decorator';
 import { SubscriptionAccessService } from './services/subscription-access.service';
 import { SubscriptionsService } from './subscriptions.service';
+import { ModuleRequestService } from './services/module-request.service';
 import {
   CreateSubscriptionPlanDto,
   UpdateSubscriptionPlanDto,
@@ -33,7 +34,16 @@ export class SubscriptionsController {
   constructor(
     private readonly subscriptionsService: SubscriptionsService,
     private readonly access: SubscriptionAccessService,
+    private readonly moduleRequests: ModuleRequestService,
   ) {}
+
+  /** A site user asks the organisation's admins to add a module (MFC, CONNECT) to the plan. */
+  @Post('module-requests')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('bearer')
+  requestModule(@Req() req: Request & { user: Jwtpayload }, @Body() body: { module?: string }) {
+    return this.moduleRequests.request(req.user, String(body?.module ?? ''));
+  }
 
   /** Plans offered to the caller's organisation type, with module, scope and trial availability. */
   @Get('available')

@@ -60,4 +60,10 @@ export class EmailQueueService {
   ): Promise<void> {
     await this.mailer.sendSiteAdminAssigned(payload);
   }
+
+  async sendModuleRequest(
+    payload: Parameters<MailerService['sendModuleRequest']>[0],
+  ): Promise<void> {
+    await this.mailer.sendModuleRequest(payload);
+  }
 }
