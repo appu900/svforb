@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   AuditArea,
   ClaimKind,
+  ClaimStatus,
   ConsolidatedChangeRequestStatus,
   ConsolidatedCollectionStatus,
   ConsolidatedContributionStatus,
@@ -360,7 +361,16 @@ export class ConsolidatedViewService {
 
     const contributed = contributions.filter((c) => CONTRIBUTED.includes(c.status));
     const contributedSites = new Set(contributed.map((c) => c.siteId));
-    const missingIds = collection.participatingSiteIds.filter((id) => !contributedSites.has(id));
+    // Sites that said "nothing this time" (a submitter is recorded; rows added when
+    // submissions close have none). They've responded, so they are not chased.
+    const nothingSites = new Set(
+      contributions
+        .filter((c) => c.status === ConsolidatedContributionStatus.NO_CONTRIBUTION && c.submittedByUserId != null)
+        .map((c) => c.siteId),
+    );
+    const missingIds = collection.participatingSiteIds.filter(
+      (id) => !contributedSites.has(id) && !nothingSites.has(id),
+    );
     const missingSites = missingIds.length
       ? await this.prisma.site.findMany({
           where: { id: { in: missingIds } },
@@ -430,6 +440,9 @@ export class ConsolidatedViewService {
         received: contributed.filter((c) => c.receiptStatus === ConsolidatedReceiptStatus.RECEIVED).length,
         notReceived: contributed.filter((c) => c.receiptStatus === ConsolidatedReceiptStatus.NOT_RECEIVED).length,
         noContribution: missingIds.length,
+        /** Listed food, or said they have nothing this time. */
+        responded: new Set([...contributedSites, ...nothingSites]).size,
+        nothingToGive: nothingSites.size,
         late: contributed.filter((c) => c.isLate).length,
       },
       contributions: rows,
@@ -525,8 +538,31 @@ export class ConsolidatedViewService {
       this.prisma.consolidatedCollection.count({ where }),
     ]);
 
+    // Who is collecting, for collections a charity has claimed (Updates and lists show it).
+    const masterIds = rows.map((r) => r.masterListingId).filter((id): id is number => id != null);
+    const claims = masterIds.length
+      ? await this.prisma.foodClaim.findMany({
+          where: {
+            listingId: { in: masterIds },
+            claimKind: ClaimKind.CONSOLIDATED_MASTER,
+            status: { not: ClaimStatus.CANCELLED },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: {
+            listingId: true,
+            createdAt: true,
+            collectedAt: true,
+            claimantOrg: { select: { name: true } },
+            claimantSite: { select: { organisationName: true } },
+          },
+        })
+      : [];
+    const claimByListing = new Map<number, (typeof claims)[number]>();
+    for (const claim of claims) if (!claimByListing.has(claim.listingId)) claimByListing.set(claim.listingId, claim);
+
     const items = rows.map((row) => {
       const live = row.contributions.filter((c) => CONTRIBUTED.includes(c.status));
+      const claim = row.masterListingId != null ? claimByListing.get(row.masterListingId) : undefined;
       const verified = row.items.map((i) => i.verifiedQtyKg).filter((v): v is number => v !== null);
       return {
         id: row.id,
@@ -545,6 +581,13 @@ export class ConsolidatedViewService {
           submittedKg: round(row.items.reduce((sum, i) => sum + i.submittedQtyKg, 0)),
           verifiedKg: verified.length ? round(verified.reduce((a, b) => a + b, 0)) : null,
         },
+        claim: claim
+          ? {
+              charityName: claim.claimantOrg?.name ?? claim.claimantSite?.organisationName ?? null,
+              claimedAt: claim.createdAt,
+              collectedAt: claim.collectedAt,
+            }
+          : null,
       };
     });
 
@@ -721,6 +764,22 @@ export class ConsolidatedViewService {
       );
     }
 
+    // Groups whose collection point is hosted at a site the caller works at. Home
+    // shows the Consolidated Collections card to the host and to group managers,
+    // not to every participating site.
+    const hostedGroupIds = caller.orgId
+      ? (
+          await this.prisma.consolidatedGroup.findMany({
+            where: {
+              organisationId: caller.orgId,
+              isActive: true,
+              ...(summary.siteIds === null ? {} : { hostSiteId: { in: summary.siteIds } }),
+            },
+            select: { id: true },
+          })
+        ).map((g) => g.id)
+      : [];
+
     const pendingInvitationCount = await this.groups
       .listInvitations(caller)
       .then((rows) => rows.length)
@@ -731,6 +790,7 @@ export class ConsolidatedViewService {
       pendingInvitationCount,
       managedGroupIds: [...new Set(managed)],
       receiverGroupIds: [...new Set(received)],
+      hostedGroupIds,
       siteIdsWithOpenCollections,
     };
   }

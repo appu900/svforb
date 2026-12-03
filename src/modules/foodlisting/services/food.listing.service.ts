@@ -215,6 +215,7 @@ export class FoodListingService {
     });
     if (!site)
       throw new NotFoundException('Site not found in your organisation');
+    await this.assertCanListForSite(caller, site.organisationId, site.id);
 
     const uploadedFromFiles = photos?.length
       ? await Promise.all(photos.map((f) => this.s3.uploadFile(f, PHOTO_FOLDER)))
@@ -366,6 +367,19 @@ export class FoodListingService {
     const siteIds = [...new Set(accesses.map((access) => access.siteId))];
     if (siteIds.length === 0 || siteIds.length >= siteCount) return null;
     return siteIds;
+  }
+
+  /**
+   * A caller may list surplus only for a site they can see in the organisation's
+   * listings. Head office and unrestricted roles keep every site; site admins and
+   * staff are held to their own sites.
+   */
+  private async assertCanListForSite(caller: Jwtpayload, orgId: number, siteId: number) {
+    if (caller.siteId === siteId) return;
+    const allowed = await this.orgListingSiteScope(caller, orgId);
+    if (allowed && !allowed.includes(siteId)) {
+      throw new ForbiddenException('You do not have access to this site');
+    }
   }
 
   async getOrgListings(

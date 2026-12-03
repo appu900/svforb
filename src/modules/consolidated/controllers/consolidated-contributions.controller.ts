@@ -42,6 +42,16 @@ export class ConsolidatedContributionsController {
     return this.contributions.create(req.user, id, dto, req);
   }
 
+  /** The site has no food for this collection: it has responded, and reminders stop. */
+  @Post('collections/:id/no-contribution')
+  declareNothing(
+    @Req() req: Req,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { siteId?: number },
+  ) {
+    return this.contributions.declareNothing(req.user, id, Number(body?.siteId), req);
+  }
+
   /** Before publish this applies directly; after, it becomes a change request. */
   @Patch('contributions/:id')
   update(

@@ -314,7 +314,8 @@ export class ConsolidatedGroupService {
       where,
       orderBy: { name: 'asc' },
       include: {
-        hostSite: { select: { id: true, name: true, organisationName: true } },
+        // Contact too: a new collection's contact defaults to the host site's.
+        hostSite: { select: { id: true, name: true, organisationName: true, contactName: true, contactMobile: true } },
         _count: { select: { sites: { where: { removedAt: null } }, points: true } },
         sites: {
           where: { removedAt: null },
@@ -365,7 +366,8 @@ export class ConsolidatedGroupService {
     return this.prisma.consolidatedGroup.findUniqueOrThrow({
       where: { id: groupId },
       include: {
-        hostSite: { select: { id: true, name: true, organisationName: true } },
+        // Contact too: a new collection's contact defaults to the host site's.
+        hostSite: { select: { id: true, name: true, organisationName: true, contactName: true, contactMobile: true } },
         points: { where: { isActive: true }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] },
         // Declined sites stay visible (with removedAt set) so the manager can re-invite.
         sites: {
@@ -393,7 +395,8 @@ export class ConsolidatedGroupService {
         isActive: true,
         ...(reach === null ? {} : { id: { in: reach } }),
       },
-      select: { id: true, name: true, organisationName: true, address: true, timezone: true },
+      // Address and position too: a new group's collection point defaults to the host site's.
+      select: { id: true, name: true, organisationName: true, address: true, postcode: true, latitude: true, longitude: true, timezone: true },
       orderBy: { organisationName: 'asc' },
     });
   }

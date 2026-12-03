@@ -82,8 +82,12 @@ export class ConsolidatedContributionService {
     return candidates
       .filter((c) => {
         const mine = c.contributions[0];
-        // A withdrawn row can be replaced; anything else means "already done".
-        return !mine || mine.status === ConsolidatedContributionStatus.WITHDRAWN;
+        // A withdrawn row, or "nothing this time", can be replaced; anything else means "already done".
+        return (
+          !mine ||
+          mine.status === ConsolidatedContributionStatus.WITHDRAWN ||
+          (mine.status === ConsolidatedContributionStatus.NO_CONTRIBUTION && c.status === ConsolidatedCollectionStatus.OPEN)
+        );
       })
       .map((c) => ({
         id: c.id,
@@ -101,6 +105,8 @@ export class ConsolidatedContributionService {
         timezone: c.timezone,
         /** Submissions have closed, but the manager may still accept it. */
         lateAllowed: c.status !== ConsolidatedCollectionStatus.OPEN,
+        /** The site already said it has nothing for this collection (it can still list food instead). */
+        respondedNothing: c.contributions[0]?.status === ConsolidatedContributionStatus.NO_CONTRIBUTION,
       }));
   }
 
@@ -127,7 +133,11 @@ export class ConsolidatedContributionService {
       where: { collectionId_siteId: { collectionId, siteId: dto.siteId } },
       select: { id: true, status: true },
     });
-    if (existing && existing.status !== ConsolidatedContributionStatus.WITHDRAWN) {
+    if (
+      existing &&
+      existing.status !== ConsolidatedContributionStatus.WITHDRAWN &&
+      existing.status !== ConsolidatedContributionStatus.NO_CONTRIBUTION
+    ) {
       throw new ConflictException({
         error: CONSOLIDATED_ERROR.ALREADY_CONTRIBUTED,
         message: 'Already contributed — edit your contribution instead.',
@@ -250,6 +260,73 @@ export class ConsolidatedContributionService {
       await this.notifier.lateContribution(collectionId, siteName).catch((e) => this.logger.warn(e));
     }
     return result;
+  }
+
+  // ─── Nothing this time ────────────────────────────────────────────────────
+
+  /**
+   * The site has no food for this collection. Recorded as NO_CONTRIBUTION with who
+   * said so (rows the system adds when submissions close have no submitter), so the
+   * manager sees the site has responded and reminders stop. The site can still list
+   * food instead while submissions are open.
+   */
+  async declareNothing(caller: Jwtpayload, collectionId: number, siteId: number, req?: RequestContext) {
+    await this.access.assertSiteUser(caller, siteId);
+
+    const collection = await this.prisma.consolidatedCollection.findFirst({
+      where: { id: collectionId, organisationId: caller.orgId },
+      select: { id: true, organisationId: true, status: true, participatingSiteIds: true, groupId: true },
+    });
+    if (!collection) throw new NotFoundException('Collection not found.');
+    this.access.assertSiteParticipates(collection, siteId);
+    if (collection.status !== ConsolidatedCollectionStatus.OPEN) {
+      throw new ConflictException('Submissions for this collection have closed.');
+    }
+
+    const existing = await this.prisma.consolidatedContribution.findUnique({
+      where: { collectionId_siteId: { collectionId, siteId } },
+      select: { id: true, status: true },
+    });
+    if (existing?.status === ConsolidatedContributionStatus.NO_CONTRIBUTION) {
+      return { id: existing.id, status: existing.status };
+    }
+    if (existing && existing.status !== ConsolidatedContributionStatus.WITHDRAWN) {
+      throw new ConflictException({
+        error: CONSOLIDATED_ERROR.ALREADY_CONTRIBUTED,
+        message: 'This site has already listed food. Withdraw it first if there is nothing to give.',
+      });
+    }
+
+    const site = await this.prisma.site.findUniqueOrThrow({
+      where: { id: siteId },
+      select: { name: true, organisationName: true },
+    });
+    const siteName = site.name ?? site.organisationName;
+    const actor = await this.audit.actorFrom(caller, req);
+    const now = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      const data = {
+        status: ConsolidatedContributionStatus.NO_CONTRIBUTION,
+        listingId: null,
+        isLate: false,
+        submittedAt: now,
+        submittedByUserId: caller.sub,
+        receiptStatus: ConsolidatedReceiptStatus.PENDING,
+      };
+      const row = existing
+        ? await tx.consolidatedContribution.update({ where: { id: existing.id }, data })
+        : await tx.consolidatedContribution.create({ data: { collectionId, siteId, ...data } });
+      await this.audit.log(tx, actor, {
+        organisationId: collection.organisationId,
+        action: CONSOLIDATED_ACTION.CONTRIBUTION_NOTHING,
+        entityType: 'ConsolidatedContribution',
+        entityId: row.id,
+        entityLabel: siteName,
+        summary: `${siteName} has nothing to give this time.`,
+      });
+      return { id: row.id, status: row.status };
+    });
   }
 
   // ─── B8.3 Edit ─────────────────────────────────────────────────────────────

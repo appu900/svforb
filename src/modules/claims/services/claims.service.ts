@@ -716,7 +716,11 @@ export class ClaimsService {
     // A consolidated collection records what was accepted per item, so it
     // cannot be closed with a single "collected" flag.
     if (claim.claimKind === ClaimKind.CONSOLIDATED_MASTER) {
-      throw new BadRequestException('Use item check');
+      // Shown as-is by app builds that predate the item check, so it says what to do.
+      throw new BadRequestException({
+        error: 'ITEM_CHECK_REQUIRED',
+        message: 'This pickup is confirmed item by item. Please update the Saveful app, then open the pickup to check each item.',
+      });
     }
     if (claim.status !== ClaimStatus.CONFIRMED && claim.status !== ClaimStatus.PENDING) {
       throw new BadRequestException('Claim cannot be marked collected in its current status');

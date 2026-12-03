@@ -38,6 +38,7 @@ export const CONSOLIDATED_ACTION = {
   CONTRIBUTION_LATE_REJECTED: 'contribution.late_rejected',
   CONTRIBUTION_UPDATED: 'contribution.updated',
   CONTRIBUTION_WITHDRAWN: 'contribution.withdrawn',
+  CONTRIBUTION_NOTHING: 'contribution.nothing',
   CONTRIBUTION_HANDOVER: 'contribution.handover',
   CONTRIBUTION_RECEIPT: 'contribution.receipt',
   CONTRIBUTION_EXCLUDED: 'contribution.excluded',
