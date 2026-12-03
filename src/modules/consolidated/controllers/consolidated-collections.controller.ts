@@ -85,6 +85,12 @@ export class ConsolidatedCollectionsController {
     return this.collections.reopenSubmissions(req.user, id, dto, req);
   }
 
+  /** Heads-up to nearby charities that the collection is coming, before it is published. */
+  @Post('collections/:id/charity-heads-up')
+  charityHeadsUp(@Req() req: Req, @Param('id', ParseIntPipe) id: number) {
+    return this.collections.charityHeadsUp(req.user, id, req);
+  }
+
   @Post('collections/:id/remind')
   remind(
     @Req() req: Req,

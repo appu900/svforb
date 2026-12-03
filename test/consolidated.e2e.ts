@@ -114,7 +114,7 @@ async function main() {
         px, cacheStub, stub(), queueStub, scope,
         new MfcListingLinkService(px, new MfcAccessService(px, scope)));
       const groups = new ConsolidatedGroupService(px, access, audit, notifier);
-      const schedules = new ConsolidatedScheduleService(px, access, audit);
+      const schedules = new ConsolidatedScheduleService(px, access, audit, notifier);
       const collections = new ConsolidatedCollectionService(px, access, audit, notifier);
       const contributions = new ConsolidatedContributionService(
         px, access, audit, notifier, listings, scope);

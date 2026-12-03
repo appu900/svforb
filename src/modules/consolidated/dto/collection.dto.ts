@@ -45,7 +45,7 @@ export class UpdateCollectionDto {
 
 /** `GET /consolidated/collections` — the manager/receiver list (SPEC §7.3). */
 export class CollectionListQueryDto {
-  @IsIn(['upcoming', 'active', 'past']) @IsOptional() tab?: 'upcoming' | 'active' | 'past';
+  @IsIn(['overdue', 'upcoming', 'active', 'past']) @IsOptional() tab?: 'overdue' | 'upcoming' | 'active' | 'past';
   @Type(() => Number) @IsInt() @IsOptional() groupId?: number;
   @Type(() => Number) @IsInt() @Min(1) @IsOptional() page?: number;
   @Type(() => Number) @IsInt() @Min(1) @Max(100) @IsOptional() limit?: number;

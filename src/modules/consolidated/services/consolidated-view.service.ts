@@ -27,9 +27,14 @@ import { ConsolidatedPublishService } from './consolidated-publish.service';
  * contract in SPEC.md has exactly one implementation.
  */
 
-export type CollectionTab = 'upcoming' | 'active' | 'past';
+export type CollectionTab = 'overdue' | 'upcoming' | 'active' | 'past';
+
+/** Scheduled collections this close show in Active: sites can already list for them. */
+const ACTIVE_HORIZON_DAYS = 7;
 
 const TAB_STATUSES: Record<CollectionTab, ConsolidatedCollectionStatus[]> = {
+  // Claimed, but the pickup window has ended and the charity hasn't confirmed collecting.
+  overdue: [ConsolidatedCollectionStatus.CLAIMED, ConsolidatedCollectionStatus.AWAITING_ITEM_CHECK],
   upcoming: [ConsolidatedCollectionStatus.SCHEDULED],
   active: [
     ConsolidatedCollectionStatus.OPEN,
@@ -512,9 +517,30 @@ export class ConsolidatedViewService {
       return { items: [], page, limit, total: 0, totalPages: 1 };
     }
 
+    // Active: what needs doing now, including collections in the next 7 days, which sites
+    // can already list for. Upcoming: further out. Overdue: claimed, pickup over, not confirmed.
+    const now = new Date();
+    const soon = new Date(now.getTime() + ACTIVE_HORIZON_DAYS * 24 * 60 * 60 * 1000);
+    const tabFilter: Prisma.ConsolidatedCollectionWhereInput =
+      tab === 'active'
+        ? {
+            OR: [
+              {
+                status: { in: TAB_STATUSES.active },
+                NOT: { status: { in: TAB_STATUSES.overdue }, pickupEndAt: { lt: now } },
+              },
+              { status: ConsolidatedCollectionStatus.SCHEDULED, pickupStartAt: { lte: soon } },
+            ],
+          }
+        : tab === 'upcoming'
+          ? { status: ConsolidatedCollectionStatus.SCHEDULED, pickupStartAt: { gt: soon } }
+          : tab === 'overdue'
+            ? { status: { in: TAB_STATUSES.overdue }, pickupEndAt: { lt: now } }
+            : { status: { in: TAB_STATUSES.past } };
+
     const where: Prisma.ConsolidatedCollectionWhereInput = {
       organisationId: caller.orgId,
-      status: { in: TAB_STATUSES[tab] },
+      ...tabFilter,
       ...(query.groupId
         ? { groupId: query.groupId }
         : visible !== null

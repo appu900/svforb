@@ -1,4 +1,5 @@
 import { BullModule } from '@nestjs/bullmq';
+import { RedisGeoSearchModule } from '../redis-geo-search/redis-geo-search.module';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { EnterpriseModule } from '../enterprise/enterprise.module';
@@ -42,6 +43,8 @@ import { ConsolidatedWorker } from './workers/consolidated.worker';
     // For createListingRecord — a contribution is an ordinary listing, written
     // through the same code path so the two can never drift apart.
     FoodListingModule,
+    // Nearby charities, for the heads-up before a collection is published.
+    RedisGeoSearchModule,
     BullModule.registerQueue({ name: CONSOLIDATED_QUEUE }),
   ],
   controllers: [

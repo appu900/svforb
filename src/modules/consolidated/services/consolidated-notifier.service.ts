@@ -1,10 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConsolidatedMemberRole, SiteRole } from '@prisma/client';
+import { RedisGeoSearchService } from '../../redis-geo-search/redis.geosearch.service';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { NotificationService } from '../../notifications/services/notification.service';
 import { formatWindowRange } from '../../connections/connection.schedule';
 
 /** `data.type` values the apps switch on to pick a screen. */
+/** When the host site has no radius of its own. Same default as a new listing. */
+const HEADS_UP_RADIUS_KM = 50;
+
 export const CONSOLIDATED_PUSH = {
   SCHEDULED: 'CONSOLIDATED_SCHEDULED',
   CLOSING_SOON: 'CONSOLIDATED_CLOSING_SOON',
@@ -23,6 +27,7 @@ export const CONSOLIDATED_PUSH = {
   ITEM_CHECK_DUE: 'CONSOLIDATED_ITEM_CHECK_DUE',
   COMPLETED: 'CONSOLIDATED_COMPLETED',
   CANCELLED: 'CONSOLIDATED_CANCELLED',
+  HEADS_UP: 'CONSOLIDATED_HEADS_UP',
 } as const;
 
 export type ConsolidatedPushType =
@@ -44,7 +49,54 @@ export class ConsolidatedNotifierService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
+    private readonly geoSearch: RedisGeoSearchService,
   ) {}
+
+  /**
+   * Charity-facing heads-up before the food is published: nearby charities learn a
+   * shared collection is coming (collection point, day and pickup time only, never
+   * the outlets). Nothing to claim yet; they are told again when it is listed.
+   * Returns how many charity users were told.
+   */
+  async charityHeadsUp(collectionId: number): Promise<number> {
+    const c = await this.prisma.consolidatedCollection.findUnique({
+      where: { id: collectionId },
+      select: {
+        pointName: true, pointLat: true, pointLng: true, scheduledDate: true, timezone: true,
+        pickupStartAt: true, pickupEndAt: true, organisationId: true, groupId: true,
+      },
+    });
+    if (!c || c.pointLat == null || c.pointLng == null) return 0;
+    const [org, group] = await Promise.all([
+      this.prisma.organisation.findUnique({ where: { id: c.organisationId }, select: { region: true } }),
+      this.prisma.consolidatedGroup.findUnique({
+        where: { id: c.groupId },
+        select: { hostSite: { select: { pickupRadiusKm: true } } },
+      }),
+    ]);
+    if (!org?.region) return 0;
+
+    // Same reach as a published listing, measured from the collection point.
+    const radiusKm = group?.hostSite?.pickupRadiusKm ?? HEADS_UP_RADIUS_KM;
+    const nearby = await this.geoSearch.searchNearbyCharities(c.pointLat, c.pointLng, radiusKm, org.region);
+    const siteIds = [...new Set(nearby.charities.map((row) => row.siteId).filter((id): id is number => Boolean(id)))];
+    if (!siteIds.length) return 0;
+
+    const users = await this.prisma.user.findMany({
+      where: { isActive: true, siteAccesses: { some: { siteId: { in: siteIds } } } },
+      select: { id: true },
+    });
+    if (!users.length) return 0;
+
+    await this.push(
+      users.map((u) => u.id),
+      'Food collection coming up',
+      `Shared food collection at ${c.pointName}, ${this.dayLabel(c.scheduledDate, c.timezone)}, ` +
+        `pickup ${this.window(c.pickupStartAt, c.pickupEndAt, c.timezone)}. It will be listed for claiming soon.`,
+      { type: CONSOLIDATED_PUSH.HEADS_UP, collectionId: String(collectionId) },
+    );
+    return users.length;
+  }
 
   // ─── Recipients ────────────────────────────────────────────────────────────
 

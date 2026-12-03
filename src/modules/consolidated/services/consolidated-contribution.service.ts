@@ -63,6 +63,8 @@ export class ConsolidatedContributionService {
         participatingSiteIds: { has: siteId },
         status: {
           in: [
+            // Sites can list any time before the deadline, before the collection's opening time too.
+            ConsolidatedCollectionStatus.SCHEDULED,
             ConsolidatedCollectionStatus.OPEN,
             ConsolidatedCollectionStatus.SUBMISSIONS_CLOSED,
             ConsolidatedCollectionStatus.PUBLISHED,
@@ -86,7 +88,8 @@ export class ConsolidatedContributionService {
         return (
           !mine ||
           mine.status === ConsolidatedContributionStatus.WITHDRAWN ||
-          (mine.status === ConsolidatedContributionStatus.NO_CONTRIBUTION && c.status === ConsolidatedCollectionStatus.OPEN)
+          (mine.status === ConsolidatedContributionStatus.NO_CONTRIBUTION &&
+            (c.status === ConsolidatedCollectionStatus.OPEN || c.status === ConsolidatedCollectionStatus.SCHEDULED))
         );
       })
       .map((c) => ({
@@ -104,7 +107,8 @@ export class ConsolidatedContributionService {
         instructions: c.instructions,
         timezone: c.timezone,
         /** Submissions have closed, but the manager may still accept it. */
-        lateAllowed: c.status !== ConsolidatedCollectionStatus.OPEN,
+        lateAllowed:
+          c.status !== ConsolidatedCollectionStatus.OPEN && c.status !== ConsolidatedCollectionStatus.SCHEDULED,
         /** The site already said it has nothing for this collection (it can still list food instead). */
         respondedNothing: c.contributions[0]?.status === ConsolidatedContributionStatus.NO_CONTRIBUTION,
       }));
@@ -127,6 +131,10 @@ export class ConsolidatedContributionService {
     this.assertDeclaration(dto.declaration, DECLARATIONS.SITE.version);
 
     const now = new Date();
+    if (collection.status === ConsolidatedCollectionStatus.SCHEDULED) {
+      await this.openEarly(collection.id, now);
+      collection.status = ConsolidatedCollectionStatus.OPEN;
+    }
     const isLate = this.resolveLateness(collection, now);
 
     const existing = await this.prisma.consolidatedContribution.findUnique({
@@ -279,7 +287,9 @@ export class ConsolidatedContributionService {
     });
     if (!collection) throw new NotFoundException('Collection not found.');
     this.access.assertSiteParticipates(collection, siteId);
-    if (collection.status !== ConsolidatedCollectionStatus.OPEN) {
+    if (collection.status === ConsolidatedCollectionStatus.SCHEDULED) {
+      await this.openEarly(collection.id, new Date());
+    } else if (collection.status !== ConsolidatedCollectionStatus.OPEN) {
       throw new ConflictException('Submissions for this collection have closed.');
     }
 
@@ -674,6 +684,21 @@ export class ConsolidatedContributionService {
    * Late means submissions are shut but the food can still physically make the
    * pickup. Past that, the collection is simply not open to this site.
    */
+  /**
+   * A site answered before the collection's opening time (sites may list any time
+   * before the deadline): open it now, exactly as the worker would at opensAt, so
+   * every rule for an open collection applies and the other sites are told.
+   */
+  private async openEarly(collectionId: number, now: Date): Promise<void> {
+    const opened = await this.prisma.consolidatedCollection.updateMany({
+      where: { id: collectionId, status: ConsolidatedCollectionStatus.SCHEDULED },
+      data: { status: ConsolidatedCollectionStatus.OPEN, openedAt: now },
+    });
+    if (opened.count) {
+      await this.notifier.collectionsScheduled([collectionId]).catch((e) => this.logger.warn(e));
+    }
+  }
+
   private resolveLateness(
     collection: { status: ConsolidatedCollectionStatus; pickupStartAt: Date },
     now: Date,

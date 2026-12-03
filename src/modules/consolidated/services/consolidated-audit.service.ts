@@ -39,6 +39,7 @@ export const CONSOLIDATED_ACTION = {
   CONTRIBUTION_UPDATED: 'contribution.updated',
   CONTRIBUTION_WITHDRAWN: 'contribution.withdrawn',
   CONTRIBUTION_NOTHING: 'contribution.nothing',
+  CHARITY_HEADS_UP: 'collection.charity_heads_up',
   CONTRIBUTION_HANDOVER: 'contribution.handover',
   CONTRIBUTION_RECEIPT: 'contribution.receipt',
   CONTRIBUTION_EXCLUDED: 'contribution.excluded',

@@ -9,6 +9,7 @@ import { CONSOLIDATED_HORIZON_DAYS } from '../consolidated.constants';
 import { CreateScheduleDto, EndScheduleDto, UpdateScheduleDto } from '../dto/schedule.dto';
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from './consolidated-audit.service';
+import { ConsolidatedNotifierService } from './consolidated-notifier.service';
 import {
   NormalisedSchedule, occurrenceDates, resolveOccurrence, toLocalDate, validateScheduleInput,
 } from './consolidated-schedule';
@@ -30,6 +31,7 @@ export class ConsolidatedScheduleService {
     private readonly prisma: PrismaService,
     private readonly access: ConsolidatedAccessService,
     private readonly audit: ConsolidatedAuditService,
+    private readonly notifier: ConsolidatedNotifierService,
   ) {}
 
   // ─── Create ────────────────────────────────────────────────────────────────
@@ -63,7 +65,7 @@ export class ConsolidatedScheduleService {
 
     const actor = await this.audit.actorFrom(caller, req);
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const schedule = await tx.consolidatedSchedule.create({
         data: {
           groupId,
@@ -110,6 +112,19 @@ export class ConsolidatedScheduleService {
 
       return { schedule, collectionsCreated: created };
     });
+
+    // Tell the participating sites now, not only when listing opens on the day: they
+    // can list as soon as it is scheduled. Just the next date, not every recurrence.
+    const next = await this.prisma.consolidatedCollection.findFirst({
+      where: {
+        scheduleId: result.schedule.id,
+        status: { in: [ConsolidatedCollectionStatus.SCHEDULED, ConsolidatedCollectionStatus.OPEN] },
+      },
+      orderBy: { scheduledDate: 'asc' },
+      select: { id: true },
+    });
+    if (next) await this.notifier.collectionsScheduled([next.id]).catch(() => undefined);
+    return result;
   }
 
   // ─── Generation ────────────────────────────────────────────────────────────

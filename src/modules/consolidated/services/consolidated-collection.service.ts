@@ -314,6 +314,47 @@ export class ConsolidatedCollectionService {
     return result;
   }
 
+  /**
+   * "Let charities know it's coming": a heads-up to nearby charities before the food
+   * is published. Once per collection, and only before it is listed.
+   */
+  async charityHeadsUp(caller: Jwtpayload, collectionId: number, req?: RequestContext) {
+    const collection = await this.load(caller, collectionId);
+    await this.access.assertManager(caller, collection.groupId);
+
+    const before: ConsolidatedCollectionStatus[] = [
+      ConsolidatedCollectionStatus.SCHEDULED,
+      ConsolidatedCollectionStatus.OPEN,
+      ConsolidatedCollectionStatus.SUBMISSIONS_CLOSED,
+    ];
+    if (!before.includes(collection.status)) {
+      throw new ConflictException('Charities are told automatically once the collection is listed.');
+    }
+
+    const actor = await this.audit.actorFrom(caller, req);
+    const already = await this.prisma.auditLog.findFirst({
+      where: {
+        organisationId: collection.organisationId,
+        entityType: 'ConsolidatedCollection',
+        entityId: collectionId,
+        action: CONSOLIDATED_ACTION.CHARITY_HEADS_UP,
+      },
+      select: { id: true },
+    });
+    if (already) return { notified: 0, alreadySent: true };
+
+    const notified = await this.notifier.charityHeadsUp(collectionId);
+    await this.audit.log(this.prisma, actor, {
+      organisationId: collection.organisationId,
+      action: CONSOLIDATED_ACTION.CHARITY_HEADS_UP,
+      entityType: 'ConsolidatedCollection',
+      entityId: collectionId,
+      entityLabel: collection.group.name,
+      summary: `Let nearby charities know the collection is coming (${notified} people told).`,
+    });
+    return { notified, alreadySent: false };
+  }
+
   /** Nudges sites that have not contributed yet. */
   async remind(caller: Jwtpayload, collectionId: number, siteIds?: number[], req?: RequestContext) {
     const collection = await this.load(caller, collectionId);
