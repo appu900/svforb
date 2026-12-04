@@ -122,7 +122,7 @@ export class MfcInsightsService {
     const buckets = notRecoveredBuckets(outcomes);
 
     const byPathway = new Map<string, number>();
-    const byCategory = new Map<string, number>();
+    const byCategory = new Map<string, { recordedKg: number; recoveredKg: number }>();
     const bySite = new Map<number, { recordedKg: number; recoveredKg: number }>();
     const bySource = new Map<FoodSource, { recordedKg: number; recoveredKg: number }>();
     const trend = new Map<string, { recordedKg: number; recoveredKg: number }>();
@@ -133,8 +133,12 @@ export class MfcInsightsService {
       for (const [pathway, kg] of line.byPathway) {
         byPathway.set(pathway, (byPathway.get(pathway) ?? 0) + kg);
       }
-      byCategory.set(line.category,
-        (byCategory.get(line.category) ?? 0) + outcome.collectedKg);
+      // Every category recorded, with what was collected of it: Recorded food
+      // lists what was recorded, Recovered by category only what was collected.
+      const cat = byCategory.get(line.category) ?? { recordedKg: 0, recoveredKg: 0 };
+      cat.recordedKg += outcome.qtyKg;
+      cat.recoveredKg += outcome.collectedKg;
+      byCategory.set(line.category, cat);
 
       const site = bySite.get(line.siteId) ?? { recordedKg: 0, recoveredKg: 0 };
       site.recordedKg += outcome.qtyKg;
@@ -181,9 +185,16 @@ export class MfcInsightsService {
       whatHappened: { recordedKg, listedKg, claimedKg, collectedKg, notRecovered: buckets },
       redistributed: {
         byCategory: [...byCategory.entries()]
-          .map(([category, kg]) => ({ category, kg: round(kg) }))
-          .filter((c) => c.kg > 0)
-          .sort((a, b) => b.kg - a.kg),
+          .map(([category, t]) => ({
+            category,
+            // `kg` stays what was collected, for older clients.
+            kg: round(t.recoveredKg),
+            recordedKg: round(t.recordedKg),
+            recoveredKg: round(t.recoveredKg),
+            notRecoveredKg: round(t.recordedKg - t.recoveredKg),
+          }))
+          .filter((c) => c.recordedKg > 0)
+          .sort((x, y) => y.kg - x.kg || y.recordedKg - x.recordedKg),
         bySite: [...bySite.entries()]
           .map(([id, t]) => ({
             siteId: id,
