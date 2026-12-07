@@ -326,11 +326,14 @@ export class EnterpriseProvisioningService {
           },
         },
       }),
+      // Expired invitations stay visible so a platform admin can resend them.
       this.prisma.enterpriseInvitation.findMany({
-        where: { organisationId, status: 'PENDING' },
+        where: { organisationId, status: { in: ['PENDING', 'EXPIRED'] } },
         orderBy: { sentAt: 'desc' },
       }),
     ]);
+    const memberEmails = new Set(memberships.map((m) => m.user.email.toLowerCase()));
+    const openInvitations = latestOpenInvitations(invitations, memberEmails);
 
     const onboarded = memberships.some(
       (membership) => membership.user.termsAcceptedAt || membership.user.lastLoginAt,
@@ -344,9 +347,9 @@ export class EnterpriseProvisioningService {
           : profile.accountStatus,
       createdAt: profile.createdAt,
       contract,
-      pendingInvitations: invitations.length,
+      pendingInvitations: openInvitations.filter((row) => !isInvitationExpired(row)).length,
       users: memberships.map((membership) => this.shapeMember(membership)),
-      invitations: invitations.map((row) => ({
+      invitations: openInvitations.map((row) => ({
         id: row.id,
         firstName: row.firstName,
         lastName: row.lastName,
@@ -354,6 +357,7 @@ export class EnterpriseProvisioningService {
         role: row.enterpriseRole,
         roleLabel: roleLabel(row.enterpriseRole),
         status: 'INVITED' as const,
+        expired: isInvitationExpired(row),
         invitationSentAt: row.sentAt,
         expiresAt: row.expiresAt,
       })),
@@ -427,7 +431,7 @@ export class EnterpriseProvisioningService {
         },
       }),
       this.prisma.enterpriseInvitation.findMany({
-        where: { organisationId: { in: orgIds }, status: 'PENDING' },
+        where: { organisationId: { in: orgIds }, status: { in: ['PENDING', 'EXPIRED'] } },
         orderBy: { sentAt: 'desc' },
         include: { scopes: { select: { scopeType: true, scopeId: true } } },
       }),
@@ -479,7 +483,11 @@ export class EnterpriseProvisioningService {
           siteIds,
         };
       }),
-      invitations: invitations.map((row) => {
+      invitations: latestOpenInvitations(
+        invitations,
+        new Set(memberships.map((m) => `${m.organisationId}:${m.user.email.toLowerCase()}`)),
+        true,
+      ).map((row) => {
         const meta = orgMeta.get(row.organisationId);
         const siteIds = [
           ...new Set(
@@ -503,6 +511,7 @@ export class EnterpriseProvisioningService {
           role: row.enterpriseRole,
           roleLabel: roleLabel(row.enterpriseRole),
           status: 'INVITED' as const,
+          expired: isInvitationExpired(row),
           invitationSentAt: row.sentAt,
           expiresAt: row.expiresAt,
           siteAdminForSiteId: row.siteAdminForSiteId,
@@ -652,4 +661,29 @@ export class EnterpriseProvisioningService {
       joinedAt: membership.joinedAt,
     };
   }
+}
+
+type OpenInvitation = { organisationId: number; email: string; status: string; expiresAt: Date };
+
+function isInvitationExpired(row: { status: string; expiresAt: Date }) {
+  return row.status === 'EXPIRED' || row.expiresAt <= new Date();
+}
+
+/**
+ * One row per person: the newest pending-or-expired invitation (rows arrive
+ * newest first), skipping anyone who has since become a member.
+ */
+function latestOpenInvitations<T extends OpenInvitation>(
+  rows: T[],
+  memberKeys: Set<string>,
+  keyByOrganisation = false,
+): T[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const email = row.email.toLowerCase();
+    const key = keyByOrganisation ? `${row.organisationId}:${email}` : email;
+    if (memberKeys.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

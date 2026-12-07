@@ -176,6 +176,16 @@ export class EnterpriseProvisioningController {
     return this.users.inviteUserForOrganisation(req.user, organisationId, dto);
   }
 
+  /** Sends a fresh link for a pending or expired invitation. The old link stops working. */
+  @Post(':organisationId/invites/:invitationId/resend')
+  resendInvitation(
+    @Req() req: Request & { user: Jwtpayload },
+    @Param('organisationId', ParseIntPipe) organisationId: number,
+    @Param('invitationId', ParseIntPipe) invitationId: number,
+  ) {
+    return this.users.resendInvitationForOrganisation(req.user, organisationId, invitationId);
+  }
+
   @Patch(':organisationId/users/:userId/role')
   @InvalidatesCache('structure', 'identity')
   setUserRole(

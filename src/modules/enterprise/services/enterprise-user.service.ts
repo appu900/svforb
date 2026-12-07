@@ -202,6 +202,28 @@ export class EnterpriseUserService {
     return { message: 'Invitation resent. The previous link no longer works.', ...result };
   }
 
+  /** Platform admin: resend any pending or expired invitation in an Enterprise. */
+  async resendInvitationForOrganisation(
+    caller: Jwtpayload,
+    organisationId: number,
+    invitationId: number,
+  ) {
+    if (caller.platformRole !== PlatformRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException('Platform admin access required');
+    }
+    const invitation = await this.prisma.enterpriseInvitation.findFirst({
+      where: { id: invitationId, organisationId },
+      select: { status: true },
+    });
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (invitation.status === InvitationStatus.REVOKED) {
+      throw new ConflictException('That invitation was revoked. Invite the person again instead.');
+    }
+    const actor = await this.audit.actorFrom(caller);
+    const result = await this.invitations.resend(organisationId, invitationId, actor);
+    return { message: 'Invitation resent. The previous link no longer works.', ...result };
+  }
+
   async revokeInvitation(caller: Jwtpayload, invitationId: number) {
     const orgId = await this.assertUserAdmin(caller);
     const actor = await this.audit.actorFrom(caller);
