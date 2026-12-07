@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ClaimKind, FoodSource, ListingStatus, Prisma } from '@prisma/client';
+import { ClaimKind, FoodRecordStatus, FoodSource, ListingStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { CO2_PER_KG, MEAL_WEIGHT_KG } from '../../impact/impact.constants';
@@ -229,7 +229,11 @@ export class MfcInsightsService {
 
     const [lines, claims] = await Promise.all([
       this.prisma.foodRecordLine.findMany({
-        where: { deletedAt: null, record: { organisationId: caller.orgId, ...siteFilter } },
+        // Only saved records count: an unfinished draft isn't part of the totals until it's saved.
+        where: {
+          deletedAt: null,
+          record: { organisationId: caller.orgId, status: FoodRecordStatus.SAVED, ...siteFilter },
+        },
         select: { qtyKg: true },
       }),
       this.prisma.claimItem.findMany({
@@ -269,6 +273,8 @@ export class MfcInsightsService {
 
     return {
       organisationId: caller.orgId,
+      // Drafts are left out of every insight figure until they're saved.
+      status: FoodRecordStatus.SAVED,
       ...(siteIds === null ? {} : { siteId: { in: siteIds } }),
       // Snapshot ids, so a site that moved keeps its history where it happened.
       ...(query.groupId ? { snapshotGroupId: query.groupId } : {}),

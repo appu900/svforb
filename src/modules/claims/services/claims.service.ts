@@ -1208,9 +1208,14 @@ export class ClaimsService {
               status: true,
               totalQtyKg: true,
               remainingQtyKg: true,
+              // Everything the charity needs to handle the food, shown in its Collection details.
               needsRefrigeration: true,
+              needsFreezer: true,
+              needsAmbient: true,
               needsHot: true,
               needsReheating: true,
+              allergens: true,
+              collectionNotes: true,
               foodItems: {
                 select: {
                   id: true,

@@ -127,6 +127,7 @@ export class MfcRecordService {
       include: {
         lines: { where: { deletedAt: null } },
         site: { select: { id: true, name: true, organisationName: true } },
+        createdBy: { select: { firstName: true, lastName: true } },
       },
     });
 
@@ -140,6 +141,11 @@ export class MfcRecordService {
         sources: r.sources,
         recordedAt: r.recordedAt,
         version: r.version,
+        createdById: r.createdById,
+        // Who started it, for "Started by …" on the app's drafts list.
+        createdByName: `${r.createdBy.firstName} ${r.createdBy.lastName}`.trim() || null,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
         totals: totalsFor(r.lines as TotalsLine[]),
       })),
       nextCursor: records.length > limit ? page[page.length - 1].id : null,
