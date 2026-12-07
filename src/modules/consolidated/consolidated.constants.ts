@@ -34,14 +34,43 @@ export const DECLARATIONS = {
       'applicable food safety and handling requirements.',
   },
   CHARITY: {
-    version: 'v1',
+    // v2: the charity now confirms the whole collection (no per-item amounts to record).
+    version: 'v2',
     text:
-      'I confirm that the quantities and condition of food accepted have been recorded, including ' +
-      'rejected or unavailable items, and acknowledge responsibility for the safe handling, ' +
-      'transport and use of accepted food following collection, in accordance with applicable ' +
-      'requirements.',
+      'I confirm we have collected this food, and accept responsibility for its safe handling, ' +
+      'transport and use from now on, in accordance with applicable requirements.',
   },
 } as const;
+
+/** Where a charity's collection problem reports are emailed. */
+export const COLLECTION_PROBLEM_EMAIL = 'info@saveful.com';
+
+/** Most photos a charity can attach to a problem report. */
+export const MAX_PROBLEM_PHOTOS = 3;
+
+/**
+ * A site has put food into the collection (whatever happened to it after).
+ * Withdrawn, late-rejected, cancelled and "nothing this time" rows are not food given.
+ */
+export const CONTRIBUTED_STATUSES = [
+  'SUBMITTED',
+  'LATE_PENDING_APPROVAL',
+  'HANDED_OVER',
+  'RECEIVED',
+  'NOT_RECEIVED',
+  'EXCLUDED',
+  'COMPLETED',
+] as const;
+
+/** `1 site`, `3 sites`: audit lines read as plain English, never `site(s)`. */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** A calendar date (stored at UTC midnight) as `4 Dec`. */
+export function shortDate(date: Date): string {
+  return new Intl.DateTimeFormat('en-AU', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(date);
+}
 
 /** Controllers and the sweep are inert when this is off. */
 export function consolidatedEnabled(): boolean {

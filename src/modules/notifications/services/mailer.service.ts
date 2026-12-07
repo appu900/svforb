@@ -425,6 +425,119 @@ export class MailerService {
     });
   }
 
+  /**
+   * A charity reported a problem with a pickup; goes to Saveful support.
+   * Laid out as: what's wrong (reason, their words, photos), then the pickup's facts.
+   */
+  async sendCollectionProblem(payload: {
+    to: string;
+    reportId: number;
+    charityName: string;
+    reporterName: string;
+    reporterEmail: string | null;
+    reporterPhone: string | null;
+    /** e.g. "Mon 30 Nov, 12:41 pm", in the pickup's timezone. */
+    reportedAt: string;
+    pointName: string;
+    pointAddress: string;
+    /** e.g. "Mon 30 Nov, 12:30 pm – 1:30 pm". */
+    pickupWhen: string;
+    /** e.g. "30 Nov", for the subject. */
+    pickupDay: string;
+    reasonLabel: string;
+    details: string | null;
+    photoUrls: string[];
+    food: { name: string; kg: number }[];
+    totalKg: number;
+    suppliers: { name: string; kg: number }[];
+    businessContact: string;
+    statusLabel: string;
+    openUrl: string;
+  }): Promise<void> {
+    const esc = (value: string) =>
+      value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const p = payload;
+    const kg = (n: number) => `${Math.round(n * 100) / 100} kg`;
+    const reporter = [p.reporterName, p.reporterPhone, p.reporterEmail].filter(Boolean).join(', ');
+    const foodText = p.food.map((f) => `${f.name} ${kg(f.kg)}`).join(', ');
+    const photos = p.photoUrls.length
+      ? `${p.photoUrls.length} photo${p.photoUrls.length === 1 ? '' : 's'} attached`
+      : null;
+
+    // [label, plain text, html]
+    const rows: [string, string, string][] = [
+      ['Charity', p.charityName, esc(p.charityName)],
+      ['Reported by', reporter, esc(reporter)],
+      ['Reported at', p.reportedAt, esc(p.reportedAt)],
+      [
+        'Pickup',
+        `${p.pointName}, ${p.pointAddress}\n${p.pickupWhen}`,
+        `${esc(p.pointName)}, ${esc(p.pointAddress)}<br/>${esc(p.pickupWhen)}`,
+      ],
+      [
+        'Food listed',
+        `${foodText}\nTotal: about ${kg(p.totalKg)}`,
+        `${esc(foodText)}<br/><strong>Total: about ${esc(kg(p.totalKg))}</strong>`,
+      ],
+      [
+        'Supplied by',
+        p.suppliers.map((x) => `${x.name}, ${kg(x.kg)}`).join('\n') || '—',
+        p.suppliers.map((x) => `${esc(x.name)}, ${esc(kg(x.kg))}`).join('<br/>') || '—',
+      ],
+      ['Business contact', p.businessContact, esc(p.businessContact)],
+      ['Pickup status', p.statusLabel, esc(p.statusLabel)],
+    ];
+
+    await this.sendMail({
+      to: p.to,
+      replyTo: p.reporterEmail ?? undefined,
+      subject: `Pickup problem: ${p.charityName}, ${p.pointName}, ${p.pickupDay}`,
+      text:
+        `${p.reasonLabel}\n` +
+        (p.details ? `"${p.details}"\n` : '') +
+        (photos ? `${photos}\n` : '') +
+        '\n' +
+        rows.map(([label, text]) => `${label}: ${text}`).join('\n') +
+        (p.photoUrls.length ? `\n\nPhotos:\n${p.photoUrls.join('\n')}` : '') +
+        `\n\nOpen this pickup: ${p.openUrl}\n\nReport #${p.reportId}\n`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1a1a1a;">
+          ${this.logoMarkup(160)}
+          <h2 style="margin:16px 0 16px;font-size:22px;line-height:28px;">
+            Pickup problem: ${esc(p.charityName)}, ${esc(p.pointName)}, ${esc(p.pickupDay)}
+          </h2>
+          <div style="background:#FBE9E2;border-radius:10px;padding:14px 16px;margin-bottom:20px;">
+            <div style="font-weight:bold;color:#9A3412;margin-bottom:6px;">${esc(p.reasonLabel)}</div>
+            ${p.details ? `<div style="margin-bottom:6px;">&ldquo;${esc(p.details)}&rdquo;</div>` : ''}
+            ${
+              photos
+                ? `<div style="font-size:13px;color:#555;">${esc(photos)}: ` +
+                  p.photoUrls.map((url, i) => `<a href="${esc(url)}" style="color:#4B2076;">photo ${i + 1}</a>`).join(', ') +
+                  `</div>`
+                : ''
+            }
+          </div>
+          <table style="border-collapse:collapse;width:100%;font-size:14px;line-height:20px;">
+            ${rows
+              .map(
+                ([label, , html]) =>
+                  `<tr><td style="padding:10px 12px 10px 0;color:#555;vertical-align:top;width:130px;border-top:1px solid #eee;">${esc(label)}</td>` +
+                  `<td style="padding:10px 0;vertical-align:top;border-top:1px solid #eee;">${html}</td></tr>`,
+              )
+              .join('')}
+          </table>
+          <div style="margin:24px 0;">
+            <a href="${esc(p.openUrl)}"
+               style="background:#4B2076;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;display:inline-block;">
+              Open this pickup
+            </a>
+          </div>
+          <p style="font-size:12px;color:#999;">Saveful for Business &middot; report #${p.reportId}</p>
+        </div>
+      `,
+    });
+  }
+
   async sendSiteAdminAssigned(payload: {
     to: string;
     name: string;

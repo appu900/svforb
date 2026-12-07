@@ -16,6 +16,7 @@ import {
 import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from './consolidated-audit.service';
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { ConsolidatedNotifierService } from './consolidated-notifier.service';
+import { plural } from '../consolidated.constants';
 
 /** Statuses where a group is in the middle of something and must not be archived. */
 const LIVE_STATUSES: ConsolidatedCollectionStatus[] = [
@@ -283,7 +284,7 @@ export class ConsolidatedGroupService {
         entityId: group.id,
         entityLabel: group.name,
         newValue: { siteIds, hostSiteId: dto.hostSiteId, timezone },
-        summary: `Created collection group "${group.name}" with ${siteIds.length} site(s).`,
+        summary: `Created collection group "${group.name}" with ${plural(siteIds.length, 'site')}.`,
       });
 
       return group;
@@ -726,7 +727,9 @@ export class ConsolidatedGroupService {
         entityType: 'ConsolidatedGroup',
         entityId: groupId,
         entityLabel: group.name,
-        summary: `Archived "${group.name}". ${cancelled.count} scheduled collection(s) cancelled.`,
+        summary:
+          `Archived "${group.name}".` +
+          (cancelled.count ? ` Cancelled ${plural(cancelled.count, 'scheduled collection')}.` : ''),
       });
 
       return { archived: true, cancelledCollections: cancelled.count };

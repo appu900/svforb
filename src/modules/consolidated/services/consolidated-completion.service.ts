@@ -4,14 +4,19 @@ import {
 import {
   ClaimKind, ClaimMode, ClaimStatus, ConsolidatedCollectionStatus,
   ConsolidatedContributionStatus, ConsolidatedDeclarationType, ConsolidatedItemOutcome,
+  ConsolidatedProblemReason, ConsolidatedProblemStatus,
   ConsolidatedRejectionReason, ListingStatus, Prisma, RecoveryPathway,
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { FoodListingCacheManager } from '../../foodlisting/cache/food.listing.cache';
-import { DECLARATIONS } from '../consolidated.constants';
+import { EmailQueueService } from '../../notifications/queues/email.queue.service';
+import { S3Service } from '../../../uploads/s3/s3.service';
+import {
+  COLLECTION_PROBLEM_EMAIL, DECLARATIONS, MAX_PROBLEM_PHOTOS,
+} from '../consolidated.constants';
 import { CONSOLIDATED_ERROR } from '../consolidated.errors';
-import { SubmitItemCheckDto } from '../dto/item-check.dto';
+import { ReportProblemDto, SubmitItemCheckDto } from '../dto/item-check.dto';
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from './consolidated-audit.service';
 import {
@@ -21,6 +26,14 @@ import { ConsolidatedNotifierService } from './consolidated-notifier.service';
 
 /** Floating-point kilograms never land exactly; this is the tolerance. */
 const EPSILON = 0.001;
+
+/** How each reason reads in the email to support. */
+const PROBLEM_REASON_LABEL: Record<ConsolidatedProblemReason, string> = {
+  FOOD_NOT_SUITABLE: "Food isn't safe or good enough",
+  FOOD_NOT_THERE: "Food wasn't there",
+  NO_ACCESS: "Couldn't get to the pickup point",
+  OTHER: 'Something else',
+};
 
 /**
  * What the charity actually took, and turning that into each site's impact.
@@ -40,6 +53,8 @@ export class ConsolidatedCompletionService {
     private readonly audit: ConsolidatedAuditService,
     private readonly notifier: ConsolidatedNotifierService,
     private readonly cache: FoodListingCacheManager,
+    private readonly email: EmailQueueService,
+    private readonly s3: S3Service,
   ) {}
 
   // ─── B10.1 What the charity is asked to confirm ────────────────────────────
@@ -75,6 +90,8 @@ export class ConsolidatedCompletionService {
       select: { id: true, summary: true },
     });
 
+    const problemReport = await this.openSupportReport(collection.id);
+
     return {
       claimId,
       pickup: {
@@ -96,6 +113,8 @@ export class ConsolidatedCompletionService {
       declaration: DECLARATIONS.CHARITY,
       rejectionReasons: Object.values(ConsolidatedRejectionReason),
       pendingChange: pendingChange ?? null,
+      // Support is settling this collection: the app shows "Problem reported" instead of Confirm.
+      problemReport,
       alreadyCompleted: collection.status === ConsolidatedCollectionStatus.COMPLETED,
     };
   }
@@ -142,6 +161,12 @@ export class ConsolidatedCompletionService {
         message: 'Please review the pickup change first.',
         changeId: unacknowledged.id,
       });
+    }
+
+    if (await this.openSupportReport(collection.id)) {
+      throw new ConflictException(
+        'Saveful support is looking into the problem you reported. They will update this collection.',
+      );
     }
 
     if (!dto.declaration?.accepted || dto.declaration.version !== DECLARATIONS.CHARITY.version) {
@@ -265,6 +290,211 @@ export class ConsolidatedCompletionService {
       acceptedKg: result.totalAccepted,
       allocationsCreated: result.created,
     };
+  }
+
+  // ─── B10.4 Reporting a problem ─────────────────────────────────────────────
+
+  /**
+   * The charity tells Saveful something was wrong with the pickup. Saved, then
+   * emailed to support. With `supportHandles` (the default) the collection waits
+   * for support; without, it's a note and the charity confirms as usual.
+   */
+  async reportProblem(
+    caller: Jwtpayload,
+    claimId: number,
+    dto: ReportProblemDto,
+    photos: Express.Multer.File[] = [],
+    req?: RequestContext,
+  ) {
+    const claim = await this.access.assertCharityOwnsClaim(caller, claimId);
+
+    const collection = await this.prisma.consolidatedCollection.findFirst({
+      where: { masterListingId: claim.listingId },
+      include: {
+        items: { select: { verifiedQtyKg: true, masterFoodItemId: true, contributionId: true } },
+        contributions: {
+          select: { id: true, site: { select: { name: true, organisationName: true } } },
+        },
+        group: { select: { name: true } },
+      },
+    });
+    if (!collection) throw new NotFoundException('Collection not found.');
+
+    const open = [
+      ConsolidatedCollectionStatus.CLAIMED,
+      ConsolidatedCollectionStatus.AWAITING_ITEM_CHECK,
+    ] as ConsolidatedCollectionStatus[];
+    if (!open.includes(collection.status)) {
+      throw new ConflictException(
+        collection.status === ConsolidatedCollectionStatus.COMPLETED
+          ? 'This collection has already been confirmed.'
+          : `This collection is ${collection.status.toLowerCase()}.`,
+      );
+    }
+    if (dto.supportHandles && (await this.openSupportReport(collection.id))) {
+      throw new ConflictException('A problem has already been reported for this collection.');
+    }
+    if (photos.length > MAX_PROBLEM_PHOTOS) {
+      throw new BadRequestException(`Attach up to ${MAX_PROBLEM_PHOTOS} photos.`);
+    }
+    if (photos.some((photo) => !photo.mimetype?.startsWith('image/'))) {
+      throw new BadRequestException('Photos must be images.');
+    }
+
+    const photoUrls = await Promise.all(
+      photos.map((photo) => this.s3.uploadFile(photo, 'consolidated/problem-reports')),
+    );
+
+    const actor = await this.audit.actorFrom(caller, req);
+    const details = dto.details?.trim() || null;
+
+    const report = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.consolidatedProblemReport.create({
+        data: {
+          collectionId: collection.id,
+          claimId,
+          organisationId: caller.orgId!,
+          reportedByUserId: caller.sub,
+          reason: dto.reason,
+          details,
+          photoUrls,
+          supportHandles: dto.supportHandles,
+        },
+      });
+      await this.audit.log(tx, actor, {
+        organisationId: collection.organisationId,
+        action: CONSOLIDATED_ACTION.PROBLEM_REPORTED,
+        entityType: 'ConsolidatedCollection',
+        entityId: collection.id,
+        entityLabel: collection.group.name,
+        newValue: { reportId: created.id, reason: dto.reason, supportHandles: dto.supportHandles },
+        summary:
+          `Charity reported a problem: ${PROBLEM_REASON_LABEL[dto.reason]}` +
+          (dto.supportHandles ? ' (Saveful to update).' : ' (charity will confirm).'),
+      });
+      return created;
+    });
+
+    // The report is saved either way; a failed email is logged, not shown as a failed report.
+    await this.emailProblem(collection, claim.listingId, claimId, report, caller).catch((e) =>
+      this.logger.warn(`Problem report ${report.id} email failed: ${String(e)}`),
+    );
+
+    return {
+      reportId: report.id,
+      supportHandles: report.supportHandles,
+      createdAt: report.createdAt,
+    };
+  }
+
+  /** Everything support needs to act on a report, in the layout the email shows. */
+  private async emailProblem(
+    collection: {
+      id: number;
+      pointName: string;
+      pointAddress: string;
+      pickupStartAt: Date;
+      pickupEndAt: Date;
+      timezone: string;
+      contactName: string;
+      contactPhone: string;
+      items: { verifiedQtyKg: number | null; masterFoodItemId: number | null; contributionId: number }[];
+      contributions: { id: number; site: { name: string | null; organisationName: string | null } | null }[];
+    },
+    masterListingId: number,
+    claimId: number,
+    report: {
+      id: number;
+      reason: ConsolidatedProblemReason;
+      details: string | null;
+      photoUrls: string[];
+      supportHandles: boolean;
+      createdAt: Date;
+    },
+    caller: Jwtpayload,
+  ) {
+    const [org, user, masterItems] = await Promise.all([
+      this.prisma.organisation.findUnique({ where: { id: caller.orgId! }, select: { name: true } }),
+      this.prisma.user.findUnique({
+        where: { id: caller.sub },
+        select: { firstName: true, lastName: true, email: true, phoneNumber: true },
+      }),
+      this.prisma.foodItem.findMany({
+        where: { listingId: masterListingId },
+        orderBy: { id: 'asc' },
+        select: { id: true, name: true, totalQtyKg: true },
+      }),
+    ]);
+
+    const tz = collection.timezone || 'Australia/Melbourne';
+    const day = (d: Date) =>
+      new Intl.DateTimeFormat('en-AU', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' })
+        .format(d)
+        .replace(',', ''); // "Mon 30 Nov"
+    const time = (d: Date) =>
+      new Intl.DateTimeFormat('en-AU', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true })
+        .format(d)
+        .replace(/\s?([ap])\.?m\.?/i, ' $1m')
+        .toLowerCase();
+    const shortDay = new Intl.DateTimeFormat('en-AU', { timeZone: tz, day: 'numeric', month: 'short' }).format(
+      collection.pickupStartAt,
+    );
+
+    const verifiedByMaster = new Map<number, number>();
+    const kgByContribution = new Map<number, number>();
+    for (const item of collection.items) {
+      const kg = item.verifiedQtyKg ?? 0;
+      if (item.masterFoodItemId) {
+        verifiedByMaster.set(item.masterFoodItemId, (verifiedByMaster.get(item.masterFoodItemId) ?? 0) + kg);
+      }
+      kgByContribution.set(item.contributionId, (kgByContribution.get(item.contributionId) ?? 0) + kg);
+    }
+    const food = masterItems.map((item) => ({
+      name: item.name,
+      kg: verifiedByMaster.get(item.id) ?? item.totalQtyKg,
+    }));
+    const suppliers = collection.contributions
+      .map((c) => ({
+        name: c.site?.name || c.site?.organisationName || 'A site',
+        kg: kgByContribution.get(c.id) ?? 0,
+      }))
+      .filter((s) => s.kg > 0);
+
+    const frontend = (process.env.FRONTEND_URL || 'https://enterprise.saveful.app').replace(/\/$/, '');
+
+    await this.email.sendCollectionProblem({
+      to: COLLECTION_PROBLEM_EMAIL,
+      reportId: report.id,
+      charityName: org?.name ?? 'A charity',
+      reporterName: [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'A team member',
+      reporterEmail: user?.email ?? caller.email ?? null,
+      reporterPhone: user?.phoneNumber ?? null,
+      reportedAt: `${day(report.createdAt)}, ${time(report.createdAt)}`,
+      pointName: collection.pointName,
+      pointAddress: collection.pointAddress,
+      pickupWhen: `${day(collection.pickupStartAt)}, ${time(collection.pickupStartAt)} – ${time(collection.pickupEndAt)}`,
+      pickupDay: shortDay,
+      reasonLabel: PROBLEM_REASON_LABEL[report.reason],
+      details: report.details,
+      photoUrls: report.photoUrls,
+      food,
+      totalKg: food.reduce((sum, f) => sum + f.kg, 0),
+      suppliers,
+      businessContact: [collection.contactName, collection.contactPhone].filter(Boolean).join(', ') || '—',
+      statusLabel: report.supportHandles
+        ? 'Problem reported, not counted as collected'
+        : 'Problem noted, the charity will confirm the collection',
+      openUrl: `${frontend}/admin/collections/${claimId}`,
+    });
+  }
+
+  /** The open report support is settling, if any. A note-only report doesn't block anything. */
+  private async openSupportReport(collectionId: number) {
+    return this.prisma.consolidatedProblemReport.findFirst({
+      where: { collectionId, status: ConsolidatedProblemStatus.OPEN, supportHandles: true },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, reason: true, createdAt: true },
+    });
   }
 
   // ─── B10.3 Acknowledging a change ──────────────────────────────────────────

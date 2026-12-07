@@ -121,7 +121,7 @@ async function main() {
       const receipts = new ConsolidatedReceiptService(px, access, audit, notifier);
       const publishing = new ConsolidatedPublishService(
         px, access, audit, notifier, listings, queueStub, cacheStub, scope, collections);
-      const completion = new ConsolidatedCompletionService(px, access, audit, notifier, cacheStub);
+      const completion = new ConsolidatedCompletionService(px, access, audit, notifier, cacheStub, stub(), stub());
       const reports = new ConsolidatedReportService(px, access);
       const claims = new ClaimsService(
         px, stub(), stub(), scope, stub(),

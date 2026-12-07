@@ -16,6 +16,7 @@ import {
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from './consolidated-audit.service';
 import { ConsolidatedNotifierService } from './consolidated-notifier.service';
+import { plural } from '../consolidated.constants';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -135,7 +136,10 @@ export class ConsolidatedCollectionService {
         entityType: 'ConsolidatedCollection',
         entityId: collectionId,
         entityLabel: collection.group.name,
-        summary: `Closed submissions. ${created} site(s) recorded as no contribution.`,
+        summary:
+          created === 0
+            ? 'Closed submissions.'
+            : `Closed submissions. ${plural(created, 'site')} had nothing to give.`,
       });
 
       return { noContributionCount: created };
@@ -376,7 +380,7 @@ export class ConsolidatedCollectionService {
         entityType: 'ConsolidatedCollection',
         entityId: collectionId,
         entityLabel: collection.group.name,
-        summary: `Reminded ${targets.length} site(s) to list food.`,
+        summary: `Reminded ${plural(targets.length, 'site')} to list food.`,
       });
     }
 

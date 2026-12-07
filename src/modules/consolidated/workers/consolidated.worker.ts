@@ -11,6 +11,7 @@ import {
   PICKUP_REMINDER_MINUTES,
 } from '../consolidated.constants';
 import { CONSOLIDATED_QUEUE } from '../queues/consolidated.queue.service';
+import { CONSOLIDATED_ACTION, ConsolidatedAuditService, SYSTEM_ACTOR } from '../services/consolidated-audit.service';
 import { ConsolidatedCollectionService } from '../services/consolidated-collection.service';
 import { ConsolidatedNotifierService } from '../services/consolidated-notifier.service';
 import { ConsolidatedScheduleService } from '../services/consolidated-schedule.service';
@@ -36,6 +37,7 @@ export class ConsolidatedWorker extends WorkerHost {
     private readonly schedules: ConsolidatedScheduleService,
     private readonly collections: ConsolidatedCollectionService,
     private readonly notifier: ConsolidatedNotifierService,
+    private readonly audit: ConsolidatedAuditService,
   ) {
     super();
   }
@@ -267,7 +269,7 @@ export class ConsolidatedWorker extends WorkerHost {
         },
         pickupEndAt: { lt: now },
       },
-      select: { id: true, masterListingId: true },
+      select: { id: true, masterListingId: true, organisationId: true, group: { select: { name: true } } },
       take: BATCH,
     });
 
@@ -276,6 +278,32 @@ export class ConsolidatedWorker extends WorkerHost {
         await tx.consolidatedCollection.update({
           where: { id: collection.id },
           data: { status: ConsolidatedCollectionStatus.EXPIRED, expiredAt: now },
+        });
+
+        // Say what happened, including sites that listed food but never dropped it off.
+        const notDropped = await tx.consolidatedContribution.findMany({
+          where: {
+            collectionId: collection.id,
+            status: {
+              in: [
+                ConsolidatedContributionStatus.SUBMITTED,
+                ConsolidatedContributionStatus.LATE_PENDING_APPROVAL,
+              ],
+            },
+          },
+          select: { site: { select: { name: true, organisationName: true } } },
+        });
+        await this.audit.log(tx, SYSTEM_ACTOR, {
+          organisationId: collection.organisationId,
+          action: CONSOLIDATED_ACTION.COLLECTION_EXPIRED,
+          entityType: 'ConsolidatedCollection',
+          entityId: collection.id,
+          entityLabel: collection.group.name,
+          summary:
+            'Expired: the pickup window ended without a charity collection.' +
+            (notDropped.length
+              ? ` Not dropped off: ${notDropped.map((c) => c.site.name ?? c.site.organisationName).join(', ')}.`
+              : ''),
         });
 
         if (collection.masterListingId) {
@@ -332,6 +360,8 @@ export class ConsolidatedWorker extends WorkerHost {
         status: ConsolidatedCollectionStatus.AWAITING_ITEM_CHECK,
         itemCheckReminderAt: null,
         pickupEndAt: { lt: cutoff },
+        // Support is settling it: don't chase the charity to confirm.
+        problemReports: { none: { status: 'OPEN', supportHandles: true } },
       },
       select: { id: true, masterListingId: true },
       take: BATCH,

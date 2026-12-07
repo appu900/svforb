@@ -4,6 +4,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
+import { CONTRIBUTED_STATUSES } from '../consolidated.constants';
 import { ConsolidatedReportQueryDto } from '../dto/report.dto';
 import { ConsolidatedAccessService } from './consolidated-access.service';
 
@@ -112,12 +113,14 @@ export class ConsolidatedReportService {
   async summary(caller: Jwtpayload, query: ConsolidatedReportQueryDto) {
     const { groupIds, siteId } = await this.scope(caller, query);
 
-    const items = await this.prisma.consolidatedItem.findMany({
+    const allItems = await this.prisma.consolidatedItem.findMany({
       where: {
         ...(siteId ? { siteId } : {}),
         collection: this.collectionWhere(caller, query, groupIds),
       },
       select: {
+        collectionId: true,
+        contributionId: true,
         siteId: true,
         category: true,
         submittedQtyKg: true,
@@ -128,6 +131,10 @@ export class ConsolidatedReportService {
         rejectionReason: true,
       },
     });
+
+    // Food a site withdrew (or that was turned away as late) was never given: the
+    // collection screen leaves it out, and so does the report.
+    const items = await this.onlyContributed(allItems);
 
     const bySite = new Map<number, ReturnType<typeof this.emptyTotals>>();
     const byCategory = new Map<string, number>();
@@ -156,6 +163,7 @@ export class ConsolidatedReportService {
 
     return {
       combined: this.round(combined),
+      collectionCount: new Set(items.map((item) => item.collectionId)).size,
       sites: [...bySite.entries()]
         .map(([id, totals]) => ({
           siteId: id,
@@ -195,6 +203,7 @@ export class ConsolidatedReportService {
           items: {
             where: siteId ? { siteId } : {},
             select: {
+              contributionId: true,
               siteId: true,
               submittedQtyKg: true,
               verifiedQtyKg: true,
@@ -216,6 +225,11 @@ export class ConsolidatedReportService {
       }),
       this.prisma.consolidatedCollection.count({ where }),
     ]);
+
+    const live = new Set(
+      (await this.onlyContributed(rows.flatMap((row) => row.items))).map((item) => item.contributionId),
+    );
+    for (const row of rows) row.items = row.items.filter((item) => live.has(item.contributionId));
 
     return {
       page,
@@ -244,6 +258,18 @@ export class ConsolidatedReportService {
   }
 
   // ─── Totals ────────────────────────────────────────────────────────────────
+
+  /** Keeps items whose contribution still counts as food given (not withdrawn, rejected late or cancelled). */
+  private async onlyContributed<T extends { contributionId: number }>(items: T[]): Promise<T[]> {
+    const ids = [...new Set(items.map((item) => item.contributionId))];
+    if (!ids.length) return items;
+    const live = await this.prisma.consolidatedContribution.findMany({
+      where: { id: { in: ids }, status: { in: [...CONTRIBUTED_STATUSES] } },
+      select: { id: true },
+    });
+    const keep = new Set(live.map((row) => row.id));
+    return items.filter((item) => keep.has(item.contributionId));
+  }
 
   private emptyTotals() {
     return { listedKg: 0, verifiedKg: 0, acceptedKg: 0, rejectedKg: 0, unavailableKg: 0 };

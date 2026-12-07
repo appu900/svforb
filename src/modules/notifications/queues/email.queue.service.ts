@@ -61,6 +61,13 @@ export class EmailQueueService {
     await this.mailer.sendSiteAdminAssigned(payload);
   }
 
+  /** Support needs this now; a Redis worker delay must not hold up a pickup problem. */
+  async sendCollectionProblem(
+    payload: Parameters<MailerService['sendCollectionProblem']>[0],
+  ): Promise<void> {
+    await this.mailer.sendCollectionProblem(payload);
+  }
+
   async sendModuleRequest(
     payload: Parameters<MailerService['sendModuleRequest']>[0],
   ): Promise<void> {

@@ -1,12 +1,14 @@
 import {
-  Body, Controller, Get, Param, ParseIntPipe, Post, Req, UseGuards,
+  Body, Controller, Get, Param, ParseIntPipe, Post, Req, UploadedFiles, UseGuards, UseInterceptors,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { ConsolidatedEnabledGuard } from '../consolidated-enabled.guard';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
-import { SubmitItemCheckDto } from '../dto/item-check.dto';
+import { ReportProblemDto, SubmitItemCheckDto } from '../dto/item-check.dto';
+import { MAX_PROBLEM_PHOTOS } from '../consolidated.constants';
 import { ConsolidatedCompletionService } from '../services/consolidated-completion.service';
 
 type Req = Request & { user: Jwtpayload };
@@ -38,6 +40,18 @@ export class ConsolidatedCharityController {
     @Body() dto: SubmitItemCheckDto,
   ) {
     return this.completion.submitItemCheck(req.user, claimId, dto, req);
+  }
+
+  /** Something was wrong with the pickup: saved and emailed to Saveful support. Photos as `photos`. */
+  @Post('claims/:claimId/problem')
+  @UseInterceptors(FilesInterceptor('photos', MAX_PROBLEM_PHOTOS, { limits: { fileSize: 10 * 1024 * 1024 } }))
+  reportProblem(
+    @Req() req: Req,
+    @Param('claimId', ParseIntPipe) claimId: number,
+    @Body() dto: ReportProblemDto,
+    @UploadedFiles() photos?: Express.Multer.File[],
+  ) {
+    return this.completion.reportProblem(req.user, claimId, dto, photos ?? [], req);
   }
 
   /** Confirms the charity has seen a change made after they claimed. */

@@ -49,6 +49,7 @@ export const CONSOLIDATED_ACTION = {
   CHANGE_MATERIAL_CREATED: 'change.material_created',
   CHANGE_ACKNOWLEDGED: 'change.acknowledged',
   ITEM_CHECK_SUBMITTED: 'item_check.submitted',
+  PROBLEM_REPORTED: 'problem.reported',
   REMINDER_SENT: 'reminder.sent',
 } as const;
 
@@ -83,6 +84,24 @@ type Db = PrismaService | Prisma.TransactionClient;
  * change and its record either both land or neither does. Append-only: there
  * is deliberately no update or delete.
  */
+/** Who did it. `userId` is null for the automatic sweep. */
+export type AuditActor = {
+  userId: number | null;
+  name: string;
+  email: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+};
+
+/** The automatic sweep (expiring collections and so on), shown as "Saveful". */
+export const SYSTEM_ACTOR: AuditActor = {
+  userId: null,
+  name: 'Saveful',
+  email: 'system@saveful.com',
+  ipAddress: null,
+  userAgent: null,
+};
+
 @Injectable()
 export class ConsolidatedAuditService {
   private readonly logger = new Logger(ConsolidatedAuditService.name);
@@ -93,7 +112,7 @@ export class ConsolidatedAuditService {
    * Resolves the actor once per request. Name and email are copied in rather
    * than joined, so the log still reads correctly after a user is deleted.
    */
-  async actorFrom(caller: Jwtpayload, req?: RequestContext) {
+  async actorFrom(caller: Jwtpayload, req?: RequestContext): Promise<AuditActor> {
     const user = await this.prisma.user.findUnique({
       where: { id: caller.sub },
       select: { firstName: true, lastName: true, email: true },
@@ -119,7 +138,7 @@ export class ConsolidatedAuditService {
    */
   async log(
     db: Db,
-    actor: Awaited<ReturnType<ConsolidatedAuditService['actorFrom']>>,
+    actor: AuditActor,
     entry: ConsolidatedAuditEntry,
   ): Promise<void> {
     try {

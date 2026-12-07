@@ -1,8 +1,8 @@
-import { ConsolidatedRejectionReason } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { ConsolidatedProblemReason, ConsolidatedRejectionReason } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
 import {
-  ArrayNotEmpty, IsArray, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max,
-  MaxLength, Min, ValidateNested,
+  ArrayNotEmpty, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max,
+  MaxLength, Min, ValidateIf, IsNotEmpty, ValidateNested,
 } from 'class-validator';
 import { DeclarationAcceptanceDto } from './contribution.dto';
 
@@ -33,4 +33,22 @@ export class SubmitItemCheckDto {
   /** The existing collection rating, carried through unchanged. */
   @Type(() => Number) @IsInt() @Min(1) @Max(5) @IsOptional() rating?: number;
   @IsString() @IsOptional() @MaxLength(500) ratingNote?: string;
+}
+
+/**
+ * A charity reporting a problem with a collection. Sent as multipart form data
+ * (photos ride along as files), so every field arrives as a string.
+ */
+export class ReportProblemDto {
+  @IsEnum(ConsolidatedProblemReason) reason!: ConsolidatedProblemReason;
+
+  /** Required for "Something else". */
+  @ValidateIf((dto: ReportProblemDto) => dto.reason === ConsolidatedProblemReason.OTHER)
+  @IsString() @IsNotEmpty() @MaxLength(1000)
+  details?: string;
+
+  /** On (default): Saveful support settles the collection. Off: the charity still confirms it. */
+  @Transform(({ value }) => (value === undefined ? true : value === true || value === 'true'))
+  @IsBoolean()
+  supportHandles: boolean = true;
 }

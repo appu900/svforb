@@ -14,7 +14,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
-import { isClosedForChanges } from '../consolidated.constants';
+import { CONTRIBUTED_STATUSES, isClosedForChanges } from '../consolidated.constants';
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { ConsolidatedGroupService } from './consolidated-group.service';
 import { ConsolidatedPublishService } from './consolidated-publish.service';
@@ -51,15 +51,7 @@ const TAB_STATUSES: Record<CollectionTab, ConsolidatedCollectionStatus[]> = {
 };
 
 /** A site has put food into the collection (whatever happened to it after). */
-const CONTRIBUTED: ConsolidatedContributionStatus[] = [
-  ConsolidatedContributionStatus.SUBMITTED,
-  ConsolidatedContributionStatus.LATE_PENDING_APPROVAL,
-  ConsolidatedContributionStatus.HANDED_OVER,
-  ConsolidatedContributionStatus.RECEIVED,
-  ConsolidatedContributionStatus.NOT_RECEIVED,
-  ConsolidatedContributionStatus.EXCLUDED,
-  ConsolidatedContributionStatus.COMPLETED,
-];
+const CONTRIBUTED: ConsolidatedContributionStatus[] = [...CONTRIBUTED_STATUSES];
 
 const AWAITING_HANDOVER: ConsolidatedContributionStatus[] = [ConsolidatedContributionStatus.SUBMITTED];
 

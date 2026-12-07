@@ -5,7 +5,7 @@ import {
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { localDateAt } from '../../connections/connection.schedule';
-import { CONSOLIDATED_HORIZON_DAYS } from '../consolidated.constants';
+import { CONSOLIDATED_HORIZON_DAYS, plural, shortDate } from '../consolidated.constants';
 import { CreateScheduleDto, EndScheduleDto, UpdateScheduleDto } from '../dto/schedule.dto';
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from './consolidated-audit.service';
@@ -13,6 +13,22 @@ import { ConsolidatedNotifierService } from './consolidated-notifier.service';
 import {
   NormalisedSchedule, occurrenceDates, resolveOccurrence, toLocalDate, validateScheduleInput,
 } from './consolidated-schedule';
+
+const RECURRENCE_WORDS: Record<string, string> = {
+  DAILY: 'daily',
+  WEEKLY: 'weekly',
+  SELECTED_WEEKDAYS: 'regular',
+  CUSTOM_DATES: '',
+};
+
+/** "Scheduled one pickup for 4 Dec." / "Scheduled weekly pickups from 4 Dec (3 set up so far)." */
+function scheduledSummary(recurrence: string, startDate: Date, groupName: string, created: number): string {
+  const from = shortDate(new Date(startDate));
+  if (recurrence === 'ONE_OFF') return `Scheduled one pickup for ${from} ("${groupName}").`;
+  const kind = RECURRENCE_WORDS[recurrence] ?? '';
+  const soFar = created ? ` (${plural(created, 'pickup')} set up so far)` : '';
+  return `Scheduled ${kind ? `${kind} ` : ''}pickups from ${from} ("${groupName}")${soFar}.`;
+}
 
 const DAY_MS = 86_400_000;
 
@@ -105,9 +121,7 @@ export class ConsolidatedScheduleService {
           startDate: schedule.startDate,
           participatingSiteIds: participating,
         },
-        summary:
-          `Scheduled ${schedule.recurrence.toLowerCase().replace(/_/g, ' ')} collections for ` +
-          `"${group.name}". ${created} occurrence(s) created.`,
+        summary: scheduledSummary(schedule.recurrence, schedule.startDate, group.name, created),
       });
 
       return { schedule, collectionsCreated: created };

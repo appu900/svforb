@@ -258,7 +258,8 @@ export class ConsolidatedContributionService {
         entityId: contribution.id,
         entityLabel: siteName,
         newValue: { totalQtyKg, items: dto.foodItems.length, isLate },
-        summary: `${siteName} contributed ${totalQtyKg} kg${isLate ? ' after the deadline' : ''}.`,
+        // Listing is not giving: the food may never be dropped off (that is logged when it expires).
+        summary: `${siteName} listed ${totalQtyKg} kg${isLate ? ' after the deadline' : ''}.`,
       });
 
       return { contribution, listing };

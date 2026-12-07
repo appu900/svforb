@@ -2136,10 +2136,11 @@ model ConsolidatedCollection {
   /// Bumps on every charity-visible change, so changes can be diffed (R11).
   version Int @default(1)
 
-  contributions ConsolidatedContribution[]
-  items         ConsolidatedItem[]
-  declarations  ConsolidatedDeclaration[]
-  changes       ConsolidatedChange[]
+  contributions  ConsolidatedContribution[]
+  items          ConsolidatedItem[]
+  declarations   ConsolidatedDeclaration[]
+  changes        ConsolidatedChange[]
+  problemReports ConsolidatedProblemReport[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2151,6 +2152,44 @@ model ConsolidatedCollection {
   @@index([status, submissionsCloseAt])
   @@index([status, pickupEndAt])
   @@map("consolidated_collections")
+}
+
+/// A charity telling Saveful something was wrong with a collection. Emailed to
+/// support. With `supportHandles`, support settles the collection and the charity
+/// can't confirm it; without, it's a note and the charity still confirms it.
+model ConsolidatedProblemReport {
+  id           Int                    @id @default(autoincrement())
+  collectionId Int
+  collection   ConsolidatedCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  /// The charity's master claim.
+  claimId          Int
+  organisationId   Int
+  reportedByUserId Int
+
+  reason         ConsolidatedProblemReason
+  details        String?
+  photoUrls      String[]                  @default([])
+  supportHandles Boolean                   @default(true)
+  status         ConsolidatedProblemStatus @default(OPEN)
+
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([collectionId, status])
+  @@index([status, createdAt])
+  @@map("consolidated_problem_reports")
+}
+
+enum ConsolidatedProblemReason {
+  FOOD_NOT_SUITABLE
+  FOOD_NOT_THERE
+  NO_ACCESS
+  OTHER
+}
+
+enum ConsolidatedProblemStatus {
+  OPEN
+  RESOLVED
 }
 
 /// One site's food for one collection. Exactly one per site per collection (A3).

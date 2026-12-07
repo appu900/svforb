@@ -34,6 +34,7 @@ import { ConsolidatedWorker } from './workers/consolidated.worker';
  * collection point, the charity sees and claims one listing, and every site
  * keeps its own traceable record. See docs/consolidated-collections/SPEC.md.
  */
+import { S3Module } from '../../uploads/s3/s3.module';
 @Module({
   imports: [
     AuthModule,
@@ -45,6 +46,8 @@ import { ConsolidatedWorker } from './workers/consolidated.worker';
     FoodListingModule,
     // Nearby charities, for the heads-up before a collection is published.
     RedisGeoSearchModule,
+    // Photos on a charity's problem report.
+    S3Module,
     BullModule.registerQueue({ name: CONSOLIDATED_QUEUE }),
   ],
   controllers: [
