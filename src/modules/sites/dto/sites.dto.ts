@@ -11,6 +11,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
+import { NormalizePhone } from '../../../common/phone';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
@@ -23,7 +24,7 @@ export class CreateSiteDto {
 
   @IsString() @IsOptional() @MaxLength(120) contactName?: string;
   @IsEmail() @IsOptional() contactEmail?: string;
-  @IsString() @IsOptional() @MaxLength(30) phoneNumber?: string;
+  @NormalizePhone() @IsString() @IsOptional() @MaxLength(30) phoneNumber?: string;
 
   @IsNotEmpty()
   @Type(() => Number)
@@ -56,7 +57,7 @@ export class AssignSiteManagerDto {
   @IsString() @IsNotEmpty() lastName!: string;
   @IsEmail() email!: string;
   @IsString() @MinLength(8) password!: string;
-  @IsString() @IsOptional() phoneNumber?: string;
+  @NormalizePhone() @IsString() @IsOptional() phoneNumber?: string;
 }
 
 /** Existing org member — no password. They already have (or will set) their own. */
@@ -71,7 +72,7 @@ export class AddStaffDto {
   @IsString() @IsNotEmpty() lastName!: string;
   @IsEmail() email!: string;
   @IsString() @MinLength(8) password!: string;
-  @IsString() @IsOptional() phoneNumber?: string;
+  @NormalizePhone() @IsString() @IsOptional() phoneNumber?: string;
 }
 
 export class UpdateSiteDto {
@@ -81,7 +82,7 @@ export class UpdateSiteDto {
   @IsString() @IsOptional() @MaxLength(40) siteCode?: string;
   @IsString() @IsNotEmpty() @IsOptional() contactName?: string;
   @IsEmail() @IsOptional() contactEmail?: string;
-  @IsString() @IsOptional() phoneNumber?: string;
+  @NormalizePhone() @IsString() @IsOptional() phoneNumber?: string;
 
   @IsOptional()
   @Type(() => Number)

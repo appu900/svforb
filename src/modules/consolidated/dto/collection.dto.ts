@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   IsArray, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min,
 } from 'class-validator';
+import { NormalizePhone } from '../../../common/phone';
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const TIME_MESSAGE = 'Use a 24-hour time such as 14:30.';
@@ -35,7 +36,7 @@ export class UpdateCollectionDto {
   @Matches(HHMM, { message: TIME_MESSAGE }) @IsOptional() pickupEndTime?: string;
 
   @IsString() @IsOptional() @MaxLength(120) contactName?: string;
-  @IsString() @IsOptional() @MaxLength(30) contactPhone?: string;
+  @NormalizePhone() @IsString() @IsOptional() @MaxLength(30) contactPhone?: string;
   @IsString() @IsOptional() @MaxLength(1000) instructions?: string;
   @IsString() @IsOptional() @MaxLength(1000) suitabilityNotes?: string;
 

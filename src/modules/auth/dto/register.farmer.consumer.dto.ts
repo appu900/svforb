@@ -9,13 +9,14 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Region, VenueType } from '@prisma/client';
+import { NormalizePhone } from '../../../common/phone';
 
 export class RegisterFarmerConsumerDto {
   @IsString() @IsNotEmpty() firstName!: string;
   @IsString() @IsNotEmpty() lastName!: string;
   @IsEmail() email!: string;
   @IsString() @MinLength(8) password!: string;
-  @IsString() @IsOptional() mobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() mobile?: string;
 
   @IsString() @IsNotEmpty() farmName!: string;
   @IsString() @IsNotEmpty() businessName!: string;

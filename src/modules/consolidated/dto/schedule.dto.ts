@@ -4,6 +4,7 @@ import {
   IsArray, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString,
   Matches, Max, MaxLength, Min,
 } from 'class-validator';
+import { NormalizePhone } from '../../../common/phone';
 
 /** Wall-clock HH:mm in the group's timezone, never an instant. */
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -40,7 +41,7 @@ export class CreateScheduleDto {
   pickupEndTime!: string;
 
   @IsString() @IsNotEmpty() @MaxLength(120) contactName!: string;
-  @IsString() @IsNotEmpty() @MaxLength(30) contactPhone!: string;
+  @NormalizePhone() @IsString() @IsNotEmpty() @MaxLength(30) contactPhone!: string;
   @IsString() @IsOptional() @MaxLength(1000) instructions?: string;
 
   /** What the sites must meet for food to be included. Shown on every screen. */
@@ -71,7 +72,7 @@ export class UpdateScheduleDto {
   @Matches(HHMM, { message: TIME_MESSAGE }) @IsOptional() pickupEndTime?: string;
 
   @IsString() @IsOptional() @MaxLength(120) contactName?: string;
-  @IsString() @IsOptional() @MaxLength(30) contactPhone?: string;
+  @NormalizePhone() @IsString() @IsOptional() @MaxLength(30) contactPhone?: string;
   @IsString() @IsOptional() @MaxLength(1000) instructions?: string;
   @IsString() @IsOptional() @MaxLength(1000) suitabilityNotes?: string;
 

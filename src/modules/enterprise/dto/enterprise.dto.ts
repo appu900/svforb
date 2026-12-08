@@ -25,6 +25,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { NormalizePhone } from '../../../common/phone';
 
 // ─── Structure ───────────────────────────────────────────────────────────────
 
@@ -132,7 +133,7 @@ export class InviteEnterpriseUserDto {
   @IsString() @IsNotEmpty() firstName!: string;
   @IsString() @IsNotEmpty() lastName!: string;
   @IsEmail() email!: string;
-  @IsString() @IsOptional() mobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() mobile?: string;
   @IsString() @MinLength(8) password!: string;
 
   @IsEnum(EnterpriseRole) role!: EnterpriseRole;
@@ -148,7 +149,7 @@ export class InviteEnterpriseUserDto {
 export class UpdateEnterpriseUserDto {
   @IsString() @IsOptional() firstName?: string;
   @IsString() @IsOptional() lastName?: string;
-  @IsString() @IsOptional() mobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() mobile?: string;
   @IsEnum(EnterpriseRole) @IsOptional() role?: EnterpriseRole;
 }
 
@@ -223,7 +224,7 @@ export class ProvisionEnterpriseDto {
   @IsString() @IsNotEmpty() @MaxLength(80) adminFirstName!: string;
   @IsString() @IsNotEmpty() @MaxLength(80) adminLastName!: string;
   @IsEmail() adminEmail!: string;
-  @IsString() @IsOptional() @MaxLength(30) adminMobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() @MaxLength(30) adminMobile?: string;
 }
 
 /** Provisioning fields, editable by Saveful only. */
@@ -240,7 +241,7 @@ export class UpdateEnterpriseProfileDto {
   @IsString() @IsOptional() @MaxLength(160) enterpriseName?: string;
   @IsString() @IsOptional() @MaxLength(120) primaryContactName?: string;
   @IsEmail() @IsOptional() primaryContactEmail?: string;
-  @IsString() @IsOptional() @MaxLength(30) primaryContactPhone?: string;
+  @NormalizePhone() @IsString() @IsOptional() @MaxLength(30) primaryContactPhone?: string;
   @IsString() @IsOptional() @MaxLength(500) logoUrl?: string;
   @IsString() @IsOptional() @MaxLength(80) timezone?: string;
   @IsEnum(MeasurementUnit) @IsOptional() measurementUnit?: MeasurementUnit;
@@ -253,7 +254,7 @@ export class InviteUserDto {
   @IsString() @IsNotEmpty() @MaxLength(80) firstName!: string;
   @IsString() @IsNotEmpty() @MaxLength(80) lastName!: string;
   @IsEmail() email!: string;
-  @IsString() @IsOptional() @MaxLength(30) mobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() @MaxLength(30) mobile?: string;
 
   @IsEnum(EnterpriseRole) role!: EnterpriseRole;
 
@@ -268,7 +269,7 @@ export class InviteSiteUserDto {
   @IsString() @IsNotEmpty() @MaxLength(80) firstName!: string;
   @IsString() @IsNotEmpty() @MaxLength(80) lastName!: string;
   @IsEmail() email!: string;
-  @IsString() @IsOptional() @MaxLength(30) mobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() @MaxLength(30) mobile?: string;
 }
 
 export class AcceptInvitationDto {

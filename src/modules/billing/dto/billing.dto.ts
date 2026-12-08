@@ -8,6 +8,7 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
+import { NormalizePhone } from '../../../common/phone';
 
 export class StartTrialDto {
   @Type(() => Number)
@@ -45,7 +46,7 @@ export class EnterpriseEnquiryDto {
   @IsString() @IsNotEmpty() lastName!: string;
   @IsString() @IsNotEmpty() businessName!: string;
   @IsString() @IsNotEmpty() businessType!: string;
-  @IsString() @IsNotEmpty() mobile!: string;
+  @NormalizePhone() @IsString() @IsNotEmpty() mobile!: string;
 
   @IsEnum(EnterpriseLocationBand)
   locationBand!: EnterpriseLocationBand;

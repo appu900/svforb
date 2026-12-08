@@ -9,6 +9,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { NormalizePhone } from '../../../common/phone';
 
 export enum CharityMemberRole {
   HEAD_OFFICE_ADMIN = 'HEAD_OFFICE_ADMIN',
@@ -24,7 +25,7 @@ export class AddCharityLocationDto {
   @IsString() @IsNotEmpty() postcode!: string;
   @IsString() @IsNotEmpty() adminContactName!: string;
   @IsEmail() adminEmail!: string;
-  @IsString() @IsNotEmpty() adminMobile!: string;
+  @NormalizePhone() @IsString() @IsNotEmpty() adminMobile!: string;
   @IsString() @MinLength(8) adminPassword!: string;
 
   @IsOptional()
@@ -49,7 +50,7 @@ export class UpdateCharityLocationDto {
   @IsString() @IsOptional() postcode?: string;
   @IsString() @IsOptional() contactName?: string;
   @IsEmail() @IsOptional() contactEmail?: string;
-  @IsString() @IsOptional() contactMobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() contactMobile?: string;
 
   @IsOptional()
   @Type(() => Number)
@@ -76,7 +77,7 @@ export class AddCharityMemberDto {
   @IsString() @IsNotEmpty() firstName!: string;
   @IsString() @IsNotEmpty() lastName!: string;
   @IsEmail() email!: string;
-  @IsString() @IsOptional() mobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() mobile?: string;
   @IsEnum(CharityMemberRole) role!: CharityMemberRole;
   @IsString() @MinLength(8) password!: string;
 
@@ -91,7 +92,7 @@ export class AddCharityMemberDto {
 export class UpdateCharityMemberDto {
   @IsString() @IsOptional() firstName?: string;
   @IsString() @IsOptional() lastName?: string;
-  @IsString() @IsOptional() mobile?: string;
+  @NormalizePhone() @IsString() @IsOptional() mobile?: string;
   @IsBoolean() @IsOptional() canClaimPickupsDirectly?: boolean;
 }
 
