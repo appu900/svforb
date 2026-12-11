@@ -16,6 +16,7 @@ import { Jwtpayload } from '../auth/interface/jwt.interface';
 import {
   AssignExistingSiteAdminDto,
   CreateSiteDto,
+  SetSiteStatusDto,
   UpdateSiteDto,
 } from './dto/sites.dto';
 import { SitesService } from './service/sites.service';
@@ -53,6 +54,22 @@ export class AdminEnterpriseSitesController {
       organisationId,
       siteId,
       dto,
+    );
+  }
+
+  /** Deactivate or reactivate a site. Unlike DELETE /sites/:id, everyone keeps their access. */
+  @Patch(':organisationId/sites/:siteId/status')
+  setSiteStatus(
+    @Req() req: Request & { user: Jwtpayload },
+    @Param('organisationId', ParseIntPipe) organisationId: number,
+    @Param('siteId', ParseIntPipe) siteId: number,
+    @Body() dto: SetSiteStatusDto,
+  ) {
+    return this.sitesService.setSiteActiveForOrganisation(
+      req.user,
+      organisationId,
+      siteId,
+      dto.isActive,
     );
   }
 

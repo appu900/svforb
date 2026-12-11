@@ -6,7 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { EnterpriseRole, InvitationStatus, OrgRole, OrgType, PlatformRole, Prisma, ScopeType, SiteRole } from '@prisma/client';
+import { AuditArea, EnterpriseRole, InvitationStatus, OrgRole, OrgType, PlatformRole, Prisma, ScopeType, SiteRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../../modules/auth/interface/jwt.interface';
@@ -16,6 +16,7 @@ import { SubscriptionAccessService } from '../../subscriptions/services/subscrip
 import { assertValidTimezone } from '../../connections/connection.schedule';
 import { assertNotViewOnly } from '../../enterprise/enterprise.permissions';
 import { viewOnlySiteIds } from '../../enterprise/enterprise-reach';
+import { EnterpriseAuditService } from '../../enterprise/services/enterprise-audit.service';
 import {
   AddStaffDto,
   AssignExistingSiteAdminDto,
@@ -45,7 +46,38 @@ export class SitesService {
     private readonly emailService: EmailQueueService,
     private readonly access: SubscriptionAccessService,
     private readonly billing: BillingService,
+    private readonly audit: EnterpriseAuditService,
   ) {}
+
+  /**
+   * One audit row per site change, so the admin site Activity timeline and the
+   * audit log show what happened to a site — from the Enterprise portal or admin.
+   * EnterpriseAuditService.record never throws, so this cannot fail the change.
+   */
+  private async recordSiteAudit(
+    caller: Jwtpayload,
+    entry: {
+      organisationId: number;
+      siteId: number;
+      siteName: string;
+      action: string;
+      summary: string;
+      previousValue?: Prisma.InputJsonValue | null;
+      newValue?: Prisma.InputJsonValue | null;
+    },
+  ) {
+    await this.audit.recordFor(caller, {
+      organisationId: entry.organisationId,
+      area: AuditArea.SITES,
+      action: entry.action,
+      entityType: 'Site',
+      entityId: entry.siteId,
+      entityLabel: entry.siteName,
+      previousValue: entry.previousValue ?? null,
+      newValue: entry.newValue ?? null,
+      summary: entry.summary,
+    });
+  }
 
   // ─── Create Site ──────────────────────────────────────────────────────────────
   // Only SUPER_ADMINs of BUSINESS_MULTI orgs can add new sites.
@@ -191,6 +223,43 @@ export class SitesService {
     );
   }
 
+  /**
+   * Platform Admin switches a site off or back on. Unlike deleteSite, site
+   * access is kept, so reactivating restores the site as it was. An inactive
+   * site cannot post listings or join consolidated collections.
+   */
+  async setSiteActiveForOrganisation(
+    caller: Jwtpayload,
+    organisationId: number,
+    siteId: number,
+    isActive: boolean,
+  ) {
+    await this.actingAsOrgAdmin(caller, organisationId);
+    const site = await this.assertSiteInOrg(siteId, organisationId);
+    const siteName = site.name?.trim() || site.organisationName;
+
+    if (site.isActive !== isActive) {
+      await this.prisma.site.update({ where: { id: siteId }, data: { isActive } });
+      this.logger.log(
+        `Site ${isActive ? 'reactivated' : 'deactivated'}: siteId=${siteId} org=${organisationId} by=${caller.sub}`,
+      );
+      await this.recordSiteAudit(caller, {
+        organisationId,
+        siteId,
+        siteName,
+        action: isActive ? 'site.reactivated' : 'site.deactivated',
+        summary: isActive ? 'Site reactivated' : 'Site deactivated; user access kept',
+        previousValue: { isActive: site.isActive },
+        newValue: { isActive },
+      });
+    }
+
+    return {
+      message: isActive ? `${siteName} is active.` : `${siteName} is deactivated.`,
+      site: await this.loadFormattedSite(siteId),
+    };
+  }
+
   async createSite(caller: Jwtpayload, dto: CreateSiteDto) {
     this.assertCanManageSites(caller);
     this.assertMultiBusiness(caller);
@@ -259,6 +328,14 @@ export class SitesService {
     await this.placeSite(org.id, site.id, caller.sub, dto);
 
     this.logger.log(`Site created: id=${site.id} org=${org.id} by user=${caller.sub}`);
+    await this.recordSiteAudit(caller, {
+      organisationId: org.id,
+      siteId: site.id,
+      siteName: site.name || site.organisationName,
+      action: 'site.created',
+      summary: `Site "${site.name || site.organisationName}" created`,
+      newValue: { siteCode: site.siteCode, address: site.address },
+    });
 
     // Flat plans stay at quantity 1; per-site plans follow location count.
     await this.billing.syncSiteQuantity(org.id);
@@ -552,6 +629,15 @@ export class SitesService {
     this.logger.log(
       `Site manager assigned: userId=${user.id} siteId=${siteId} by super_admin=${caller.sub}`,
     );
+    await this.recordSiteAudit(caller, {
+      organisationId: caller.orgId!,
+      siteId,
+      siteName: site.name?.trim() || site.organisationName,
+      action: 'site.admin_assigned',
+      summary: `${`${user.firstName} ${user.lastName}`.trim()} (${user.email}) assigned as Site Admin`,
+      previousValue: { contactEmail: site.contactEmail || null },
+      newValue: { userId: user.id, contactEmail: user.email },
+    });
 
     return {
       message: isNewUser
@@ -672,6 +758,15 @@ export class SitesService {
     this.logger.log(
       `Existing site admin assigned: userId=${dto.userId} siteId=${siteId} by=${caller.sub}`,
     );
+    await this.recordSiteAudit(caller, {
+      organisationId: caller.orgId!,
+      siteId,
+      siteName: site.name?.trim() || site.organisationName,
+      action: 'site.admin_assigned',
+      summary: `${`${membership.user.firstName} ${membership.user.lastName}`.trim()} (${membership.user.email}) assigned as Site Admin`,
+      previousValue: { contactEmail: site.contactEmail || null },
+      newValue: { userId: dto.userId, contactEmail: membership.user.email },
+    });
 
     await this.notifySiteAdminAssigned({
       to: membership.user.email,
@@ -741,6 +836,14 @@ export class SitesService {
     }
 
     this.logger.log(`Staff added: userId=${user.id} siteId=${siteId} by=${caller.sub}`);
+    await this.recordSiteAudit(caller, {
+      organisationId: caller.orgId!,
+      siteId,
+      siteName: site.name?.trim() || site.organisationName,
+      action: 'site.staff_added',
+      summary: `${`${user.firstName} ${user.lastName}`.trim()} (${user.email}) added to the site`,
+      newValue: { userId: user.id },
+    });
 
     return {
       message: isNewUser
@@ -799,7 +902,7 @@ export class SitesService {
 
   async removeAccess(caller: Jwtpayload, siteId: number, targetUserId: number) {
     assertNotViewOnly(caller);
-    await this.assertSiteInOrg(siteId, caller.orgId!);
+    const site = await this.assertSiteInOrg(siteId, caller.orgId!);
     await this.assertSiteAccess(caller, siteId);
 
     const access = await this.prisma.siteAccess.findUnique({
@@ -836,6 +939,18 @@ export class SitesService {
     this.logger.log(
       `Access removed: userId=${targetUserId} siteId=${siteId} by=${caller.sub}`,
     );
+    const removed = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { firstName: true, lastName: true, email: true },
+    });
+    await this.recordSiteAudit(caller, {
+      organisationId: caller.orgId!,
+      siteId,
+      siteName: site.name?.trim() || site.organisationName,
+      action: 'site.access_removed',
+      summary: `${removed ? `${`${removed.firstName} ${removed.lastName}`.trim()} (${removed.email})` : `User ${targetUserId}`} removed from the site`,
+      previousValue: { userId: targetUserId, siteRole: access.siteRole },
+    });
 
     return {
       message:
@@ -878,6 +993,15 @@ export class SitesService {
     });
 
     this.logger.log(`Site deactivated: siteId=${siteId} org=${caller.orgId} by=${caller.sub}`);
+    await this.recordSiteAudit(caller, {
+      organisationId: caller.orgId!,
+      siteId,
+      siteName: site.name?.trim() || site.organisationName,
+      action: 'site.deactivated',
+      summary: `Site deactivated; ${affectedUserIds.length} user access(es) removed`,
+      previousValue: { isActive: true },
+      newValue: { isActive: false },
+    });
 
     return { message: 'Site deleted successfully', siteId };
   }
@@ -895,6 +1019,8 @@ export class SitesService {
       await this.assertSiteCodeFree(caller.orgId!, dto.siteCode.trim(), siteId);
     }
     await this.assertStructureTargets(caller.orgId!, dto);
+
+    const before = await this.prisma.site.findUnique({ where: { id: siteId } });
 
     let updated;
     try {
@@ -939,6 +1065,21 @@ export class SitesService {
     await this.syncSiteAdminContact(siteId, caller.orgId!, dto);
 
     this.logger.log(`Site updated: siteId=${siteId} org=${caller.orgId} by=${caller.sub}`);
+    if (before) {
+      const changed = siteFieldChanges(before, updated);
+      if (Object.keys(changed.next).length) {
+        const siteName = updated.name || updated.organisationName;
+        await this.recordSiteAudit(caller, {
+          organisationId: caller.orgId!,
+          siteId,
+          siteName,
+          action: 'site.updated',
+          summary: `${siteName}: ${Object.keys(changed.next).map(siteFieldLabel).join(', ')} updated`,
+          previousValue: changed.previous,
+          newValue: changed.next,
+        });
+      }
+    }
 
     return { message: 'Site updated successfully', site: await this.loadFormattedSite(siteId) };
   }
@@ -1386,4 +1527,54 @@ export class SitesService {
     }
   }
 
+}
+
+// ─── Audit helpers ─────────────────────────────────────────────────────────────
+
+const AUDITED_SITE_FIELDS = [
+  'name',
+  'siteCode',
+  'address',
+  'postcode',
+  'contactName',
+  'contactEmail',
+  'contactMobile',
+  'collectionDays',
+  'collectionStartTime',
+  'collectionEndTime',
+  'collectionInstructions',
+  'timezone',
+] as const;
+
+const SITE_FIELD_LABELS: Record<string, string> = {
+  name: 'name',
+  siteCode: 'Site ID',
+  address: 'address',
+  postcode: 'postcode',
+  contactName: 'contact name',
+  contactEmail: 'contact email',
+  contactMobile: 'contact mobile',
+  collectionDays: 'collection days',
+  collectionStartTime: 'collection start time',
+  collectionEndTime: 'collection end time',
+  collectionInstructions: 'collection instructions',
+  timezone: 'timezone',
+};
+
+function siteFieldLabel(field: string) {
+  return SITE_FIELD_LABELS[field] ?? field;
+}
+
+/** Only the fields that actually changed, as JSON-safe before/after maps. */
+function siteFieldChanges(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const previous: Record<string, Prisma.InputJsonValue | null> = {};
+  const next: Record<string, Prisma.InputJsonValue | null> = {};
+  for (const field of AUDITED_SITE_FIELDS) {
+    const a = before[field] ?? null;
+    const b = after[field] ?? null;
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    previous[field] = a as Prisma.InputJsonValue | null;
+    next[field] = b as Prisma.InputJsonValue | null;
+  }
+  return { previous, next };
 }

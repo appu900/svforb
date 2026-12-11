@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsEmail,
   IsIn,
   IsInt,
@@ -65,6 +66,11 @@ export class AssignExistingSiteAdminDto {
   @Type(() => Number)
   @IsInt()
   userId!: number;
+}
+
+export class SetSiteStatusDto {
+  @IsBoolean()
+  isActive!: boolean;
 }
 
 export class AddStaffDto {

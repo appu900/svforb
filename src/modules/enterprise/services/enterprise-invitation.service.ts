@@ -226,7 +226,19 @@ export class EnterpriseInvitationService {
         entityType: 'EnterpriseInvitation',
         entityId: invitationId,
         entityLabel: email,
-        newValue: { role: input.role, scopes: input.scopes.length },
+        newValue: {
+          role: input.role,
+          scopes: input.scopes.length,
+          // Lets a site's activity timeline show invitations for that site.
+          siteIds: [
+            ...new Set(
+              [
+                input.siteAdminForSiteId ?? null,
+                ...input.scopes.filter((scope) => scope.scopeType === 'SITE').map((scope) => scope.scopeId ?? null),
+              ].filter((id): id is number => id != null),
+            ),
+          ],
+        },
         summary: `${input.firstName} ${input.lastName} invited as ${roleLabel(input.role)}`,
       });
     }
@@ -286,6 +298,16 @@ export class EnterpriseInvitationService {
         entityType: 'EnterpriseInvitation',
         entityId: invitationId,
         entityLabel: updated.email,
+        newValue: {
+          siteIds: [
+            ...new Set(
+              [
+                updated.siteAdminForSiteId ?? null,
+                ...invitation.scopes.filter((scope) => scope.scopeType === 'SITE').map((scope) => scope.scopeId ?? null),
+              ].filter((id): id is number => id != null),
+            ),
+          ],
+        },
         summary: `Invitation resent to ${updated.email}; previous link invalidated`,
       });
     }

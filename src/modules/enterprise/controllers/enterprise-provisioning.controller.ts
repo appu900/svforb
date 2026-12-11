@@ -16,7 +16,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { PlatformAdminGuard } from '../../../common/guards/platform-admin.guard';
-import { InvalidatesCache } from '../../../infra/http-cache/http-cache.decorators';
+import { InvalidatesCache, NoCache } from '../../../infra/http-cache/http-cache.decorators';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { SkipSubscriptionCheck } from '../../subscriptions/decorators/skip-subscription-check.decorator';
 import {
@@ -111,7 +111,9 @@ export class EnterpriseProvisioningController {
     return this.connectionsSummary.summary({ from, to, organisationId });
   }
 
+  // Workers append audit rows without an HTTP write, so no domain bump would clear a cached page.
   @Get('audit')
+  @NoCache()
   listAudit(
     @Query('page', new ParseIntPipe({ optional: true })) page = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit = 100,
@@ -140,6 +142,7 @@ export class EnterpriseProvisioningController {
   }
 
   @Get(':organisationId/audit')
+  @NoCache()
   listOrganisationAudit(
     @Param('organisationId', ParseIntPipe) organisationId: number,
     @Query('page', new ParseIntPipe({ optional: true })) page = 1,
