@@ -1,6 +1,8 @@
+import { ConsolidatedCollectorMode } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
-  IsArray, IsDateString, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min,
+  ArrayMaxSize, IsArray, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max,
+  MaxLength, Min,
 } from 'class-validator';
 import { NormalizePhone } from '../../../common/phone';
 
@@ -42,6 +44,11 @@ export class UpdateCollectionDto {
 
   @IsArray() @IsOptional() @Type(() => Number) @IsInt({ each: true })
   participatingSiteIds?: number[];
+
+  // ─── Preferred charities (SPEC §9.2, §6.4) ───────────────────────────────
+  @IsEnum(ConsolidatedCollectorMode) @IsOptional() collectorMode?: ConsolidatedCollectorMode;
+  @IsArray() @IsOptional() @Type(() => Number) @IsInt({ each: true }) @ArrayMaxSize(20)
+  preferredCharitySiteIds?: number[];
 }
 
 /** `GET /consolidated/collections` — the manager/receiver list (SPEC §7.3). */

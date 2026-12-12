@@ -47,6 +47,11 @@ import { ConsolidatedPublishService } from '../src/modules/consolidated/services
 import { ConsolidatedCompletionService } from '../src/modules/consolidated/services/consolidated-completion.service';
 import { ConsolidatedReportService } from '../src/modules/consolidated/services/consolidated-report.service';
 import { DECLARATIONS } from '../src/modules/consolidated/consolidated.constants';
+import { ConsolidatedEligibilityService } from '../src/modules/consolidated/services/consolidated-eligibility';
+import { ConsolidatedPreferredService } from '../src/modules/consolidated/services/consolidated-preferred.service';
+import { ConsolidatedExclusiveService } from '../src/modules/consolidated/services/consolidated-exclusive.service';
+import { ConsolidatedCharityInvitationService } from '../src/modules/consolidated/services/consolidated-charity-invitation.service';
+import { ConsolidatedCharityOptionsService } from '../src/modules/consolidated/services/consolidated-charity-options.service';
 
 type Res = { name: string; ok: boolean; detail: string };
 const results: Res[] = [];
@@ -99,28 +104,34 @@ async function main() {
       const scope = new EnterpriseScopeService(px);
       const audit = new ConsolidatedAuditService(px);
       const access = new ConsolidatedAccessService(px, audit);
-      const notifier: any = stub([
-        'collectionsScheduled', 'closingSoon', 'collectionClosed', 'remindSites',
-        'handoverOverdue', 'lateContribution', 'lateDecided', 'handoverConfirmed',
-        'receiptRecorded', 'published', 'claimed', 'pickupSoon', 'changeRequested',
-        'materialChange', 'itemCheckDue', 'completed', 'collectionCancelled', 'expired',
-        'sitesInvited', 'invitationAnswered',
-      ]);
+      // Pushes and queued alerts are recorded, so scenarios can assert who was told.
+      const pushes: { name: string; args: any[] }[] = [];
+      const notifier: any = new Proxy({}, {
+        get: (_t, name) => async (...args: any[]) => { pushes.push({ name: String(name), args }); },
+      });
       const cacheStub: any = stub(['invalidateAllNearby', 'invalidateRecentPage1',
         'invalidateOrgPage1', 'getListing', 'setListing', 'getOrgPage']);
-      const queueStub: any = stub(['enqueueNewListing', 'enqueueListingExpiry']);
+      const alerts: any[] = [];
+      const queueStub: any = new Proxy({}, {
+        get: (_t, name) => async (payload: any) => { if (name === 'enqueueNewListing') alerts.push(payload); },
+      });
 
       const listings = new FoodListingService(
         px, cacheStub, stub(), queueStub, scope,
         new MfcListingLinkService(px, new MfcAccessService(px, scope)));
-      const groups = new ConsolidatedGroupService(px, access, audit, notifier);
-      const schedules = new ConsolidatedScheduleService(px, access, audit, notifier);
-      const collections = new ConsolidatedCollectionService(px, access, audit, notifier);
+      const eligibility = new ConsolidatedEligibilityService(px);
+      const preferred = new ConsolidatedPreferredService(px, eligibility, audit, notifier);
+      const exclusive = new ConsolidatedExclusiveService(px, audit, notifier, queueStub, cacheStub);
+      const groups = new ConsolidatedGroupService(px, access, audit, notifier, preferred);
+      const schedules = new ConsolidatedScheduleService(px, access, audit, notifier, preferred);
+      const collections = new ConsolidatedCollectionService(px, access, audit, notifier, preferred, exclusive);
+      const charityInvitations = new ConsolidatedCharityInvitationService(px, audit, notifier, preferred, exclusive);
+      const charityOptions = new ConsolidatedCharityOptionsService(px, access, eligibility);
       const contributions = new ConsolidatedContributionService(
         px, access, audit, notifier, listings, scope);
       const receipts = new ConsolidatedReceiptService(px, access, audit, notifier);
       const publishing = new ConsolidatedPublishService(
-        px, access, audit, notifier, listings, queueStub, cacheStub, scope, collections);
+        px, access, audit, notifier, listings, queueStub, cacheStub, scope, collections, preferred, exclusive);
       const completion = new ConsolidatedCompletionService(px, access, audit, notifier, cacheStub, stub(), stub());
       const reports = new ConsolidatedReportService(px, access);
       const claims = new ClaimsService(
@@ -617,6 +628,246 @@ async function main() {
         declarations.length === 5
         && declarations.every((d) => d.textSnapshot.length > 50),
         declarations.map((d) => d.type).join(', '));
+
+
+      // ─── 14. Preferred charities ──────────────────────────────────────────
+      // docs/preferred-charities/SPEC.md §12. Sections 1–13 above are S-REG:
+      // an ANY_NEARBY collection behaves exactly as before.
+      section('14. Preferred charities (AC2–AC12, X1–X3, BR9)');
+      check('S-REG: the ANY_NEARBY collection above never had invitations',
+        (await tx.consolidatedCharityInvitation.count({ where: { collectionId: collection.id } })) === 0);
+
+      // A second nearby charity (B) and one far away (C).
+      const mkCharity = async (label: string, lat: number, lng: number) => {
+        const o = await tx.organisation.create({
+          data: { name: `E2E Charity ${label} ${stamp}`, organizationType: OrgType.CHARITY_SINGLE, region: 'AU', address: 'x' },
+        });
+        const u = await mkUser(`charity${label}`);
+        await tx.orgMemeberShip.create({ data: { userId: u.id, organisationId: o.id, orgRole: OrgRole.SUPER_ADMIN } });
+        const st = await tx.site.create({
+          data: {
+            organisationId: o.id, organisationName: `Charity ${label}`, name: `Charity ${label}`,
+            address: `3 King St, Port Melbourne VIC 3207`, contactName: 'E2E',
+            contactEmail: `e2e.${label}@example.invalid`, contactMobile: '0411111111',
+            latitude: lat, longitude: lng, timezone: 'Australia/Melbourne', isActive: true,
+          },
+        });
+        await tx.siteAccess.create({
+          data: { userId: u.id, siteId: st.id, organisationId: o.id, siteRole: SiteRole.SITE_ADMIN, grantedBy: u.id },
+        });
+        return { org: o, site: st, jwt: jwt(u, o.id, OrgType.CHARITY_SINGLE, OrgRole.SUPER_ADMIN, st.id) };
+      };
+      const A = { org: charityOrg, site: charitySite, jwt: charityJwt };
+      const B = await mkCharity('B', -37.8222, 144.9801);
+      const C = await mkCharity('C', -33.8688, 151.2093); // Sydney
+
+      const pickupsSince = (from: number, name: string) => pushes.slice(from).filter((p) => p.name === name);
+      const day = (n: number) => new Date(localToday.getTime() + n * 86_400_000).toISOString();
+      const preferredSchedule = async (dates: string[], siteIds: number[], extra: Record<string, unknown> = {}) =>
+        schedules.create(managerJwt, group.id, {
+          collectionPointId: group.points[0].id,
+          method: ConsolidatedHandoverMethod.SITE_DROP_OFF,
+          recurrence: dates.length > 1 ? ConsolidatedRecurrence.CUSTOM_DATES : ConsolidatedRecurrence.ONE_OFF,
+          startDate: dates[0], customDates: dates.length > 1 ? dates : undefined,
+          submissionsCloseTime: '13:30', handoverStartTime: '13:00', handoverEndTime: '13:45',
+          pickupStartTime: '14:00', pickupEndTime: '23:30',
+          contactName: 'Venue Ops', contactPhone: '0400000000', suitabilityNotes: 'Chilled, sealed, labelled.',
+          collectorMode: 'PREFERRED_FIRST', preferredCharitySiteIds: siteIds, ...extra,
+        } as any);
+      const collectionsOf = (scheduleId: number) => tx.consolidatedCollection.findMany({
+        where: { scheduleId }, orderBy: { scheduledDate: 'asc' },
+      });
+      const invitationsOf = (collectionId: number) => tx.consolidatedCharityInvitation.findMany({
+        where: { collectionId }, orderBy: [{ round: 'asc' }, { rank: 'asc' }],
+      });
+      const invitationFor = async (collectionId: number, orgId: number) =>
+        (await invitationsOf(collectionId)).filter((i) => i.charityOrgId === orgId).pop()!;
+      const conflictReason = async (p: Promise<unknown>) => {
+        try { await p; return null; } catch (e: any) { return e.getResponse?.()?.reason ?? e.getResponse?.()?.error ?? e.message; }
+      };
+      /** Runs a collection to publish with one site's food (the existing flow). */
+      const publishWithFood = async (collectionId: number) => {
+        await tx.consolidatedCollection.update({
+          where: { id: collectionId },
+          data: {
+            status: ConsolidatedCollectionStatus.OPEN, openedAt: new Date(),
+            submissionsCloseAt: new Date(Date.now() + 900_000),
+            handoverStartAt: new Date(Date.now() - 600_000), handoverEndAt: new Date(Date.now() + 1800_000),
+            pickupStartAt: new Date(Date.now() + 3600_000), pickupEndAt: new Date(Date.now() + 6 * 3600_000),
+          },
+        });
+        const c = await contributions.create(siteJwts[0], collectionId, {
+          siteId: sites[0].id, bestBefore, declaration: decl,
+          foodItems: [{ name: 'Sandwiches', totalQtyKg: 3, category: 'Bakery' }],
+        } as any);
+        await contributions.handover(siteJwts[0], c.contribution.id);
+        await collections.closeSubmissions(managerJwt, collectionId);
+        await receipts.record(receiverJwt, c.contribution.id, { received: true });
+        return publishing.publish(managerJwt, collectionId, { version: DECLARATIONS.MANAGER.version, accepted: true } as any);
+      };
+
+      // S-AC2: only charities whose own distance covers the point.
+      const options = await charityOptions.options(managerJwt, group.id, { siteIds: [A.site.id, C.site.id] });
+      const listed = [...options.collectedBefore, ...options.nearby].map((r) => r.siteId);
+      check('S-AC2 picker lists A and B, not the far-away C',
+        listed.includes(A.site.id) && listed.includes(B.site.id) && !listed.includes(C.site.id), JSON.stringify(listed));
+      check('S-AC2 the re-check flags C OUT_OF_RANGE',
+        options.selected?.find((s) => s.siteId === C.site.id)?.reason === 'OUT_OF_RANGE');
+      let farRefused = '';
+      try { await preferredSchedule([day(1)], [A.site.id, C.site.id]); } catch (e: any) { farRefused = e.getResponse?.()?.error; }
+      check('S-AC2 saving with C is refused (PC_CHARITY_NOT_ELIGIBLE)', farRefused === 'PC_CHARITY_NOT_ELIGIBLE');
+
+      // S-AC4: save with 2 → both asked at once, no nearby alert.
+      let mark = pushes.length;
+      const alertsBefore = alerts.length;
+      const s4 = await preferredSchedule([day(1)], [A.site.id, B.site.id], { rememberForGroup: true });
+      const [p4] = await collectionsOf(s4.schedule.id);
+      const inv4 = await invitationsOf(p4.id);
+      check('S-AC4 two PENDING invitations, collection WAITING',
+        inv4.length === 2 && inv4.every((i) => i.status === 'PENDING') && p4.preferredStatus === 'WAITING');
+      const asked = pickupsSince(mark, 'pickupInvitation');
+      check('S-AC4 both invited in one push batch, no nearby alert',
+        asked.length === 1 && asked[0].args[0].length === 2 && alerts.length === alertsBefore);
+      let headsUp = '';
+      try { await collections.charityHeadsUp(managerJwt, p4.id); } catch (e: any) { headsUp = e.getResponse?.()?.error; }
+      check('X8 heads-up is locked while waiting', headsUp === 'PC_LOCKED');
+      const remembered = await groups.get(managerJwt, group.id);
+      check('AC10 the group remembers both charities', remembered.preferredCharities.length === 2);
+
+      // S-AC5: two accepts → one winner.
+      const a4 = await invitationFor(p4.id, A.org.id);
+      const b4 = await invitationFor(p4.id, B.org.id);
+      await charityInvitations.accept(A.jwt, a4.id);
+      check('S-AC5 the second accept gets 409 ANOTHER_ACCEPTED',
+        (await conflictReason(charityInvitations.accept(B.jwt, b4.id))) === 'ANOTHER_ACCEPTED');
+      const afterAccept = await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: p4.id } });
+      check('S-AC5 exactly one accepted', afterAccept.acceptedInvitationId === a4.id && afterAccept.preferredStatus === 'ACCEPTED');
+
+      // S-BR9: withdraw before the list-by time → re-invite.
+      mark = pushes.length;
+      await charityInvitations.withdraw(A.jwt, a4.id);
+      check('S-BR9 B is asked again', (await invitationFor(p4.id, B.org.id)).status === 'PENDING'
+        && pickupsSince(mark, 'charityWithdrawn')[0]?.args[1] === true);
+
+      // S-AC7: the last decline → immediate fallback.
+      mark = pushes.length;
+      await charityInvitations.decline(B.jwt, b4.id);
+      const p4After = await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: p4.id } });
+      check('S-AC7 opens to all straight away (ALL_DECLINED) and the host is told',
+        p4After.preferredStatus === 'OPENED_TO_ALL' && p4After.openedToAllReason === 'ALL_DECLINED'
+        && pickupsSince(mark, 'openedToAll').length === 1);
+
+      // S-X3: decliners never see or claim it.
+      const pub4 = await publishWithFood(p4.id);
+      let aClaim = 0;
+      try { await claims.claimListing(A.jwt, { listingId: pub4.masterListingId, claimMode: 'FULL' } as any); }
+      catch (e: any) { aClaim = e.status; }
+      let bSees = 0;
+      try { await listings.getListingById(pub4.masterListingId, B.org.id); } catch (e: any) { bSees = e.status; }
+      check('S-X3 the withdrawn charity cannot claim (403)', aClaim === 403);
+      check('S-X3 the declined charity gets 404 on the listing', bSees === 404);
+      check('S-X3 a charity that was never asked still sees it',
+        Boolean(await listings.getListingById(pub4.masterListingId, C.org.id)));
+
+      // S-AC8: offer to everyone now.
+      const s8 = await preferredSchedule([day(2)], [A.site.id, B.site.id]);
+      const [p8] = await collectionsOf(s8.schedule.id);
+      mark = pushes.length;
+      await collections.offerToEveryone(managerJwt, p8.id);
+      await collections.offerToEveryone(managerJwt, p8.id);
+      const p8After = await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: p8.id } });
+      check('S-AC8 open to all (HOST_OFFERED), charities told, host not',
+        p8After.openedToAllReason === 'HOST_OFFERED' && pickupsSince(mark, 'invitationClosed').length === 1
+        && pickupsSince(mark, 'openedToAll').length === 0);
+
+      // S-AC6: nobody accepted by the list-by time.
+      const s6 = await preferredSchedule([day(3)], [A.site.id]);
+      const [p6] = await collectionsOf(s6.schedule.id);
+      await tx.consolidatedCollection.update({ where: { id: p6.id }, data: { submissionsCloseAt: new Date(Date.now() - 60_000) } });
+      mark = pushes.length;
+      await preferred.sweepFallback(new Date());
+      await preferred.sweepFallback(new Date());
+      const p6After = await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: p6.id } });
+      check('S-AC6 the sweep opens it to all once, host told',
+        p6After.openedToAllReason === 'LIST_BY_TIME' && pickupsSince(mark, 'openedToAll').length === 1);
+
+      // S-AC9: a point B can't reach → B removed, host told, A asked again.
+      await tx.site.update({ where: { id: B.site.id }, data: { pickupRadiusKm: 1 } });
+      const farPoint = await groups.addPoint(managerJwt, group.id, {
+        name: 'Gate 7', address: 'Gate 7, Melbourne', postcode: '3000', lat: -37.85, lng: 144.98,
+      } as any);
+      const s9 = await preferredSchedule([day(4)], [A.site.id, B.site.id]);
+      const [p9] = await collectionsOf(s9.schedule.id);
+      mark = pushes.length;
+      const edited: any = await collections.updateOccurrence(managerJwt, p9.id, { collectionPointId: farPoint.id } as any);
+      const round2 = (await invitationsOf(p9.id)).filter((i) => i.round === 2);
+      check('S-AC9 B removed and returned in removedCharities',
+        edited.removedCharities.map((r: any) => r.siteId).join() === String(B.site.id));
+      check('S-AC9 host told, A reissued in round 2',
+        pickupsSince(mark, 'charitiesRemoved').length === 1
+        && round2.length === 1 && round2[0].charityOrgId === A.org.id
+        && pickupsSince(mark, 'pickupInvitation')[0]?.args[1] === 'CHANGED');
+      await tx.site.update({ where: { id: B.site.id }, data: { pickupRadiusKm: null } });
+
+      // S-AC12: recurring → each date has its own invitations.
+      const s12 = await preferredSchedule([day(5), day(6)], [A.site.id, B.site.id]);
+      const dates12 = await collectionsOf(s12.schedule.id);
+      const per = await Promise.all(dates12.map((c) => invitationsOf(c.id)));
+      check('S-AC12 two dates, two invitations each',
+        dates12.length === 2 && per.every((list) => list.length === 2));
+      await charityInvitations.accept(A.jwt, per[0][0].id);
+      check('S-AC12 accepting one date leaves the other waiting',
+        (await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: dates12[1].id } })).preferredStatus === 'WAITING');
+
+      // S-X1: accept → exclusive publish → the accepted charity claims.
+      const sx1 = await preferredSchedule([day(7)], [A.site.id, B.site.id]);
+      const [px1] = await collectionsOf(sx1.schedule.id);
+      await charityInvitations.accept(A.jwt, (await invitationFor(px1.id, A.org.id)).id);
+      const alertsX1 = alerts.length;
+      mark = pushes.length;
+      const pubX1 = await publishWithFood(px1.id);
+      const lx1 = await tx.foodListing.findUniqueOrThrow({ where: { id: pubX1.masterListingId } });
+      check('S-X1 exclusive to A, no time limit, no nearby alert, Ready to claim sent',
+        lx1.exclusiveToOrgId === A.org.id && lx1.exclusiveUntil === null && alerts.length === alertsX1
+        && pickupsSince(mark, 'invitationReady').length === 1);
+      let bBlocked = false;
+      try { await claims.claimListing(B.jwt, { listingId: pubX1.masterListingId, claimMode: 'FULL' } as any); }
+      catch { bBlocked = true; }
+      check('S-X1 another charity cannot claim it', bBlocked);
+      await claims.claimListing(A.jwt, { listingId: pubX1.masterListingId, claimMode: 'FULL' } as any);
+      check('S-X1 A claims it',
+        (await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: px1.id } })).status === 'CLAIMED');
+
+      // S-X2: not claimed → reminder at -30 min → host alert at start → still exclusive → host releases → B claims.
+      const sx2 = await preferredSchedule([day(8)], [A.site.id, B.site.id]);
+      const [px2] = await collectionsOf(sx2.schedule.id);
+      await charityInvitations.accept(A.jwt, (await invitationFor(px2.id, A.org.id)).id);
+      const pubX2 = await publishWithFood(px2.id);
+      await tx.consolidatedCollection.update({ where: { id: px2.id }, data: { pickupStartAt: new Date(Date.now() + 20 * 60_000) } });
+      check('S-X2 claim reminder fires once 30 min before',
+        (await exclusive.sweepClaimReminders()) === 1 && (await exclusive.sweepClaimReminders()) === 0);
+      check('S-X2 no host alert before pickup start', (await exclusive.sweepUnclaimedAlerts()) === 0);
+      await tx.consolidatedCollection.update({ where: { id: px2.id }, data: { pickupStartAt: new Date(Date.now() - 60_000) } });
+      check('S-X2 host alert at pickup start, once',
+        (await exclusive.sweepUnclaimedAlerts()) === 1 && (await exclusive.sweepUnclaimedAlerts()) === 0);
+      check('S-X2 still exclusive (no automatic release)',
+        (await tx.foodListing.findUniqueOrThrow({ where: { id: pubX2.masterListingId } })).releasedAt === null);
+      const alertsX2 = alerts.length;
+      await collections.releaseToEveryone(managerJwt, px2.id);
+      await collections.releaseToEveryone(managerJwt, px2.id);
+      check('S-X2 host release opens it and alerts nearby charities once',
+        (await tx.foodListing.findUniqueOrThrow({ where: { id: pubX2.masterListingId } })).releasedAt !== null
+        && alerts.length === alertsX2 + 1);
+      await claims.claimListing(B.jwt, { listingId: pubX2.masterListingId, claimMode: 'FULL' } as any);
+      check('S-X2 B (never declined) claims after the release',
+        (await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: px2.id } })).status === 'CLAIMED');
+
+      const preferredAudit = await tx.auditLog.findMany({
+        where: { organisationId: org.id, action: { in: ['invitation.accepted', 'invitation.declined', 'invitation.withdrawn', 'collection.opened_to_all', 'collection.exclusive_published', 'collection.exclusive_released'] } },
+        select: { action: true },
+      });
+      check('Preferred-charity steps are audited',
+        new Set(preferredAudit.map((a) => a.action)).size >= 5, [...new Set(preferredAudit.map((a) => a.action))].join(', '));
 
       console.log(`\nAll steps completed in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
       throw new Rollback('rollback');

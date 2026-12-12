@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import {
   ClaimStatus, ConsolidatedCollectionStatus, ConsolidatedContributionStatus,
-  ConsolidatedDeclarationType, ConsolidatedItemOutcome, ConsolidatedListingRole,
+  ConsolidatedDeclarationType, ConsolidatedOpenToAllReason, ConsolidatedPreferredStatus, ConsolidatedItemOutcome, ConsolidatedListingRole,
   ConsolidatedReceiptStatus, FoodListingType, ListingStatus, Prisma, RecoveryPathway,
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
@@ -22,6 +22,9 @@ import {
   ConsolidatedSnapshot, diffMaterial,
 } from './consolidated-material-change';
 import { ConsolidatedNotifierService } from './consolidated-notifier.service';
+import { ConsolidatedExclusiveService } from './consolidated-exclusive.service';
+import { ConsolidatedPreferredService } from './consolidated-preferred.service';
+import { PreferredOutbox } from './preferred-outbox';
 
 /** Collection notes are shown on a phone — longer than this is unreadable. */
 const MAX_NOTES = 300;
@@ -62,6 +65,8 @@ export class ConsolidatedPublishService {
     private readonly cache: FoodListingCacheManager,
     private readonly enterpriseScope: EnterpriseScopeService,
     private readonly collections: ConsolidatedCollectionService,
+    private readonly preferred?: ConsolidatedPreferredService,
+    private readonly exclusive?: ConsolidatedExclusiveService,
   ) {}
 
   // ─── Loading ───────────────────────────────────────────────────────────────
@@ -251,7 +256,22 @@ export class ConsolidatedPublishService {
     const includedIds = new Set(preview.items.map((i) => i.id));
     const ledger = collection.items.filter((i) => includedIds.has(i.id));
 
+    const outbox = new PreferredOutbox();
+
     const result = await this.prisma.$transaction(async (tx) => {
+      // Preferred charities (§9.7). Under the row lock, so a charity's reply
+      // and the publish can't cross: still WAITING → the BR7 fallback first.
+      if (this.preferred && collection.preferredStatus !== null) {
+        await this.preferred.lockCollection(tx, collectionId);
+        const fresh = await tx.consolidatedCollection.findUniqueOrThrow({
+          where: { id: collectionId },
+          select: { preferredStatus: true },
+        });
+        if (fresh.preferredStatus === ConsolidatedPreferredStatus.WAITING) {
+          await this.preferred.openToAll(tx, collectionId, ConsolidatedOpenToAllReason.LIST_BY_TIME, outbox, actor);
+        }
+      }
+
       const master = await this.listings.createListingRecord(
         tx,
         caller,
@@ -328,8 +348,15 @@ export class ConsolidatedPublishService {
           `at ${collection.pointName}.`,
       });
 
-      return { masterListingId: master!.id, totals: preview.totals };
+      // X1: accepted → reserved for that charity, with no time limit.
+      const exclusiveInvitationId =
+        this.exclusive && collection.preferredStatus !== null
+          ? await this.exclusive.reserveForAccepted(tx, collectionId, master!.id, actor)
+          : null;
+
+      return { masterListingId: master!.id, totals: preview.totals, exclusiveInvitationId };
     });
+    await outbox.flush(this.logger);
 
     // Discovery runs outside the transaction: the listing exists either way,
     // and a charity push must not be able to roll back a publish.
@@ -338,6 +365,16 @@ export class ConsolidatedPublishService {
       this.cache.invalidateRecentPage1(),
       this.cache.invalidateOrgPage1(collection.organisationId),
     ]).catch((e) => this.logger.warn(`Cache invalidation failed: ${e}`));
+
+    if (result.exclusiveInvitationId !== null) {
+      // X1 / AC4: no nearby alert. Only the accepted charity hears (claim reminder 1).
+      await this.notifier
+        .invitationReady(result.exclusiveInvitationId, result.masterListingId)
+        .catch((e) => this.logger.warn(e));
+      await this.notifier.published(collectionId).catch((e) => this.logger.warn(e));
+      const { exclusiveInvitationId: _exclusive, ...body } = result;
+      return body;
+    }
 
     await this.listingQueue
       .enqueueNewListing({
@@ -353,7 +390,8 @@ export class ConsolidatedPublishService {
       .catch((e) => this.logger.error(`Could not announce the master listing: ${e}`));
 
     await this.notifier.published(collectionId).catch((e) => this.logger.warn(e));
-    return result;
+    const { exclusiveInvitationId: _none, ...body } = result;
+    return body;
   }
 
   // ─── Keeping the master honest after publish ───────────────────────────────

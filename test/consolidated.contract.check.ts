@@ -13,6 +13,8 @@ import { RecordReceiptDto, PublishDto, ExcludeContributionDto } from '../src/mod
 import { SubmitItemCheckDto } from '../src/modules/consolidated/dto/item-check.dto';
 import { ConsolidatedReportQueryDto } from '../src/modules/consolidated/dto/report.dto';
 import { SetManagePermissionDto } from '../src/modules/consolidated/dto/permission.dto';
+import { CharityOptionsQueryDto, InvitationListQueryDto, SaveChilledFoodDto } from '../src/modules/consolidated/dto/preferred.dto';
+import { UpdateCharityLocationDto } from '../src/modules/charity/dto/charity.dto';
 
 const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
 let failed = 0;
@@ -78,12 +80,29 @@ async function check(name: string, metatype: new () => object, value: unknown, t
   await check('GET reports/summary', ConsolidatedReportQueryDto, { from: '2026-10-01T00:00:00.000Z', to: '2026-11-13T00:00:00.000Z', groupId: '3' }, 'query');
   await check('GET reports/collections', ConsolidatedReportQueryDto, { from: '2026-10-01T00:00:00.000Z', to: '2026-11-13T00:00:00.000Z', pageSize: '30' }, 'query');
 
+  console.log('\n-- Preferred charities (docs/preferred-charities/SPEC.md §9) --');
+  const preferred = { collectorMode: 'PREFERRED_FIRST', preferredCharitySiteIds: [812, 640], rememberForGroup: true };
+  await check('POST schedules + preferred', CreateScheduleDto, { ...schedule, ...preferred });
+  await check('POST schedules + any nearby', CreateScheduleDto, { ...schedule, collectorMode: 'ANY_NEARBY' });
+  await check('PATCH schedules/:id + preferred', UpdateScheduleDto, { ...preferred });
+  await check('PATCH schedules/:id forget the group list', UpdateScheduleDto, { collectorMode: 'PREFERRED_FIRST', preferredCharitySiteIds: [812], rememberForGroup: false });
+  await check('PATCH collections/:id + preferred', UpdateCollectionDto, { collectorMode: 'PREFERRED_FIRST', preferredCharitySiteIds: [812] });
+  await check('PATCH collections/:id switch to any nearby', UpdateCollectionDto, { collectorMode: 'ANY_NEARBY' });
+  await check('GET charity-options', CharityOptionsQueryDto, { pointId: '12', q: 'thank', siteIds: '812,640' }, 'query');
+  await check('GET charity/invitations?status=all', InvitationListQueryDto, { status: 'all' }, 'query');
+  await check('PUT charity/chilled-food', SaveChilledFoodDto, { sites: [{ siteId: 812, acceptsChilledFood: true }] });
+  await check('PATCH charity/locations/:id acceptsChilledFood', UpdateCharityLocationDto, { acceptsChilledFood: false });
+  // POST offer-to-everyone / release / accept / decline / withdraw take no body.
+
   console.log('\n-- the OLD app payloads, which should fail --');
   await check('(old) contribution with listingType', CreateContributionDto, { siteId: 1, listingType: 'HUMAN', isSafeForDonation: true, foodItems: [{ name: 'B', totalQtyKg: 1 }], bestBefore: new Date().toISOString(), declaration });
   await check('(old) schedule with nested times', CreateScheduleDto, { groupId: 3, collectionPointId: 5, method: 'SITE_DROP_OFF', recurrence: 'ONE_OFF', startDate: '2026-11-13', times: { submissionsClose: '13:30' }, contactName: 'a', contactPhone: 'b', suitabilityNotes: 'c' });
   await check('(old) receipt status/foodItemId', RecordReceiptDto, { status: 'RECEIVED', items: [{ foodItemId: 1, verifiedQtyKg: 1 }] });
   await check('(old) permission canManage', SetManagePermissionDto, { canManage: true });
-  const expectedOldFailures = 4;
+  await check('(bad) unknown collector mode', CreateScheduleDto, { ...schedule, collectorMode: 'FIRST_COME' });
+  await check('(bad) chilled food as a string', SaveChilledFoodDto, { sites: [{ siteId: 812, acceptsChilledFood: 'yes' }] });
+  await check('(bad) invitation status filter', InvitationListQueryDto, { status: 'pending' }, 'query');
+  const expectedOldFailures = 7;
   console.log(`\n${failed === expectedOldFailures ? 'PASS' : 'FAIL'}: ${failed} failure(s), expected exactly ${expectedOldFailures} (the old payloads)`);
   process.exit(failed === expectedOldFailures ? 0 : 1);
 })();

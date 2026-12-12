@@ -62,6 +62,11 @@ export class UpdateCharityLocationDto {
   @IsNumber()
   pickupRadiusKm?: number;
 
+  /** X9 (Preferred charities): booleans only — "true" as a string is rejected. */
+  @IsOptional()
+  @IsBoolean()
+  acceptsChilledFood?: boolean;
+
   @IsOptional()
   @Type(() => Number)
   @IsNumber()

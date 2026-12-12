@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, Req, UseGuards,
+  Body, Controller, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -83,6 +83,22 @@ export class ConsolidatedCollectionsController {
     @Body() dto: ReopenSubmissionsDto,
   ) {
     return this.collections.reopenSubmissions(req.user, id, dto, req);
+  }
+
+  /** BR8 / AC8: stop waiting for preferred charities. Returns the dashboard. */
+  @Post('collections/:id/offer-to-everyone')
+  @HttpCode(200)
+  async offerToEveryone(@Req() req: Req, @Param('id', ParseIntPipe) id: number) {
+    await this.collections.offerToEveryone(req.user, id, req);
+    return this.views.dashboard(req.user, id);
+  }
+
+  /** X2: host-only Release to everyone of an exclusive listing. Returns the dashboard. */
+  @Post('collections/:id/release')
+  @HttpCode(200)
+  async release(@Req() req: Req, @Param('id', ParseIntPipe) id: number) {
+    await this.collections.releaseToEveryone(req.user, id, req);
+    return this.views.dashboard(req.user, id);
   }
 
   /** Heads-up to nearby charities that the collection is coming, before it is published. */

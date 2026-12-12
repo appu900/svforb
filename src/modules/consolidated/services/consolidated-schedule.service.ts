@@ -1,15 +1,21 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
-  ConsolidatedCollectionStatus, ConsolidatedScheduleStatus, Prisma, ConsolidatedSiteInvitationStatus,
+  ConsolidatedCollectionStatus, ConsolidatedCollectorMode, ConsolidatedScheduleStatus, Prisma,
+  ConsolidatedSiteInvitationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
-import { localDateAt } from '../../connections/connection.schedule';
+import { formatWindowRange, localDateAt } from '../../connections/connection.schedule';
 import { CONSOLIDATED_HORIZON_DAYS, plural, shortDate } from '../consolidated.constants';
 import { CreateScheduleDto, EndScheduleDto, UpdateScheduleDto } from '../dto/schedule.dto';
 import { ConsolidatedAccessService } from './consolidated-access.service';
-import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from './consolidated-audit.service';
+import {
+  AuditActor, CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext, SYSTEM_ACTOR,
+} from './consolidated-audit.service';
 import { ConsolidatedNotifierService } from './consolidated-notifier.service';
+import { ConsolidatedPreferredService, sameList } from './consolidated-preferred.service';
+import { deriveOfferStage, describeChange, listByAt, seriesEditApplies } from './consolidated-preferred';
+import { PreferredOutbox } from './preferred-outbox';
 import {
   NormalisedSchedule, occurrenceDates, resolveOccurrence, toLocalDate, validateScheduleInput,
 } from './consolidated-schedule';
@@ -43,11 +49,14 @@ type Db = PrismaService | Prisma.TransactionClient;
  */
 @Injectable()
 export class ConsolidatedScheduleService {
+  private readonly logger = new Logger(ConsolidatedScheduleService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: ConsolidatedAccessService,
     private readonly audit: ConsolidatedAuditService,
     private readonly notifier: ConsolidatedNotifierService,
+    private readonly preferred: ConsolidatedPreferredService,
   ) {}
 
   // ─── Create ────────────────────────────────────────────────────────────────
@@ -79,7 +88,15 @@ export class ConsolidatedScheduleService {
       pickupEndTime: dto.pickupEndTime,
     });
 
+    // Preferred charities (SPEC §9.2): BR1–BR3, checked for this point before anything is written.
+    const collectorMode = dto.collectorMode ?? ConsolidatedCollectorMode.ANY_NEARBY;
+    const chosen = await this.preferred.validateSelection(
+      { lat: point.lat, lng: point.lng }, collectorMode, dto.preferredCharitySiteIds,
+    );
+    const remember = this.preferred.rememberUpdate(collectorMode, dto.preferredCharitySiteIds, dto.rememberForGroup);
+
     const actor = await this.audit.actorFrom(caller, req);
+    const outbox = new PreferredOutbox();
 
     const result = await this.prisma.$transaction(async (tx) => {
       const schedule = await tx.consolidatedSchedule.create({
@@ -105,10 +122,16 @@ export class ConsolidatedScheduleService {
           suitabilityNotes: dto.suitabilityNotes,
           participatingSiteIds: participating,
           createdByUserId: caller.sub,
+          collectorMode,
+          preferredCharitySiteIds: chosen.map((c) => c.siteId),
         },
       });
 
-      const created = await this.generate(tx, schedule.id);
+      // BR12: remember (or forget) the list on the group.
+      if (remember) await tx.consolidatedGroup.update({ where: { id: groupId }, data: remember });
+
+      // BR4: invitations are created in this same transaction, with the collections.
+      const created = await this.generate(tx, schedule.id, new Date(), outbox, actor);
 
       await this.audit.log(tx, actor, {
         organisationId: group.organisationId,
@@ -138,6 +161,8 @@ export class ConsolidatedScheduleService {
       select: { id: true },
     });
     if (next) await this.notifier.collectionsScheduled([next.id]).catch(() => undefined);
+    // After commit: the invitations exist for certain before anyone is told (AC4).
+    await outbox.flush(this.logger);
     return result;
   }
 
@@ -149,7 +174,13 @@ export class ConsolidatedScheduleService {
    * Idempotent on two counts: existing dates are skipped, and the unique index
    * on (scheduleId, scheduledDate) stops a concurrent sweep duplicating a row.
    */
-  async generate(db: Db, scheduleId: number, now: Date = new Date()): Promise<number> {
+  async generate(
+    db: Db,
+    scheduleId: number,
+    now: Date = new Date(),
+    outbox: PreferredOutbox = new PreferredOutbox(),
+    actor: AuditActor = SYSTEM_ACTOR,
+  ): Promise<number> {
     const schedule = await db.consolidatedSchedule.findUnique({
       where: { id: scheduleId },
       include: { group: { select: { organisationId: true } } },
@@ -228,10 +259,27 @@ export class ConsolidatedScheduleService {
           instructions: schedule.instructions,
           suitabilityNotes: schedule.suitabilityNotes,
           participatingSiteIds: schedule.participatingSiteIds,
+          // Preferred charities: each date gets its own invitations (BR4, AC12).
+          collectorMode: schedule.collectorMode,
+          preferredCharitySiteIds:
+            schedule.collectorMode === ConsolidatedCollectorMode.PREFERRED_FIRST
+              ? schedule.preferredCharitySiteIds
+              : [],
         };
       }),
       skipDuplicates: true,
     });
+
+    if (schedule.collectorMode === ConsolidatedCollectorMode.PREFERRED_FIRST && result.count > 0) {
+      // Only rows nobody has invited for yet, so a concurrent sweep cannot double up.
+      const fresh = await db.consolidatedCollection.findMany({
+        where: { scheduleId, scheduledDate: { in: missing }, preferredStatus: null },
+        select: { id: true },
+      });
+      await this.preferred.inviteForNewCollections(
+        db as Prisma.TransactionClient, fresh.map((c) => c.id), outbox, actor, now,
+      );
+    }
 
     await this.markGenerated(db, scheduleId, horizonEnd);
     return result.count;
@@ -292,9 +340,38 @@ export class ConsolidatedScheduleService {
       dto.participatingSiteIds ?? existing.participatingSiteIds,
       acceptedSiteIds(group.sites),
     );
-    const actor = await this.audit.actorFrom(caller, req);
 
-    return this.prisma.$transaction(async (tx) => {
+    // Preferred charities (SPEC §9.2, §6.4 series edits).
+    const location = { lat: point.lat, lng: point.lng };
+    const targetMode = dto.collectorMode ?? existing.collectorMode;
+    const newChoice =
+      (dto.collectorMode !== undefined && dto.collectorMode !== existing.collectorMode) ||
+      (dto.preferredCharitySiteIds !== undefined &&
+        !sameList(dto.preferredCharitySiteIds, existing.preferredCharitySiteIds));
+    let targetList: number[] = [];
+    if (targetMode === ConsolidatedCollectorMode.PREFERRED_FIRST) {
+      const requested = dto.preferredCharitySiteIds ?? existing.preferredCharitySiteIds;
+      targetList = newChoice
+        ? (await this.preferred.validateSelection(location, targetMode, requested)).map((c) => c.siteId)
+        // Unchanged list at a new point: keep the ones still in range (BR10 re-check).
+        : await this.preferred.eligibleSubset(location, requested);
+    }
+    const remember = this.preferred.rememberUpdate(targetMode, targetList, dto.rememberForGroup);
+    const whatChanged = describeChange({
+      pickupWindow:
+        normalised.pickupStartMinutes !== existing.pickupStartMinutes ||
+        normalised.pickupEndMinutes !== existing.pickupEndMinutes
+          ? formatWindowRange(normalised.pickupStartMinutes, normalised.pickupEndMinutes)
+          : null,
+      pointName: point.id !== existing.collectionPointId ? point.name : null,
+    });
+
+    const actor = await this.audit.actorFrom(caller, req);
+    const outbox = new PreferredOutbox();
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      if (remember) await tx.consolidatedGroup.update({ where: { id: existing.groupId }, data: remember });
+
       const schedule = await tx.consolidatedSchedule.update({
         where: { id: scheduleId },
         data: {
@@ -316,6 +393,8 @@ export class ConsolidatedScheduleService {
           instructions: dto.instructions ?? existing.instructions,
           suitabilityNotes: dto.suitabilityNotes ?? existing.suitabilityNotes,
           participatingSiteIds: participating,
+          collectorMode: targetMode,
+          preferredCharitySiteIds: targetList,
           // Re-generation re-fills the horizon under the new rule.
           generatedUntil: null,
         },
@@ -329,8 +408,14 @@ export class ConsolidatedScheduleService {
           status: { in: [ConsolidatedCollectionStatus.SCHEDULED, ConsolidatedCollectionStatus.OPEN] },
           scheduledDate: { gte: localDateAt(group.timezone, now) },
         },
-        select: { id: true, scheduledDate: true, _count: { select: { contributions: true } } },
+        select: {
+          id: true, scheduledDate: true, status: true, collectionPointId: true,
+          pickupStartAt: true, pickupEndAt: true, reopenedUntil: true, submissionsCloseAt: true,
+          collectorMode: true, preferredStatus: true, masterListingId: true, exclusiveReleasedAt: true,
+          _count: { select: { contributions: true, charityInvitations: true } },
+        },
       });
+      const cancelledIds: number[] = [];
 
       const stillValid = new Set(
         occurrenceDates(normalised, localDateAt(group.timezone, now),
@@ -365,14 +450,40 @@ export class ConsolidatedScheduleService {
               participatingSiteIds: participating,
             },
           });
+
+          // SPEC §6.4: the series change reaches occurrences still ANY_NEARBY
+          // (list-by ahead), WAITING or ACCEPTED. BR10 reissues on a time or point change.
+          const detailsChanged =
+            row.collectionPointId !== point.id ||
+            row.pickupStartAt.getTime() !== w.pickupStartAt.getTime() ||
+            row.pickupEndAt.getTime() !== w.pickupEndAt.getTime();
+          const stage = deriveOfferStage(row);
+          const listByPassed = listByAt({ reopenedUntil: row.reopenedUntil, submissionsCloseAt: w.submissionsCloseAt }) <= now;
+          const touchesPreferred =
+            newChoice ||
+            (detailsChanged && row.collectorMode === ConsolidatedCollectorMode.PREFERRED_FIRST) ||
+            (row.collectorMode !== targetMode);
+          if (touchesPreferred && seriesEditApplies(stage, listByPassed)) {
+            await this.preferred.applyEdit(tx, row.id, {
+              // An unchanged choice is re-checked per occurrence, so dropped
+              // charities are reported to the host (BR10).
+              mode: newChoice ? targetMode : undefined,
+              siteIds: newChoice && targetMode === ConsolidatedCollectorMode.PREFERRED_FIRST ? targetList : undefined,
+              detailsChanged,
+              whatChanged,
+              point: location,
+            }, outbox, actor, now);
+          }
           continue;
         }
 
         // No longer part of the series. Empty ones are removed outright; ones
-        // sites have already acted on are cancelled so the history survives.
-        if (row._count.contributions === 0) {
+        // sites have already acted on — or charities were asked about — are
+        // cancelled so the history survives and the charities can be told.
+        if (row._count.contributions === 0 && row._count.charityInvitations === 0) {
           await tx.consolidatedCollection.delete({ where: { id: row.id } });
         } else {
+          cancelledIds.push(row.id);
           await tx.consolidatedCollection.update({
             where: { id: row.id },
             data: {
@@ -385,7 +496,8 @@ export class ConsolidatedScheduleService {
         }
       }
 
-      const created = await this.generate(tx, scheduleId, now);
+      await this.preferred.closeForCancellation(tx, cancelledIds, outbox, actor, now);
+      const created = await this.generate(tx, scheduleId, now, outbox, actor);
 
       await this.audit.log(tx, actor, {
         organisationId: group.organisationId,
@@ -406,6 +518,8 @@ export class ConsolidatedScheduleService {
 
       return { schedule, collectionsCreated: created };
     });
+    await outbox.flush(this.logger);
+    return result;
   }
 
   // ─── End ───────────────────────────────────────────────────────────────────
@@ -423,8 +537,9 @@ export class ConsolidatedScheduleService {
 
     const actor = await this.audit.actorFrom(caller, req);
     const now = new Date();
+    const outbox = new PreferredOutbox();
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.consolidatedSchedule.update({
         where: { id: scheduleId },
         data: {
@@ -433,12 +548,15 @@ export class ConsolidatedScheduleService {
         },
       });
 
+      const ending = {
+        scheduleId,
+        scheduledDate: { gte: from },
+        status: { in: [ConsolidatedCollectionStatus.SCHEDULED, ConsolidatedCollectionStatus.OPEN] },
+      };
+      const endingIds = (await tx.consolidatedCollection.findMany({ where: ending, select: { id: true } }))
+        .map((c) => c.id);
       const cancelled = await tx.consolidatedCollection.updateMany({
-        where: {
-          scheduleId,
-          scheduledDate: { gte: from },
-          status: { in: [ConsolidatedCollectionStatus.SCHEDULED, ConsolidatedCollectionStatus.OPEN] },
-        },
+        where: { id: { in: endingIds } },
         data: {
           status: ConsolidatedCollectionStatus.CANCELLED,
           cancelledAt: now,
@@ -458,8 +576,13 @@ export class ConsolidatedScheduleService {
           `${cancelled.count} upcoming collection(s) cancelled.`,
       });
 
+      // §8: invited and accepted charities are told the collection is off.
+      await this.preferred.closeForCancellation(tx, endingIds, outbox, actor, now);
+
       return { ended: true, cancelledCollections: cancelled.count };
     });
+    await outbox.flush(this.logger);
+    return result;
   }
 
   // ─── Read ──────────────────────────────────────────────────────────────────

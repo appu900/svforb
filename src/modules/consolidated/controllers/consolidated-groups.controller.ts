@@ -11,6 +11,8 @@ import {
   SetGroupSitesDto, UpdateCollectionPointDto, ConsolidatedUpdateGroupDto,
 } from '../dto/group.dto';
 import { CreateScheduleDto } from '../dto/schedule.dto';
+import { CharityOptionsQueryDto } from '../dto/preferred.dto';
+import { ConsolidatedCharityOptionsService } from '../services/consolidated-charity-options.service';
 import { ConsolidatedGroupService } from '../services/consolidated-group.service';
 import { ConsolidatedScheduleService } from '../services/consolidated-schedule.service';
 
@@ -28,7 +30,18 @@ export class ConsolidatedGroupsController {
   constructor(
     private readonly groups: ConsolidatedGroupService,
     private readonly schedules: ConsolidatedScheduleService,
+    private readonly charityOptions: ConsolidatedCharityOptionsService,
   ) {}
+
+  /** Preferred charities picker (SPEC §9.1, BR1, BR2, BR12). */
+  @Get(':groupId/charity-options')
+  options(
+    @Req() req: Req,
+    @Param('groupId', ParseIntPipe) groupId: number,
+    @Query() query: CharityOptionsQueryDto,
+  ) {
+    return this.charityOptions.options(req.user, groupId, query);
+  }
 
   @Post()
   create(@Req() req: Req, @Body() dto: ConsolidatedCreateGroupDto) {

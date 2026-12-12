@@ -409,6 +409,10 @@ Charity-facing pushes reuse **existing** types (`new_listing_nearby`, etc.) plus
 change) with neutral wording.
 Payload: `{ type, collectionId?, contributionId?, listingId?, claimId?, changeId?, deepLink }`.
 
+Preferred charities add their own `data.type` values (`PICKUP_INVITATION*`, `CONSOLIDATED_CHARITY_*`,
+`CONSOLIDATED_OPENED_TO_ALL`, `CONSOLIDATED_RELEASED`): see
+[docs/preferred-charities/SPEC.md §11](../preferred-charities/SPEC.md#11-notifications-brief-table--extras).
+
 ---
 
 ## 8. Notifications (Phase 1)

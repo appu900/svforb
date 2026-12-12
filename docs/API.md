@@ -43,6 +43,7 @@ All paths are prefixed `/api/v1`. Authenticate with `Authorization: Bearer <toke
 - [Sites](#sites) — 10 endpoints
 - [Stripe Webhook](#stripe-webhook) — 1 endpoints
 - [Subscriptions](#subscriptions) — 7 endpoints
+- [Consolidated · Preferred charities](#consolidated-preferred-charities) — 12 endpoints (hand-written, see below)
 
 
 ## Admin · Sites
@@ -4113,3 +4114,48 @@ Remove
 | Name | In | Required | Type |
 |---|---|---|---|
 | `id` | path | yes | number |
+
+
+## Consolidated · Preferred charities
+
+> Hand-written until `npm run docs:openapi` is re-run (it boots the app, so it needs a confirmed
+> environment). The contract, payloads and error codes are in
+> [docs/preferred-charities/SPEC.md §9](preferred-charities/SPEC.md#9-api-contract-prefix-apiv1consolidated-jwt-required).
+> All paths are under `/api/v1/consolidated` and need a bearer token.
+
+Errors use `{ statusCode, error, message, ... }` with `error` one of `PC_TOO_MANY_CHARITIES`,
+`PC_DUPLICATE_CHARITY_ORG`, `PC_CHARITY_NOT_ELIGIBLE` (+`siteIds`), `PC_CHARITIES_REQUIRED` (400),
+`PC_LOCKED`, `PC_INVITATION_CLOSED` (+`reason`, `listingId?`) (409), `PC_NOT_YOUR_INVITATION`,
+`PC_NOT_YOUR_SITE` (403).
+
+### Host
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/groups/{groupId}/charity-options?pointId=&q=&siteIds=` | Picker: `{ pointId, eligibleCount, collectedBefore[], nearby[], selected? }` (CharityRef rows) |
+| `POST` | `/groups/{groupId}/schedules` | Adds optional `collectorMode`, `preferredCharitySiteIds`, `rememberForGroup` |
+| `PATCH` | `/schedules/{id}` | Same three fields; applies to future occurrences still open to change |
+| `GET` | `/schedules/{id}` | Adds `collectorMode`, `preferredCharities: CharityRef[]` |
+| `GET` | `/groups/{id}` | Adds `preferredCharities: CharityRef[]` (remembered list) |
+| `PATCH` | `/collections/{id}` | Adds `collectorMode`, `preferredCharitySiteIds`; response adds `removedCharities: CharityRef[]` |
+| `POST` | `/collections/{id}/offer-to-everyone` | No body. `WAITING` only (repeat → 200). Returns the dashboard |
+| `POST` | `/collections/{id}/release` | No body. Exclusive (published for the accepted charity) only (repeat → 200). Returns the dashboard |
+| `POST` | `/collections/{id}/charity-heads-up` | Now `409 PC_LOCKED` while preferred charities are being asked |
+| `GET` | `/collections/{id}` | Adds `collectorMode`, `preferredStatus`, `offer`, `invitations`, `acceptedCharity`, `claim.charitySiteId/charityPhone` |
+| `GET` | `/collections?tab=overdue\|active\|upcoming\|past` | Items add `collectorMode`, `charitySummary`. Overdue also covers unclaimed collections whose pickup has started |
+
+### Charity
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/charity/invitations?status=open\|all` | `{ items, pendingCount }`, newest pickup first |
+| `GET` | `/charity/invitations/{id}` | Invitation detail (no outlet names) |
+| `POST` | `/charity/invitations/{id}/accept` | No body. First to accept wins; otherwise `409 PC_INVITATION_CLOSED` |
+| `POST` | `/charity/invitations/{id}/decline` | No body. The last decline opens it to all nearby charities |
+| `POST` | `/charity/invitations/{id}/withdraw` | No body. Re-invites the others, or opens/releases it |
+| `GET` | `/charity/chilled-food` | `{ pending: [{ siteId, name, suburb }] }` for sites the caller can answer |
+| `PUT` | `/charity/chilled-food` | `{ sites: [{ siteId, acceptsChilledFood }] }`; first answer wins |
+
+`PATCH /api/v1/charity/locations/{id}` also accepts `acceptsChilledFood: boolean` (the settings switch),
+and the location GETs return it.
+

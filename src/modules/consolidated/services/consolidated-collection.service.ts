@@ -3,13 +3,13 @@ import {
 } from '@nestjs/common';
 import {
   ClaimStatus, ConsolidatedCollectionStatus, ConsolidatedContributionStatus,
-  ConsolidatedItemOutcome, ConsolidatedReceiptStatus, DriverPickupStatus,
+  ConsolidatedItemOutcome, ConsolidatedOpenToAllReason, ConsolidatedPreferredStatus, ConsolidatedReceiptStatus, DriverPickupStatus,
   ListingStatus, Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { instantForLocalTime, parseLocalTime } from '../../connections/connection.schedule';
-import { CONSOLIDATED_ERROR } from '../consolidated.errors';
+import { CONSOLIDATED_ERROR, preferredError } from '../consolidated.errors';
 import {
   CancelCollectionDto, ReopenSubmissionsDto, UpdateCollectionDto,
 } from '../dto/collection.dto';
@@ -17,6 +17,13 @@ import { ConsolidatedAccessService } from './consolidated-access.service';
 import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from './consolidated-audit.service';
 import { ConsolidatedNotifierService } from './consolidated-notifier.service';
 import { plural } from '../consolidated.constants';
+import { CharityRef } from './consolidated-charity-ref';
+import { describeChange, localMinutesOf } from './consolidated-preferred';
+import { ConsolidatedPreferredService } from './consolidated-preferred.service';
+import { PreferredOutbox } from './preferred-outbox';
+import { ConsolidatedExclusiveService } from './consolidated-exclusive.service';
+import { deriveOfferStage } from './consolidated-preferred';
+import { formatWindowRange } from '../../connections/connection.schedule';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -51,6 +58,8 @@ export class ConsolidatedCollectionService {
     private readonly access: ConsolidatedAccessService,
     private readonly audit: ConsolidatedAuditService,
     private readonly notifier: ConsolidatedNotifierService,
+    private readonly preferred: ConsolidatedPreferredService,
+    private readonly exclusive?: ConsolidatedExclusiveService,
   ) {}
 
   // ─── Read ──────────────────────────────────────────────────────────────────
@@ -232,6 +241,7 @@ export class ConsolidatedCollectionService {
     const actor = await this.audit.actorFrom(caller, req);
     const now = new Date();
     const wasClaimed = collection.status === ConsolidatedCollectionStatus.CLAIMED;
+    const outbox = new PreferredOutbox();
 
     const result = await this.prisma.$transaction(async (tx) => {
       const contributions = await tx.consolidatedContribution.findMany({
@@ -311,10 +321,14 @@ export class ConsolidatedCollectionService {
         summary: `Cancelled the collection: ${dto.reason.trim()}`,
       });
 
+      // §8: every invited or accepted charity's invitation closes, and they are told.
+      await this.preferred.closeForCancellation(tx, [collectionId], outbox, actor, now);
+
       return { cancelledContributions: contributions.length };
     });
 
     await this.notifier.collectionCancelled(collection.id, wasClaimed).catch((e) => this.logger.warn(e));
+    await outbox.flush(this.logger);
     return result;
   }
 
@@ -322,6 +336,57 @@ export class ConsolidatedCollectionService {
    * "Let charities know it's coming": a heads-up to nearby charities before the food
    * is published. Once per collection, and only before it is listed.
    */
+  // ─── Preferred charities: host actions (SPEC §9.3) ─────────────────────────
+
+  /**
+   * BR8 / AC8: stop waiting for preferred charities and open it to everyone.
+   * Only while WAITING. Repeating it once open is a no-op (200).
+   */
+  async offerToEveryone(caller: Jwtpayload, collectionId: number, req?: RequestContext): Promise<void> {
+    const collection = await this.load(caller, collectionId);
+    await this.access.assertManager(caller, collection.groupId);
+    const actor = await this.audit.actorFrom(caller, req);
+    const outbox = new PreferredOutbox();
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.preferred.lockCollection(tx, collectionId);
+      const fresh = await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: collectionId } });
+      const stage = deriveOfferStage(fresh);
+      if (stage === 'OPENED_TO_ALL') return;
+      if (stage !== 'WAITING') {
+        throw preferredError('PC_LOCKED', stage === 'ACCEPTED' || stage === 'EXCLUSIVE'
+          ? 'A preferred charity has already said yes.'
+          : 'This collection isn’t waiting on preferred charities.');
+      }
+      await this.preferred.openToAll(tx, collectionId, ConsolidatedOpenToAllReason.HOST_OFFERED, outbox, actor);
+    });
+    await outbox.flush(this.logger);
+  }
+
+  /**
+   * X2: the host's Release to everyone. Only while EXCLUSIVE (published for
+   * the accepted charity, unclaimed). Repeating it once released is a no-op.
+   */
+  async releaseToEveryone(caller: Jwtpayload, collectionId: number, req?: RequestContext): Promise<void> {
+    const collection = await this.load(caller, collectionId);
+    await this.access.assertManager(caller, collection.groupId);
+    if (!this.exclusive) throw new ConflictException('Release is not available.');
+    const actor = await this.audit.actorFrom(caller, req);
+    const outbox = new PreferredOutbox();
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.preferred.lockCollection(tx, collectionId);
+      const fresh = await tx.consolidatedCollection.findUniqueOrThrow({ where: { id: collectionId } });
+      const stage = deriveOfferStage(fresh);
+      if (stage === 'OPENED_TO_ALL' && fresh.exclusiveReleasedAt !== null) return;
+      if (stage !== 'EXCLUSIVE') {
+        throw preferredError('PC_LOCKED', 'Only a collection published for your accepted charity can be released.');
+      }
+      await this.exclusive!.releaseInTx(tx, collectionId, 'HOST_OFFERED', outbox, actor);
+    });
+    await outbox.flush(this.logger);
+  }
+
   async charityHeadsUp(caller: Jwtpayload, collectionId: number, req?: RequestContext) {
     const collection = await this.load(caller, collectionId);
     await this.access.assertManager(caller, collection.groupId);
@@ -333,6 +398,17 @@ export class ConsolidatedCollectionService {
     ];
     if (!before.includes(collection.status)) {
       throw new ConflictException('Charities are told automatically once the collection is listed.');
+    }
+    // X8 / AC4: no general alert while preferred charities are being asked.
+    const waitingOn: (ConsolidatedPreferredStatus | null)[] = [
+      ConsolidatedPreferredStatus.WAITING,
+      ConsolidatedPreferredStatus.ACCEPTED,
+    ];
+    if (waitingOn.includes(collection.preferredStatus)) {
+      throw preferredError(
+        'PC_LOCKED',
+        'Your preferred charities are being asked first, so nearby charities aren’t told yet.',
+      );
     }
 
     const actor = await this.audit.actorFrom(caller, req);
@@ -437,7 +513,18 @@ export class ConsolidatedCollectionService {
     }
 
     const actor = await this.audit.actorFrom(caller, req);
+    const outbox = new PreferredOutbox();
+    const now = new Date();
 
+    // BR10: a new pickup window or collection point asks the charities again.
+    const windowChanged =
+      pickupStartAt.getTime() !== collection.pickupStartAt.getTime() ||
+      pickupEndAt.getTime() !== collection.pickupEndAt.getTime();
+    const detailsChanged = windowChanged || point !== null;
+    const touchesPreferred =
+      dto.collectorMode !== undefined || dto.preferredCharitySiteIds !== undefined || detailsChanged;
+
+    let removedCharities: CharityRef[] = [];
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.consolidatedCollection.update({
         where: { id: collectionId },
@@ -486,12 +573,36 @@ export class ConsolidatedCollectionService {
         summary: 'Updated this collection only.',
       });
 
+      // Preferred charities (SPEC §6.4): mode/charity changes, BR10 reissue,
+      // BR11 switch, and X6's lock after publish.
+      if (touchesPreferred) {
+        const result = await this.preferred.applyEdit(tx, collectionId, {
+          mode: dto.collectorMode,
+          siteIds: dto.preferredCharitySiteIds,
+          detailsChanged,
+          whatChanged: describeChange({
+            pickupWindow: windowChanged
+              ? formatWindowRange(
+                  localMinutesOf(pickupStartAt, collection.timezone),
+                  localMinutesOf(pickupEndAt, collection.timezone),
+                )
+              : null,
+            pointName: point?.name ?? null,
+          }),
+          point: { lat: row.pointLat, lng: row.pointLng },
+        }, outbox, actor, now);
+        removedCharities = result.removedCharities;
+        return tx.consolidatedCollection.findUniqueOrThrow({ where: { id: collectionId } });
+      }
+
       return row;
     });
 
+    await outbox.flush(this.logger);
     // A published collection has a charity depending on these details; the
     // publish service decides whether the change needs acknowledging.
-    return updated;
+    // `removedCharities`: charities dropped as ineligible by a BR10 change (SPEC §9.2).
+    return { ...updated, removedCharities };
   }
 
   // ─── Shared with the sweep ─────────────────────────────────────────────────

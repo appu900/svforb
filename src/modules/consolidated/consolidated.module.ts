@@ -27,6 +27,12 @@ import { ConsolidatedReceiptService } from './services/consolidated-receipt.serv
 import { ConsolidatedReportService } from './services/consolidated-report.service';
 import { ConsolidatedScheduleService } from './services/consolidated-schedule.service';
 import { ConsolidatedViewService } from './services/consolidated-view.service';
+import { ConsolidatedEligibilityService } from './services/consolidated-eligibility';
+import { ConsolidatedPreferredService } from './services/consolidated-preferred.service';
+import { ConsolidatedCharityOptionsService } from './services/consolidated-charity-options.service';
+import { ConsolidatedChilledFoodService } from './services/consolidated-chilled-food.service';
+import { ConsolidatedCharityInvitationService } from './services/consolidated-charity-invitation.service';
+import { ConsolidatedExclusiveService } from './services/consolidated-exclusive.service';
 import { ConsolidatedWorker } from './workers/consolidated.worker';
 
 /**
@@ -76,6 +82,13 @@ import { S3Module } from '../../uploads/s3/s3.module';
     ConsolidatedViewService,
     ConsolidatedQueueService,
     ConsolidatedWorker,
+    // Preferred charities (docs/preferred-charities/SPEC.md).
+    ConsolidatedEligibilityService,
+    ConsolidatedPreferredService,
+    ConsolidatedCharityOptionsService,
+    ConsolidatedChilledFoodService,
+    ConsolidatedCharityInvitationService,
+    ConsolidatedExclusiveService,
   ],
   exports: [ConsolidatedAccessService],
 })

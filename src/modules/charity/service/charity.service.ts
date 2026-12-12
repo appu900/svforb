@@ -21,6 +21,10 @@ import {
 import { CharityCacheManager } from '../cache/charity.cache.manager';
 import { ProximityService } from '../../../modules/psearch/psearch.service';
 import { RedisGeoSearchService } from '../../../modules/redis-geo-search/redis.geosearch.service';
+import {
+  canAnswerChilledFood,
+  loadChilledFoodAnswerContext,
+} from '../../consolidated/services/consolidated-charity-ref';
 
 const CHARITY_ORG_TYPES: OrgType[] = [
   OrgType.CHARITY,
@@ -307,13 +311,33 @@ export class CharityService {
     locationId: number,
     dto: UpdateCharityLocationDto,
   ) {
-    this.assertSuperAdmin(caller);
     this.assertCharityOrg(caller);
+    // X9 (Preferred charities SPEC §9.6): the per-site "Accepts chilled food"
+    // switch. Whoever can answer for the site (org admin, or that site's admin)
+    // may change that one field; every other field stays head-office only.
+    const onlyChilledFood =
+      dto.acceptsChilledFood !== undefined &&
+      Object.entries(dto).every(([key, value]) => key === 'acceptsChilledFood' || value === undefined);
+    if (!(onlyChilledFood && caller.orgRole !== OrgRole.SUPER_ADMIN)) {
+      this.assertSuperAdmin(caller);
+    }
 
     const site = await this.prisma.site.findFirst({
       where: { id: locationId, organisationId: caller.orgId },
     });
     if (!site) throw new NotFoundException('Location not found');
+
+    if (onlyChilledFood && caller.orgRole !== OrgRole.SUPER_ADMIN) {
+      const ctx = await loadChilledFoodAnswerContext(this.prisma, caller.sub);
+      const allowed = canAnswerChilledFood(ctx, {
+        id: site.id,
+        organisationId: site.organisationId,
+        orgType: caller.orgType!,
+      });
+      if (!allowed) {
+        throw new ForbiddenException('You do not have access to change this location');
+      }
+    }
 
     const radiusKm = dto.radiusKm ?? dto.pickupRadiusKm;
 
@@ -329,6 +353,8 @@ export class CharityService {
         ...(radiusKm !== undefined && { pickupRadiusKm: radiusKm }),
         ...(dto.latitude !== undefined && { latitude: dto.latitude }),
         ...(dto.longitude !== undefined && { longitude: dto.longitude }),
+        // Settings can overwrite an earlier popup answer on purpose (X9).
+        ...(dto.acceptsChilledFood !== undefined && { acceptsChilledFood: dto.acceptsChilledFood }),
       },
     });
 
@@ -1074,6 +1100,8 @@ export class CharityService {
       contactEmail: s.contactEmail,
       contactMobile: s.contactMobile,
       pickupRadiusKm: s.pickupRadiusKm,
+      /** X9: null until someone at the charity answers. */
+      acceptsChilledFood: s.acceptsChilledFood ?? null,
       latitude: s.latitude,
       longitude: s.longitude,
       isActive: s.isActive,

@@ -36,6 +36,7 @@ import {
   SQL_DISCOVERABLE,
 } from '../../consolidated/consolidated.filters';
 import { canAccessListing, ExclusivityView } from '../../connections/connection.rules';
+import { declinerVisibleSql, isDeclinerOf } from '../../connections/decliner.rules';
 import { assertNotViewOnly, isUnrestricted } from '../../enterprise/enterprise.permissions';
 import { viewOnlySiteIds } from '../../enterprise/enterprise-reach';
 
@@ -620,6 +621,11 @@ export class FoodListingService {
    * Passing nothing means an anonymous viewer, who sees public listings only.
    */
   async getListingById(id: number, viewerOrgId?: number | null) {
+    // X3: hidden from a charity that declined or withdrew (404, like exclusivity).
+    if (await isDeclinerOf(this.prisma, id, viewerOrgId)) {
+      throw new NotFoundException('Listing not found');
+    }
+
     const cached = await this.cache.getListing(id);
     if (cached) {
       assertCanAccessListing(cached as ExclusivityView, viewerOrgId);
@@ -808,6 +814,8 @@ export class FoodListingService {
               AND fl."releasedReason" = 'CHARITY_DECLINED',
             false
           )
+          -- X3: consolidated collections this charity declined or withdrew from.
+          AND ${declinerVisibleSql('fl', claimantOrgId)}
           AND fl."listingType" IN (${typeFilter})
           AND ${SQL_DISCOVERABLE}
           AND fl."bestBefore" > NOW()
@@ -849,6 +857,8 @@ export class FoodListingService {
               AND fl."releasedReason" = 'CHARITY_DECLINED',
             false
           )
+          -- X3: consolidated collections this charity declined or withdrew from.
+          AND ${declinerVisibleSql('fl', claimantOrgId)}
           AND fl."listingType" IN (${typeFilter})
           AND ${SQL_DISCOVERABLE}
           AND fl."bestBefore" > NOW()

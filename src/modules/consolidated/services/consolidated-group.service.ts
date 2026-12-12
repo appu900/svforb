@@ -17,6 +17,8 @@ import { CONSOLIDATED_ACTION, ConsolidatedAuditService, RequestContext } from '.
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { ConsolidatedNotifierService } from './consolidated-notifier.service';
 import { plural } from '../consolidated.constants';
+import { ConsolidatedPreferredService } from './consolidated-preferred.service';
+import { PreferredOutbox } from './preferred-outbox';
 
 /** Statuses where a group is in the middle of something and must not be archived. */
 const LIVE_STATUSES: ConsolidatedCollectionStatus[] = [
@@ -34,6 +36,7 @@ export class ConsolidatedGroupService {
     private readonly access: ConsolidatedAccessService,
     private readonly audit: ConsolidatedAuditService,
     private readonly notifier?: ConsolidatedNotifierService,
+    private readonly preferred?: ConsolidatedPreferredService,
   ) {}
 
   // ─── Invitations (Canva CM1: "invitation and accept process") ─────────────
@@ -364,7 +367,7 @@ export class ConsolidatedGroupService {
   async get(caller: Jwtpayload, groupId: number) {
     await this.access.assertReceiver(caller, groupId);
 
-    return this.prisma.consolidatedGroup.findUniqueOrThrow({
+    const group = await this.prisma.consolidatedGroup.findUniqueOrThrow({
       where: { id: groupId },
       include: {
         // Contact too: a new collection's contact defaults to the host site's.
@@ -383,6 +386,17 @@ export class ConsolidatedGroupService {
         schedules: { where: { status: ConsolidatedScheduleStatus.ACTIVE } },
       },
     });
+
+    // BR12: the remembered list, with distance from the first active point.
+    // The form re-checks eligibility through charity-options `siteIds`.
+    const firstPoint = group.points[0];
+    const preferredCharities = this.preferred
+      ? await this.preferred.charityRefs(
+          firstPoint ? { lat: firstPoint.lat, lng: firstPoint.lng } : null,
+          group.preferredCharitySiteIds,
+        )
+      : [];
+    return { ...group, preferredCharities };
   }
 
   /** Sites the caller could add to a group: active, in the org, within reach. */
@@ -701,11 +715,16 @@ export class ConsolidatedGroupService {
 
     const actor = await this.audit.actorFrom(caller, req);
     const now = new Date();
+    const outbox = new PreferredOutbox();
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.consolidatedGroup.update({
         where: { id: groupId },
         data: { isActive: false, archivedAt: now },
+      });
+      const scheduled = await tx.consolidatedCollection.findMany({
+        where: { groupId, status: ConsolidatedCollectionStatus.SCHEDULED },
+        select: { id: true },
       });
       await tx.consolidatedSchedule.updateMany({
         where: { groupId, status: ConsolidatedScheduleStatus.ACTIVE },
@@ -732,8 +751,15 @@ export class ConsolidatedGroupService {
           (cancelled.count ? ` Cancelled ${plural(cancelled.count, 'scheduled collection')}.` : ''),
       });
 
+      // §8: invitations on the cancelled dates close, and the charities are told.
+      if (this.preferred && scheduled.length) {
+        await this.preferred.closeForCancellation(tx, scheduled.map((c) => c.id), outbox, actor, now);
+      }
+
       return { archived: true, cancelledCollections: cancelled.count };
     });
+    await outbox.flush();
+    return result;
   }
 
   // ─── Helpers ───────────────────────────────────────────────────────────────

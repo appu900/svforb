@@ -1,7 +1,7 @@
-import { ConsolidatedHandoverMethod, ConsolidatedRecurrence } from '@prisma/client';
+import { ConsolidatedCollectorMode, ConsolidatedHandoverMethod, ConsolidatedRecurrence } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
-  IsArray, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString,
+  ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString,
   Matches, Max, MaxLength, Min,
 } from 'class-validator';
 import { NormalizePhone } from '../../../common/phone';
@@ -50,6 +50,15 @@ export class CreateScheduleDto {
   /** Empty or omitted means every active site in the group. */
   @IsArray() @IsOptional() @Type(() => Number) @IsInt({ each: true })
   participatingSiteIds?: number[];
+
+  // ─── Preferred charities (docs/preferred-charities/SPEC.md §9.2) ─────────
+  /** Omitted: ANY_NEARBY on create, unchanged on edit. */
+  @IsEnum(ConsolidatedCollectorMode) @IsOptional() collectorMode?: ConsolidatedCollectorMode;
+  /** Charity site ids in the host's order. Up to 3 (BR3, checked in the service). */
+  @IsArray() @IsOptional() @Type(() => Number) @IsInt({ each: true }) @ArrayMaxSize(20)
+  preferredCharitySiteIds?: number[];
+  /** BR12: true stores the list on the group; false with PREFERRED_FIRST clears it. */
+  @IsBoolean() @IsOptional() rememberForGroup?: boolean;
 }
 
 /** Same shape, all optional — applied to future occurrences of the series. */
@@ -78,6 +87,15 @@ export class UpdateScheduleDto {
 
   @IsArray() @IsOptional() @Type(() => Number) @IsInt({ each: true })
   participatingSiteIds?: number[];
+
+  // ─── Preferred charities (docs/preferred-charities/SPEC.md §9.2) ─────────
+  /** Omitted: ANY_NEARBY on create, unchanged on edit. */
+  @IsEnum(ConsolidatedCollectorMode) @IsOptional() collectorMode?: ConsolidatedCollectorMode;
+  /** Charity site ids in the host's order. Up to 3 (BR3, checked in the service). */
+  @IsArray() @IsOptional() @Type(() => Number) @IsInt({ each: true }) @ArrayMaxSize(20)
+  preferredCharitySiteIds?: number[];
+  /** BR12: true stores the list on the group; false with PREFERRED_FIRST clears it. */
+  @IsBoolean() @IsOptional() rememberForGroup?: boolean;
 }
 
 export class EndScheduleDto {

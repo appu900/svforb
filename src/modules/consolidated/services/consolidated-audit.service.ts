@@ -51,6 +51,23 @@ export const CONSOLIDATED_ACTION = {
   ITEM_CHECK_SUBMITTED: 'item_check.submitted',
   PROBLEM_REPORTED: 'problem.reported',
   REMINDER_SENT: 'reminder.sent',
+
+  // ─── Preferred charities (docs/preferred-charities/SPEC.md §5: "log every
+  // invitation, reply and fallback"). Logged against the collection, so they
+  // show in GET /collections/:id/audit.
+  PREFERRED_CHANGED: 'preferred.changed',
+  INVITATION_SENT: 'invitation.sent',
+  INVITATION_REISSUED: 'invitation.reissued',
+  INVITATION_REINVITED: 'invitation.reinvited',
+  INVITATION_CLOSED: 'invitation.closed',
+  INVITATION_ACCEPTED: 'invitation.accepted',
+  INVITATION_DECLINED: 'invitation.declined',
+  INVITATION_WITHDRAWN: 'invitation.withdrawn',
+  CHARITY_REMOVED: 'invitation.charity_removed',
+  OPENED_TO_ALL: 'collection.opened_to_all',
+  EXCLUSIVE_PUBLISHED: 'collection.exclusive_published',
+  EXCLUSIVE_RELEASED: 'collection.exclusive_released',
+  CHILLED_FOOD_SET: 'charity.chilled_food_set',
 } as const;
 
 export type ConsolidatedAction =

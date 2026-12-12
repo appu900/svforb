@@ -15,6 +15,9 @@ import { CONSOLIDATED_ACTION, ConsolidatedAuditService, SYSTEM_ACTOR } from '../
 import { ConsolidatedCollectionService } from '../services/consolidated-collection.service';
 import { ConsolidatedNotifierService } from '../services/consolidated-notifier.service';
 import { ConsolidatedScheduleService } from '../services/consolidated-schedule.service';
+import { ConsolidatedPreferredService } from '../services/consolidated-preferred.service';
+import { ConsolidatedExclusiveService } from '../services/consolidated-exclusive.service';
+import { PreferredOutbox } from '../services/preferred-outbox';
 
 /** Never move more than this many rows in one pass, so a backlog cannot stall the queue. */
 const BATCH = 500;
@@ -38,6 +41,8 @@ export class ConsolidatedWorker extends WorkerHost {
     private readonly collections: ConsolidatedCollectionService,
     private readonly notifier: ConsolidatedNotifierService,
     private readonly audit: ConsolidatedAuditService,
+    private readonly preferred: ConsolidatedPreferredService,
+    private readonly exclusive: ConsolidatedExclusiveService,
   ) {
     super();
   }
@@ -56,9 +61,16 @@ export class ConsolidatedWorker extends WorkerHost {
     };
 
     await step('generated', () => this.generate(now));
+    // Preferred charities, SPEC §10 (each stamp- or state-guarded, so a re-run is a no-op).
+    await step('preferredEligibility', () => this.preferred.sweepEligibility(now));
+    await step('preferredReminder', () => this.preferred.sweepReminders(now));
     await step('opened', () => this.open(now));
     await step('closingReminders', () => this.closingReminder(now));
     await step('closed', () => this.autoClose(now));
+    await step('preferredFallback', () => this.preferred.sweepFallback(now));
+    // X2: reminders only. No step ever releases an exclusive listing.
+    await step('exclusiveClaimReminder', () => this.exclusive.sweepClaimReminders(now));
+    await step('exclusiveUnclaimedAlert', () => this.exclusive.sweepUnclaimedAlerts(now));
     await step('overdueAlerts', () => this.overdueHandover(now));
     await step('pickupReminders', () => this.pickupReminder(now));
     await step('expired', () => this.expire(now));
@@ -85,7 +97,13 @@ export class ConsolidatedWorker extends WorkerHost {
 
     let created = 0;
     for (const schedule of due) {
-      created += await this.schedules.generate(this.prisma, schedule.id, now);
+      // BR4: a new date's invitations are created in the same transaction as the date.
+      const outbox = new PreferredOutbox();
+      created += await this.prisma.$transaction(
+        (tx) => this.schedules.generate(tx, schedule.id, now, outbox, SYSTEM_ACTOR),
+        { timeout: 30_000 },
+      );
+      await outbox.flush(this.logger);
     }
     return created;
   }

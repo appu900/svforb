@@ -8,6 +8,17 @@ export const CLOSING_REMINDER_MINUTES = 60;
 export const PICKUP_REMINDER_MINUTES = 30;
 export const ITEM_CHECK_REMINDER_HOURS = 24;
 
+// ─── Preferred charities (docs/preferred-charities/SPEC.md X2, X7) ──────────
+
+/** BR3: a host may ask at most this many charities per collection. */
+export const MAX_PREFERRED_CHARITIES = 3;
+/** X7: remind a charity that has not replied this long after the invitation. */
+export const PREFERRED_REMINDER_HOURS = 24;
+/** X7: the form warns when saving this close to the list-by time (the client shows it). */
+export const PREFERRED_LATE_SAVE_MINUTES = 60;
+/** X2: the accepted charity's second claim reminder, before pickup starts. */
+export const PREFERRED_CLAIM_REMINDER_MINUTES = 30;
+
 /** A drop beyond this needs charity acknowledgement (R11). Per-org in Phase 2. */
 export const MATERIAL_QTY_DROP_PCT = 20;
 export const MATERIAL_CATEGORY_DROP_PCT = 20;

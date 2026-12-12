@@ -4,6 +4,7 @@ import { RedisGeoSearchService } from '../../redis-geo-search/redis.geosearch.se
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { NotificationService } from '../../notifications/services/notification.service';
 import { formatWindowRange } from '../../connections/connection.schedule';
+import { DECLINER_INVITATION_STATUSES } from '../../connections/decliner.rules';
 
 /** `data.type` values the apps switch on to pick a screen. */
 /** When the host site has no radius of its own. Same default as a new listing. */
@@ -32,6 +33,33 @@ export const CONSOLIDATED_PUSH = {
 
 export type ConsolidatedPushType =
   (typeof CONSOLIDATED_PUSH)[keyof typeof CONSOLIDATED_PUSH];
+
+/**
+ * Preferred charities (docs/preferred-charities/SPEC.md §11).
+ *
+ * Charity-facing types start with PICKUP_INVITATION, never CONSOLIDATED_: the
+ * app routes consolidated_* pushes to the host dashboard.
+ */
+export const PREFERRED_PUSH = {
+  INVITATION: 'PICKUP_INVITATION',
+  INVITATION_REMINDER: 'PICKUP_INVITATION_REMINDER',
+  INVITATION_CLOSED: 'PICKUP_INVITATION_CLOSED',
+  INVITATION_CANCELLED: 'PICKUP_INVITATION_CANCELLED',
+  INVITATION_READY: 'PICKUP_INVITATION_READY',
+  INVITATION_CLAIM_REMINDER: 'PICKUP_INVITATION_CLAIM_REMINDER',
+  CHARITY_ACCEPTED: 'CONSOLIDATED_CHARITY_ACCEPTED',
+  CHARITY_DECLINED: 'CONSOLIDATED_CHARITY_DECLINED',
+  OPENED_TO_ALL: 'CONSOLIDATED_OPENED_TO_ALL',
+  CHARITY_WITHDRAWN: 'CONSOLIDATED_CHARITY_WITHDRAWN',
+  CHARITY_REMOVED: 'CONSOLIDATED_CHARITY_REMOVED',
+  CHARITY_NOT_CLAIMED: 'CONSOLIDATED_CHARITY_NOT_CLAIMED',
+  RELEASED: 'CONSOLIDATED_RELEASED',
+} as const;
+
+export type PreferredPushType = (typeof PREFERRED_PUSH)[keyof typeof PREFERRED_PUSH];
+
+/** Why a charity's invitation push is being sent. */
+export type InvitationPushKind = 'NEW' | 'CHANGED' | 'REMINDER';
 
 /**
  * Every push this feature sends.
@@ -79,7 +107,20 @@ export class ConsolidatedNotifierService {
     // Same reach as a published listing, measured from the collection point.
     const radiusKm = group?.hostSite?.pickupRadiusKm ?? HEADS_UP_RADIUS_KM;
     const nearby = await this.geoSearch.searchNearbyCharities(c.pointLat, c.pointLng, radiusKm, org.region);
-    const siteIds = [...new Set(nearby.charities.map((row) => row.siteId).filter((id): id is number => Boolean(id)))];
+    let siteIds = [...new Set(nearby.charities.map((row) => row.siteId).filter((id): id is number => Boolean(id)))];
+    // X3: organisations that declined or withdrew are never alerted.
+    const declined = await this.prisma.consolidatedCharityInvitation.findMany({
+      where: { collectionId, status: { in: DECLINER_INVITATION_STATUSES } },
+      select: { charityOrgId: true },
+    });
+    if (declined.length && siteIds.length) {
+      const hidden = await this.prisma.site.findMany({
+        where: { id: { in: siteIds }, organisationId: { in: declined.map((d) => d.charityOrgId) } },
+        select: { id: true },
+      });
+      const hiddenIds = new Set(hidden.map((h) => h.id));
+      siteIds = siteIds.filter((id) => !hiddenIds.has(id));
+    }
     if (!siteIds.length) return 0;
 
     const users = await this.prisma.user.findMany({
@@ -531,6 +572,232 @@ export class ConsolidatedNotifierService {
     }
 
     await Promise.all(targets);
+  }
+
+  // ─── Preferred charities (SPEC §11) ────────────────────────────────────────
+
+  /**
+   * People who act for a charity site: its org owner and admins, and the
+   * site's admins and staff. Drivers only follow claims.
+   */
+  async charityRecipientIds(orgId: number, siteId: number): Promise<number[]> {
+    const [admins, staff] = await Promise.all([
+      this.prisma.orgMemeberShip.findMany({
+        where: { organisationId: orgId, orgRole: { in: ['SUPER_ADMIN', 'ORG_ADMIN'] } },
+        select: { userId: true },
+      }),
+      this.prisma.siteAccess.findMany({
+        where: { siteId, siteRole: { in: [SiteRole.SITE_ADMIN, SiteRole.STAFF] } },
+        select: { userId: true },
+      }),
+    ]);
+    return [...new Set([...admins, ...staff].map((r) => r.userId))];
+  }
+
+  private invitationRows(invitationIds: number[]) {
+    return this.prisma.consolidatedCharityInvitation.findMany({
+      where: { id: { in: [...new Set(invitationIds)] } },
+      select: {
+        id: true,
+        charityOrgId: true,
+        charitySiteId: true,
+        charityOrg: { select: { name: true } },
+        collection: {
+          select: {
+            id: true, groupId: true, scheduledDate: true, timezone: true, pointName: true,
+            pickupStartAt: true, pickupEndAt: true, masterListingId: true,
+            group: { select: { organisation: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+  }
+
+  /** "2:15 pm" in the collection's own timezone. */
+  private clock(instant: Date, timezone: string): string {
+    return new Intl.DateTimeFormat('en-AU', {
+      timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true,
+    }).format(instant).replace(/\s?(am|pm)$/i, (m) => ` ${m.trim().toLowerCase()}`);
+  }
+
+  private when(c: { scheduledDate: Date; timezone: string; pickupStartAt: Date; pickupEndAt: Date }) {
+    return {
+      date: this.dayLabel(c.pickupStartAt, c.timezone),
+      time: this.window(c.pickupStartAt, c.pickupEndAt, c.timezone),
+    };
+  }
+
+  /** "Can you collect?" — new, changed (BR10) or the 24 h reminder (X7). */
+  async pickupInvitation(invitationIds: number[], kind: InvitationPushKind, whatChanged?: string): Promise<void> {
+    for (const inv of await this.invitationRows(invitationIds)) {
+      const host = inv.collection.group.organisation.name;
+      const { date, time } = this.when(inv.collection);
+      const body =
+        kind === 'CHANGED'
+          ? `${host} changed the collection on ${date}: ${whatChanged || 'the details changed'}. Can you still collect?`
+          : kind === 'REMINDER'
+            ? `Reminder: ${host} has asked you to collect on ${date}, ${time}. Can you collect?`
+            : `${host} has asked you to collect on ${date}, ${time}. Can you collect?`;
+      await this.push(
+        await this.charityRecipientIds(inv.charityOrgId, inv.charitySiteId),
+        kind === 'REMINDER' ? 'Reminder: can you collect?' : 'Can you collect?',
+        body,
+        {
+          type: kind === 'REMINDER' ? PREFERRED_PUSH.INVITATION_REMINDER : PREFERRED_PUSH.INVITATION,
+          invitationId: String(inv.id),
+        },
+        'high',
+      );
+    }
+  }
+
+  /** BR6 / X2: the invitation closed — another charity accepted, or the host offered it to everyone. */
+  async invitationClosed(invitationIds: number[], why: 'ANOTHER_ACCEPTED' | 'HOST_OFFERED'): Promise<void> {
+    for (const inv of await this.invitationRows(invitationIds)) {
+      const host = inv.collection.group.organisation.name;
+      await this.push(
+        await this.charityRecipientIds(inv.charityOrgId, inv.charitySiteId),
+        why === 'ANOTHER_ACCEPTED' ? 'Another charity is collecting' : 'Offered to everyone',
+        why === 'ANOTHER_ACCEPTED'
+          ? 'Another charity is collecting this time'
+          : `${host} has offered this collection to every nearby charity.`,
+        { type: PREFERRED_PUSH.INVITATION_CLOSED, invitationId: String(inv.id) },
+      );
+    }
+  }
+
+  /** The host cancelled, switched to any nearby (BR11), removed the charity, or it was dropped as ineligible. */
+  async invitationCancelled(invitationIds: number[], why: 'CANCELLED' | 'NOT_NEEDED'): Promise<void> {
+    for (const inv of await this.invitationRows(invitationIds)) {
+      const host = inv.collection.group.organisation.name;
+      const { date } = this.when(inv.collection);
+      await this.push(
+        await this.charityRecipientIds(inv.charityOrgId, inv.charitySiteId),
+        why === 'CANCELLED' ? 'Collection cancelled' : 'No longer needed',
+        why === 'CANCELLED'
+          ? `${host} cancelled the collection on ${date}`
+          : `${host} no longer needs you on ${date}`,
+        { type: PREFERRED_PUSH.INVITATION_CANCELLED, invitationId: String(inv.id) },
+      );
+    }
+  }
+
+  /** X1: claim reminder 1, on the exclusive publish. */
+  async invitationReady(invitationId: number, listingId: number): Promise<void> {
+    for (const inv of await this.invitationRows([invitationId])) {
+      const { date } = this.when(inv.collection);
+      await this.push(
+        await this.charityRecipientIds(inv.charityOrgId, inv.charitySiteId),
+        'Ready to claim',
+        `The food list for ${date} is ready. Claim it before ${this.clock(inv.collection.pickupStartAt, inv.collection.timezone)}.`,
+        { type: PREFERRED_PUSH.INVITATION_READY, invitationId: String(inv.id), listingId: String(listingId) },
+        'high',
+      );
+    }
+  }
+
+  /** X2: claim reminder 2, 30 minutes before pickup starts. */
+  async claimReminder(invitationId: number, listingId: number): Promise<void> {
+    for (const inv of await this.invitationRows([invitationId])) {
+      const host = inv.collection.group.organisation.name;
+      await this.push(
+        await this.charityRecipientIds(inv.charityOrgId, inv.charitySiteId),
+        'Please claim now',
+        `Please claim ${host}'s collection now, or they may offer it to everyone.`,
+        { type: PREFERRED_PUSH.INVITATION_CLAIM_REMINDER, invitationId: String(inv.id), listingId: String(listingId) },
+        'high',
+      );
+    }
+  }
+
+  private async hostPush(
+    collectionId: number,
+    type: PreferredPushType,
+    title: string,
+    body: string,
+    priority: 'normal' | 'high' = 'normal',
+  ): Promise<void> {
+    const c = await this.prisma.consolidatedCollection.findUnique({
+      where: { id: collectionId },
+      select: { groupId: true },
+    });
+    if (!c) return;
+    await this.push(
+      await this.groupMemberIds(c.groupId, [ConsolidatedMemberRole.MANAGER]),
+      title,
+      body,
+      { type, collectionId: String(collectionId) },
+      priority,
+    );
+  }
+
+  async charityAccepted(invitationId: number): Promise<void> {
+    for (const inv of await this.invitationRows([invitationId])) {
+      const { date, time } = this.when(inv.collection);
+      await this.hostPush(inv.collection.id, PREFERRED_PUSH.CHARITY_ACCEPTED, 'A charity will collect',
+        `${inv.charityOrg.name} will collect on ${date}, ${time}`, 'high');
+    }
+  }
+
+  async charityDeclined(invitationId: number): Promise<void> {
+    for (const inv of await this.invitationRows([invitationId])) {
+      const { date } = this.when(inv.collection);
+      await this.hostPush(inv.collection.id, PREFERRED_PUSH.CHARITY_DECLINED, "A charity can't make it",
+        `${inv.charityOrg.name} can't make it on ${date}`);
+    }
+  }
+
+  /** BR9 before publish: re-invited the others, or opened to all. */
+  async charityWithdrawn(invitationId: number, reinvited: boolean): Promise<void> {
+    for (const inv of await this.invitationRows([invitationId])) {
+      await this.hostPush(inv.collection.id, PREFERRED_PUSH.CHARITY_WITHDRAWN, 'A charity can no longer collect',
+        `${inv.charityOrg.name} can no longer collect. ` +
+          (reinvited ? "We've asked your other charities again." : "It's now open to all nearby charities."),
+        'high');
+    }
+  }
+
+  /** BR10 / BR12 / §8: charities dropped because they no longer meet BR1/BR2. */
+  async charitiesRemoved(collectionId: number, charityNames: string[]): Promise<void> {
+    const c = await this.prisma.consolidatedCollection.findUnique({
+      where: { id: collectionId },
+      select: { pickupStartAt: true, timezone: true },
+    });
+    if (!c) return;
+    const date = this.dayLabel(c.pickupStartAt, c.timezone);
+    for (const name of [...new Set(charityNames)]) {
+      await this.hostPush(collectionId, PREFERRED_PUSH.CHARITY_REMOVED, 'Charity removed',
+        `${name} can't collect on ${date} any more, so we removed them.`);
+    }
+  }
+
+  /** BR7/BR8/§8 fallback the host did not trigger. */
+  async openedToAll(collectionId: number): Promise<void> {
+    const c = await this.prisma.consolidatedCollection.findUnique({
+      where: { id: collectionId },
+      select: { pickupStartAt: true, timezone: true },
+    });
+    if (!c) return;
+    await this.hostPush(collectionId, PREFERRED_PUSH.OPENED_TO_ALL, 'Open to all nearby charities',
+      `No preferred charity accepted. ${this.dayLabel(c.pickupStartAt, c.timezone)}'s collection is now open to all nearby charities`);
+  }
+
+  /** X2: still unclaimed at pickup start. */
+  async charityNotClaimed(collectionId: number, invitationId: number): Promise<void> {
+    for (const inv of await this.invitationRows([invitationId])) {
+      const { date } = this.when(inv.collection);
+      await this.hostPush(collectionId, PREFERRED_PUSH.CHARITY_NOT_CLAIMED, "Charity hasn't claimed yet",
+        `${inv.charityOrg.name} hasn't claimed ${date}'s collection yet. Call them, or release it to every nearby charity.`,
+        'high');
+    }
+  }
+
+  /** BR9 after publish: the withdrawal released the listing automatically. */
+  async releasedAfterWithdrawal(collectionId: number, invitationId: number): Promise<void> {
+    for (const inv of await this.invitationRows([invitationId])) {
+      await this.hostPush(collectionId, PREFERRED_PUSH.RELEASED, 'Released to everyone',
+        `${inv.charityOrg.name} can no longer collect. It's now open to all nearby charities.`, 'high');
+    }
   }
 
   async expired(collectionId: number): Promise<void> {

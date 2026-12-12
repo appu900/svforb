@@ -403,19 +403,20 @@ model Organisation {
   sportedByCharitiesup RestaurantCharitySupport[] @relation("RestaurantSupport")
   restaurantsSupported RestaurantCharitySupport[] @relation("CharitySupport")
 
-  enterpriseProfile     EnterpriseProfile?
-  enterpriseInvitations EnterpriseInvitation[]
-  auditLogs             AuditLog[]
-  notificationSettings  EnterpriseNotificationSetting[]
-  notificationPrefs     UserNotificationPreference[]
-  enterpriseReports     EnterpriseReport[]
-  siteImportJobs        SiteImportJob[]
-  groupSites            GroupSite[]
-  donorConnections      Connection[]                    @relation("DonorOrgConnections")
-  receiverConnections   Connection[]                    @relation("ReceiverOrgConnections")
-  consolidatedGroups    ConsolidatedGroup[]
-  foodRecords           FoodRecord[]
-  exclusiveListings     FoodListing[]                   @relation("ExclusiveToOrg")
+  enterpriseProfile       EnterpriseProfile?
+  enterpriseInvitations   EnterpriseInvitation[]
+  auditLogs               AuditLog[]
+  notificationSettings    EnterpriseNotificationSetting[]
+  notificationPrefs       UserNotificationPreference[]
+  enterpriseReports       EnterpriseReport[]
+  siteImportJobs          SiteImportJob[]
+  groupSites              GroupSite[]
+  donorConnections        Connection[]                    @relation("DonorOrgConnections")
+  receiverConnections     Connection[]                    @relation("ReceiverOrgConnections")
+  consolidatedGroups      ConsolidatedGroup[]
+  foodRecords             FoodRecord[]
+  exclusiveListings       FoodListing[]                   @relation("ExclusiveToOrg")
+  consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharityOrg")
 
   @@index([region])
   @@index([organizationType])
@@ -591,6 +592,11 @@ model Site {
   groupSite                 GroupSite?
   alertStates               SiteAlertState[]
   importRows                SiteImportRow[]
+
+  /// X9 (Preferred charities): can this charity site take chilled food?
+  /// Null = not answered yet. Hosts see it in the charity picker.
+  acceptsChilledFood      Boolean?
+  consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharitySite")
 
   @@unique([organisationId, siteCode])
   @@index([organisationId])
@@ -1920,6 +1926,52 @@ enum ConsolidatedChangeRequestStatus {
   CANCELLED
 }
 
+/// Preferred charities (docs/preferred-charities/SPEC.md §5).
+/// Who is offered a collection first. ANY_NEARBY is every collection before this feature.
+enum ConsolidatedCollectorMode {
+  ANY_NEARBY
+  PREFERRED_FIRST
+}
+
+enum ConsolidatedPreferredStatus {
+  WAITING
+  ACCEPTED
+  OPENED_TO_ALL
+}
+
+enum ConsolidatedOpenToAllReason {
+  LIST_BY_TIME
+  ALL_DECLINED
+  HOST_OFFERED
+  CHARITY_WITHDREW
+  NONE_ELIGIBLE
+}
+
+enum ConsolidatedInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CLOSED
+  WITHDRAWN
+}
+
+enum ConsolidatedInvitationClosedReason {
+  /// BR5/BR6
+  ANOTHER_ACCEPTED
+  /// BR7/BR8 fallback
+  OPENED_TO_ALL
+  /// BR10: details changed, a new round was sent
+  REISSUED
+  /// The host removed this charity (edit)
+  REMOVED
+  /// BR11
+  SWITCHED_TO_ANY
+  /// BR10/BR12/§8: no longer meets BR1/BR2
+  INELIGIBLE
+  /// The collection was cancelled
+  CANCELLED
+}
+
 /// A reusable set of sites that contribute to a shared collection point.
 model ConsolidatedGroup {
   id             Int          @id @default(autoincrement())
@@ -1939,6 +1991,9 @@ model ConsolidatedGroup {
   isActive        Boolean   @default(true)
   archivedAt      DateTime?
   createdByUserId Int
+
+  /// BR12: charity sites remembered for the next collection (max 3).
+  preferredCharitySiteIds Int[] @default([])
 
   points      ConsolidatedCollectionPoint[]
   sites       ConsolidatedGroupSite[]
@@ -2057,6 +2112,10 @@ model ConsolidatedSchedule {
   /// Empty means every active site in the group.
   participatingSiteIds Int[] @default([])
 
+  /// Preferred charities: copied onto every collection this schedule generates.
+  collectorMode           ConsolidatedCollectorMode @default(ANY_NEARBY)
+  preferredCharitySiteIds Int[]                     @default([])
+
   /// Last local date materialised by the sweep.
   generatedUntil  DateTime?
   createdByUserId Int
@@ -2136,11 +2195,32 @@ model ConsolidatedCollection {
   /// Bumps on every charity-visible change, so changes can be diffed (R11).
   version Int @default(1)
 
-  contributions  ConsolidatedContribution[]
-  items          ConsolidatedItem[]
-  declarations   ConsolidatedDeclaration[]
-  changes        ConsolidatedChange[]
-  problemReports ConsolidatedProblemReport[]
+  /// ─── Preferred charities (docs/preferred-charities/SPEC.md §5) ───────────
+  collectorMode           ConsolidatedCollectorMode      @default(ANY_NEARBY)
+  /// The chosen list for this date, in the host's order.
+  preferredCharitySiteIds Int[]                          @default([])
+  /// Null for ANY_NEARBY.
+  preferredStatus         ConsolidatedPreferredStatus?
+  openedToAllAt           DateTime?
+  openedToAllReason       ConsolidatedOpenToAllReason?
+  /// BR10 bumps it. The current invitations are the ones with this round.
+  invitationRound         Int                            @default(1)
+  /// BR5 backstop: only one invitation can ever be the accepted one.
+  acceptedInvitationId    Int?                           @unique
+  acceptedInvitation      ConsolidatedCharityInvitation? @relation("ConsolidatedAcceptedInvitation", fields: [acceptedInvitationId], references: [id], onDelete: SetNull)
+  /// X2 idempotency stamp (host release / withdraw after publish).
+  exclusiveReleasedAt     DateTime?
+  /// X2 claim reminder 2 sent (30 min before pickup).
+  claimReminderAt         DateTime?
+  /// X2 host alert sent (at pickup start).
+  unclaimedHostAlertAt    DateTime?
+
+  contributions      ConsolidatedContribution[]
+  items              ConsolidatedItem[]
+  declarations       ConsolidatedDeclaration[]
+  changes            ConsolidatedChange[]
+  problemReports     ConsolidatedProblemReport[]
+  charityInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedCollectionInvitations")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2151,16 +2231,53 @@ model ConsolidatedCollection {
   @@index([status, opensAt])
   @@index([status, submissionsCloseAt])
   @@index([status, pickupEndAt])
+  @@index([preferredStatus])
   @@map("consolidated_collections")
+}
+
+/// One preferred charity asked to collect one collection (SPEC §5, §6.3).
+model ConsolidatedCharityInvitation {
+  id           Int                    @id @default(autoincrement())
+  collectionId Int
+  collection   ConsolidatedCollection @relation("ConsolidatedCollectionInvitations", fields: [collectionId], references: [id], onDelete: Cascade)
+  /// = collection.invitationRound when sent.
+  round        Int
+
+  charityOrgId  Int
+  charityOrg    Organisation @relation("ConsolidatedInvitationCharityOrg", fields: [charityOrgId], references: [id], onDelete: Cascade)
+  charitySiteId Int
+  charitySite   Site         @relation("ConsolidatedInvitationCharitySite", fields: [charitySiteId], references: [id], onDelete: Cascade)
+
+  /// 1..3, the order the host chose.
+  rank           Int
+  status         ConsolidatedInvitationStatus        @default(PENDING)
+  closedReason   ConsolidatedInvitationClosedReason?
+  sentAt         DateTime                            @default(now())
+  respondedAt    DateTime?
+  closedAt       DateTime?
+  /// X7: the 24 h reminder was sent.
+  reminderSentAt DateTime?
+
+  acceptedFor ConsolidatedCollection? @relation("ConsolidatedAcceptedInvitation")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([collectionId, round, charitySiteId], map: "consolidated_charity_invitations_round_site_key")
+  @@unique([collectionId, round, charityOrgId], map: "consolidated_charity_invitations_round_org_key")
+  @@index([charityOrgId, status])
+  @@index([collectionId, status])
+  @@index([charitySiteId])
+  @@map("consolidated_charity_invitations")
 }
 
 /// A charity telling Saveful something was wrong with a collection. Emailed to
 /// support. With `supportHandles`, support settles the collection and the charity
 /// can't confirm it; without, it's a note and the charity still confirms it.
 model ConsolidatedProblemReport {
-  id           Int                    @id @default(autoincrement())
-  collectionId Int
-  collection   ConsolidatedCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  id               Int                    @id @default(autoincrement())
+  collectionId     Int
+  collection       ConsolidatedCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   /// The charity's master claim.
   claimId          Int
   organisationId   Int
@@ -2442,14 +2559,14 @@ model FoodRecordLine {
   record   FoodRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
 
   /// The app's own stable key for this row, so a full PUT can be diffed.
-  clientKey String
-  source    FoodSource
+  clientKey   String
+  source      FoodSource
   /// Taxonomy key, e.g. "meat_poultry". Validated against the served config.
-  category  String
+  category    String
   /// e.g. "chicken".
-  subtype   String?
+  subtype     String?
   /// What the food was, for describable categories only (Overproduction "Other").
-  description String? @db.VarChar(80)
+  description String?    @db.VarChar(80)
 
   qtyKg Decimal @db.Decimal(10, 2)
   unit  String  @default("kg")

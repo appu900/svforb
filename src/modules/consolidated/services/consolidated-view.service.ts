@@ -18,6 +18,12 @@ import { CONTRIBUTED_STATUSES, isClosedForChanges } from '../consolidated.consta
 import { ConsolidatedAccessService } from './consolidated-access.service';
 import { ConsolidatedGroupService } from './consolidated-group.service';
 import { ConsolidatedPublishService } from './consolidated-publish.service';
+import { CharityRef } from './consolidated-charity-ref';
+import {
+  InvitationLike, OfferStage, deriveOfferStage, invitationCounts, listByAt,
+} from './consolidated-preferred';
+import { ConsolidatedPreferredService } from './consolidated-preferred.service';
+import { overdueWhere } from './consolidated-overdue';
 
 /**
  * Read models for the mobile app and the web portal (SPEC §7.3–7.6).
@@ -115,6 +121,7 @@ export class ConsolidatedViewService {
     private readonly access: ConsolidatedAccessService,
     private readonly publishing: ConsolidatedPublishService,
     private readonly groups: ConsolidatedGroupService,
+    private readonly preferred?: ConsolidatedPreferredService,
   ) {}
 
   // ─── Who is asking ─────────────────────────────────────────────────────────
@@ -342,12 +349,18 @@ export class ConsolidatedViewService {
       suitabilityNotes: collection.suitabilityNotes,
       participatingSiteIds: collection.participatingSiteIds,
       cancelReason: collection.cancelReason,
+      // Preferred charities (SPEC §9.4).
+      collectorMode: collection.collectorMode,
+      preferredStatus: collection.preferredStatus,
+      offer: offerOf(collection),
     };
 
     // A site user sees the event and their own food — never other outlets' data.
     if (role.siteScope) {
       return {
         ...base,
+        invitations: [],
+        acceptedCharity: null,
         contributions: rows,
         publication: null,
         claim: null,
@@ -395,7 +408,7 @@ export class ConsolidatedViewService {
               createdAt: true,
               collectedAt: true,
               claimantOrg: { select: { name: true } },
-              claimantSite: { select: { organisationName: true, contactName: true, contactMobile: true } },
+              claimantSite: { select: { id: true, organisationName: true, contactName: true, contactMobile: true } },
               driverPickups: {
                 orderBy: { createdAt: 'desc' },
                 take: 1,
@@ -414,6 +427,7 @@ export class ConsolidatedViewService {
       }),
     ]);
     const driver = claim?.driverPickups[0];
+    const { invitations, acceptedCharity } = await this.preferredView(collection);
 
     let publishBlockers: string[] = [];
     if (role.canManage && collection.status === ConsolidatedCollectionStatus.SUBMISSIONS_CLOSED) {
@@ -455,6 +469,9 @@ export class ConsolidatedViewService {
             id: claim.id,
             status: claim.status,
             charityName: claim.claimantOrg?.name ?? claim.claimantSite?.organisationName ?? null,
+            // X5: the charity claimed, so the host may call or message them.
+            charitySiteId: claim.claimantSite?.id ?? null,
+            charityPhone: claim.claimantSite?.contactMobile || null,
             claimedAt: claim.createdAt,
             collectedAt: claim.collectedAt,
             driverPickup: driver
@@ -467,6 +484,8 @@ export class ConsolidatedViewService {
               : null,
           }
         : null,
+      invitations,
+      acceptedCharity,
       pendingMaterialChange: pendingChange,
       permissions: {
         canManage: role.canManage,
@@ -513,21 +532,20 @@ export class ConsolidatedViewService {
     // can already list for. Upcoming: further out. Overdue: claimed, pickup over, not confirmed.
     const now = new Date();
     const soon = new Date(now.getTime() + ACTIVE_HORIZON_DAYS * 24 * 60 * 60 * 1000);
+    // X4: overdue = unclaimed once pickup starts, or claimed and unconfirmed after it ends.
+    const overdue = overdueWhere(now);
     const tabFilter: Prisma.ConsolidatedCollectionWhereInput =
       tab === 'active'
         ? {
             OR: [
-              {
-                status: { in: TAB_STATUSES.active },
-                NOT: { status: { in: TAB_STATUSES.overdue }, pickupEndAt: { lt: now } },
-              },
+              { status: { in: TAB_STATUSES.active }, NOT: overdue },
               { status: ConsolidatedCollectionStatus.SCHEDULED, pickupStartAt: { lte: soon } },
             ],
           }
         : tab === 'upcoming'
           ? { status: ConsolidatedCollectionStatus.SCHEDULED, pickupStartAt: { gt: soon } }
           : tab === 'overdue'
-            ? { status: { in: TAB_STATUSES.overdue }, pickupEndAt: { lt: now } }
+            ? overdue
             : { status: { in: TAB_STATUSES.past } };
 
     const where: Prisma.ConsolidatedCollectionWhereInput = {
@@ -578,6 +596,18 @@ export class ConsolidatedViewService {
     const claimByListing = new Map<number, (typeof claims)[number]>();
     for (const claim of claims) if (!claimByListing.has(claim.listingId)) claimByListing.set(claim.listingId, claim);
 
+    // S8 sub-line: one query for the whole page (no N+1).
+    const preferredIds = rows.filter((r) => r.preferredStatus !== null).map((r) => r.id);
+    const pageInvitations = preferredIds.length
+      ? await this.prisma.consolidatedCharityInvitation.findMany({
+          where: { collectionId: { in: preferredIds } },
+          select: {
+            id: true, collectionId: true, round: true, status: true, closedReason: true,
+            charityOrg: { select: { name: true } },
+          },
+        })
+      : [];
+
     const items = rows.map((row) => {
       const live = row.contributions.filter((c) => CONTRIBUTED.includes(c.status));
       const claim = row.masterListingId != null ? claimByListing.get(row.masterListingId) : undefined;
@@ -606,6 +636,12 @@ export class ConsolidatedViewService {
               collectedAt: claim.collectedAt,
             }
           : null,
+        collectorMode: row.collectorMode,
+        charitySummary: charitySummaryOf(
+          row,
+          pageInvitations.filter((i) => i.collectionId === row.id),
+          claim ? claim.claimantOrg?.name ?? claim.claimantSite?.organisationName ?? null : null,
+        ),
       };
     });
 
@@ -716,7 +752,65 @@ export class ConsolidatedViewService {
       instructions: schedule.instructions,
       suitabilityNotes: schedule.suitabilityNotes,
       participatingSiteIds: schedule.participatingSiteIds,
+      // Preferred charities (SPEC §9.2), distance from the schedule's point.
+      collectorMode: schedule.collectorMode,
+      preferredCharities: await this.preferredCharitiesAt(schedule.collectionPointId, schedule.preferredCharitySiteIds),
     };
+  }
+
+  private async preferredCharitiesAt(pointId: number, siteIds: number[]): Promise<CharityRef[]> {
+    if (!this.preferred || !siteIds.length) return [];
+    const point = await this.prisma.consolidatedCollectionPoint.findUnique({
+      where: { id: pointId },
+      select: { lat: true, lng: true },
+    });
+    return this.preferred.charityRefs(point ? { lat: point.lat, lng: point.lng } : null, siteIds);
+  }
+
+  // ─── Preferred charities on the dashboard (SPEC §9.4) ──────────────────────
+
+  /**
+   * The current round, by rank, and the accepted charity. X5: the phone is
+   * only returned once that charity has accepted (or, on `claim`, claimed).
+   */
+  private async preferredView(collection: CollectionRow): Promise<{
+    invitations: {
+      id: number; charity: CharityRef | null; rank: number; status: string;
+      closedReason: string | null; respondedAt: Date | null;
+    }[];
+    acceptedCharity: (CharityRef & { phone: string | null }) | null;
+  }> {
+    if (collection.preferredStatus === null || !this.preferred) return { invitations: [], acceptedCharity: null };
+    const rows = await this.prisma.consolidatedCharityInvitation.findMany({
+      where: { collectionId: collection.id, round: collection.invitationRound },
+      orderBy: { rank: 'asc' },
+      select: {
+        id: true, rank: true, status: true, closedReason: true, respondedAt: true, charitySiteId: true,
+        charitySite: { select: { contactMobile: true } },
+      },
+    });
+    const refs = await this.preferred.charityRefs(
+      { lat: collection.pointLat, lng: collection.pointLng },
+      [...new Set(rows.map((r) => r.charitySiteId))],
+    );
+    const refBySite = new Map(refs.map((r) => [r.siteId, r]));
+    const invitations = rows.map((r) => ({
+      id: r.id,
+      charity: refBySite.get(r.charitySiteId) ?? null,
+      rank: r.rank,
+      status: r.status,
+      closedReason: r.closedReason,
+      respondedAt: r.respondedAt,
+    }));
+
+    const stage = deriveOfferStage(collection);
+    const accepted = rows.find((r) => r.id === collection.acceptedInvitationId);
+    const ref = accepted ? refBySite.get(accepted.charitySiteId) : undefined;
+    const acceptedCharity =
+      (stage === 'ACCEPTED' || stage === 'EXCLUSIVE') && accepted && ref
+        ? { ...ref, phone: accepted.charitySite.contactMobile || null }
+        : null;
+    return { invitations, acceptedCharity };
   }
 
   // ─── Audit (SPEC §7.3) ─────────────────────────────────────────────────────
@@ -812,4 +906,55 @@ export class ConsolidatedViewService {
       siteIdsWithOpenCollections,
     };
   }
+}
+
+// ─── Preferred charities: pure view pieces (SPEC §9.4) ───────────────────────
+
+type OfferSource = Parameters<typeof deriveOfferStage>[0] & {
+  reopenedUntil: Date | null;
+  submissionsCloseAt: Date;
+  openedToAllAt: Date | null;
+  openedToAllReason: string | null;
+};
+
+/** `offer`: the derived stage and the times the S5 dashboard shows. */
+export function offerOf(c: OfferSource) {
+  return {
+    stage: deriveOfferStage(c),
+    listByAt: listByAt(c),
+    // X1: an exclusive listing never lapses by time.
+    exclusiveUntil: null,
+    openedToAllAt: c.openedToAllAt,
+    openedToAllReason: c.openedToAllReason,
+  };
+}
+
+export interface CharitySummary {
+  stage: OfferStage;
+  charityName: string | null;
+  asked: number;
+  declined: number;
+  pending: number;
+}
+
+/**
+ * S8 sub-line. `invitations` are every invitation of this collection; only
+ * the current round counts. `charityName` is who is collecting: the accepted
+ * charity, or whoever claimed it.
+ */
+export function charitySummaryOf(
+  c: OfferSource & { invitationRound: number; acceptedInvitationId: number | null },
+  invitations: (InvitationLike & { id: number; round: number; charityOrg: { name: string } })[],
+  claimedBy: string | null,
+): CharitySummary {
+  const current = invitations.filter((i) => i.round === c.invitationRound);
+  const stage = deriveOfferStage(c);
+  const accepted = current.find((i) => i.id === c.acceptedInvitationId);
+  const charityName =
+    stage === 'CLAIMED' || claimedBy
+      ? claimedBy
+      : stage === 'ACCEPTED' || stage === 'EXCLUSIVE'
+        ? accepted?.charityOrg.name ?? null
+        : null;
+  return { stage, charityName, ...invitationCounts(current) };
 }

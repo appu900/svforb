@@ -30,6 +30,7 @@ import { CreateClaimDto, MarkCollectedDto, ProviderFeedbackDto, RateClaimDto, Ra
 import { resolveCallerSiteId } from '../../foodlisting/utils/resolve-caller-site';
 import { canMarkConnectionDayCollected } from '../../connections/connection.rules';
 import { assertCanClaim } from '../../connections/connection.rules';
+import { isDeclinerOf } from '../../connections/decliner.rules';
 import { siteAudienceUserIds } from '../../../common/site-audience';
 import { OPERATIONAL_CLAIM } from '../../consolidated/consolidated.filters';
 
@@ -95,6 +96,10 @@ export class ClaimsService {
         });
         if (!collection || collection.status !== ConsolidatedCollectionStatus.PUBLISHED) {
           throw new BadRequestException('This collection is not available to claim.');
+        }
+        // X3: a charity that declined or withdrew never gets it back.
+        if (await isDeclinerOf(tx, listing.id, caller.orgId)) {
+          throw new ForbiddenException('You said you can’t collect this one, so it was offered to other charities.');
         }
         dto.claimMode = ClaimMode.FULL;
       }

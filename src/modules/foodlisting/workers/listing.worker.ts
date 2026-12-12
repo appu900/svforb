@@ -14,6 +14,7 @@ import { LISTINGS_JOBS } from '../../../infra/queues/queus.constants';
 import { LISTINGS_QUEUE, ListingQueueService, NewListingJobPayload, resolveListingExpiryAt } from '../queues/listing.queue.service';
 import { FoodListingCacheManager } from '../cache/food.listing.cache';
 import { HttpCacheService } from '../../../infra/http-cache/http-cache.service';
+import { declinerOrgIds } from '../../connections/decliner.rules';
 
 const DEFAULT_RADIUS_KM = 50;
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -101,6 +102,16 @@ export class ListingWorker extends WorkerHost {
 
     if (farmerConsumerSiteIds) {
       for (const sid of farmerConsumerSiteIds) nearbySiteIds.add(sid);
+    }
+
+    // X3: charities that declined or withdrew from this collection are never alerted.
+    const decliners = await declinerOrgIds(this.prisma, listingId);
+    if (decliners.size && nearbySiteIds.size) {
+      const hidden = await this.prisma.site.findMany({
+        where: { id: { in: [...nearbySiteIds] }, organisationId: { in: [...decliners] } },
+        select: { id: true },
+      });
+      for (const s of hidden) nearbySiteIds.delete(s.id);
     }
 
     if (!nearbySiteIds.size) {
