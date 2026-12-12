@@ -41,6 +41,7 @@ import { ConsolidatedWorker } from './workers/consolidated.worker';
  * keeps its own traceable record. See docs/consolidated-collections/SPEC.md.
  */
 import { S3Module } from '../../uploads/s3/s3.module';
+import { CharityCacheManager } from '../charity/cache/charity.cache.manager';
 @Module({
   imports: [
     AuthModule,
@@ -89,6 +90,8 @@ import { S3Module } from '../../uploads/s3/s3.module';
     ConsolidatedChilledFoodService,
     ConsolidatedCharityInvitationService,
     ConsolidatedExclusiveService,
+    // X9: clears the charity's cached site list after a chilled-food answer.
+    CharityCacheManager,
   ],
   exports: [ConsolidatedAccessService],
 })

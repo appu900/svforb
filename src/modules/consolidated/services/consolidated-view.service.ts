@@ -935,6 +935,8 @@ export interface CharitySummary {
   asked: number;
   declined: number;
   pending: number;
+  /** Why it opened to every nearby charity (stage OPENED_TO_ALL), else null. */
+  openedToAllReason: string | null;
 }
 
 /**
@@ -956,5 +958,10 @@ export function charitySummaryOf(
       : stage === 'ACCEPTED' || stage === 'EXCLUSIVE'
         ? accepted?.charityOrg.name ?? null
         : null;
-  return { stage, charityName, ...invitationCounts(current) };
+  return {
+    stage,
+    charityName,
+    ...invitationCounts(current),
+    openedToAllReason: stage === 'OPENED_TO_ALL' ? c.openedToAllReason ?? null : null,
+  };
 }

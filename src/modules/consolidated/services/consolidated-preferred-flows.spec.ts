@@ -420,14 +420,19 @@ describe('Preferred charities: fallback, exclusive publish and sweeps', () => {
 
     it('charitySummary: current round only; dropped charities are not counted as asked', () => {
       expect(charitySummaryOf(collection(), invitations, null)).toEqual({
-        stage: 'WAITING', charityName: null, asked: 2, declined: 1, pending: 1,
+        stage: 'WAITING', charityName: null, asked: 2, declined: 1, pending: 1, openedToAllReason: null,
       });
       expect(charitySummaryOf(collection({ preferredStatus: 'ACCEPTED', acceptedInvitationId: 2 }), invitations, null))
         .toMatchObject({ stage: 'ACCEPTED', charityName: 'A' });
       expect(charitySummaryOf(collection({ status: 'CLAIMED' }), invitations, 'Claimer'))
         .toMatchObject({ stage: 'CLAIMED', charityName: 'Claimer' });
       expect(charitySummaryOf(collection({ collectorMode: 'ANY_NEARBY', preferredStatus: null }), [], null))
-        .toEqual({ stage: 'ANY_NEARBY', charityName: null, asked: 0, declined: 0, pending: 0 });
+        .toEqual({ stage: 'ANY_NEARBY', charityName: null, asked: 0, declined: 0, pending: 0, openedToAllReason: null });
+      expect(charitySummaryOf(
+        collection({ preferredStatus: 'OPENED_TO_ALL', openedToAllAt: new Date(), openedToAllReason: 'HOST_OFFERED' }),
+        invitations,
+        null,
+      )).toMatchObject({ stage: 'OPENED_TO_ALL', openedToAllReason: 'HOST_OFFERED' });
     });
   });
 });

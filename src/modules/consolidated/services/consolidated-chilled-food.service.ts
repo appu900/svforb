@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { OrgRole, OrgType, SiteRole } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { CharityCacheManager } from '../../charity/cache/charity.cache.manager';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { preferredError } from '../consolidated.errors';
 import { SaveChilledFoodDto } from '../dto/preferred.dto';
@@ -29,6 +30,8 @@ export class ConsolidatedChilledFoodService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: ConsolidatedAuditService,
+    /** Optional so tests can leave it out; the charity site list is cached for 5 min. */
+    private readonly charityCache?: CharityCacheManager,
   ) {}
 
   /** Unanswered sites the caller can answer. `[]` for everyone else. */
@@ -103,6 +106,7 @@ export class ConsolidatedChilledFoodService {
     const actor = await this.audit.actorFrom(caller, req);
     const answers = new Map(dto.sites.map((s) => [s.siteId, s.acceptsChilledFood]));
 
+    const written: { siteId: number; orgId: number }[] = [];
     await this.prisma.$transaction(async (tx) => {
       for (const [siteId, value] of answers) {
         // First answer wins: only an unanswered site is written.
@@ -112,6 +116,7 @@ export class ConsolidatedChilledFoodService {
         });
         if (result.count === 0) continue;
         const site = byId.get(siteId)!;
+        written.push({ siteId, orgId: site.organisationId });
         await this.audit.log(tx, actor, {
           organisationId: site.organisationId,
           action: CONSOLIDATED_ACTION.CHILLED_FOOD_SET,
@@ -126,7 +131,20 @@ export class ConsolidatedChilledFoodService {
       }
     });
 
+    // The charity's site settings read a cached site list: drop it, so the
+    // "Accepts chilled food" switch shows the answer straight away.
+    await this.invalidateSiteCache(written);
+
     return { pending: await this.pendingFor(ctx) };
+  }
+
+  private async invalidateSiteCache(written: { siteId: number; orgId: number }[]) {
+    if (!this.charityCache || !written.length) return;
+    const cache = this.charityCache;
+    await Promise.all([
+      ...[...new Set(written.map((w) => w.orgId))].map((orgId) => cache.invalidateLocations(orgId)),
+      ...written.map((w) => cache.invalidateLocation(w.siteId)),
+    ]).catch(() => undefined); // A cache miss only means a 5-minute-old answer; never fail the save.
   }
 
   private async orgTypes(orgIds: number[]): Promise<Map<number, OrgType>> {

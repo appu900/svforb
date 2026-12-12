@@ -203,7 +203,8 @@ describe('Preferred charities: eligibility, picker and chilled food', () => {
       };
       prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
       const audit: any = { actorFrom: jest.fn(async () => ({})), log: jest.fn() };
-      return { service: new ConsolidatedChilledFoodService(prisma, audit), store, audit };
+      const cache: any = { invalidateLocations: jest.fn(async () => undefined), invalidateLocation: jest.fn(async () => undefined) };
+      return { service: new ConsolidatedChilledFoodService(prisma, audit, cache), store, audit, cache };
     }
 
     it('first answer wins; returns what is still pending', async () => {
@@ -218,6 +219,26 @@ describe('Preferred charities: eligibility, picker and chilled food', () => {
       expect(store.get(6)!.acceptsChilledFood).toBe(false); // someone answered already
       expect(audit.log).toHaveBeenCalledTimes(1);
       expect(out.pending).toEqual([]);
+    });
+
+    it('clears the cached site list for answered sites only, so site settings show it at once', async () => {
+      const { service, cache } = svc(
+        [{ id: 5, organisationId: 1, acceptsChilledFood: null }, { id: 6, organisationId: 1, acceptsChilledFood: false }],
+        { org: 'ORG_ADMIN' },
+      );
+      await service.save({ sub: 1 } as any, {
+        sites: [{ siteId: 5, acceptsChilledFood: true }, { siteId: 6, acceptsChilledFood: true }],
+      });
+      expect(cache.invalidateLocations).toHaveBeenCalledWith(1);
+      expect(cache.invalidateLocation).toHaveBeenCalledTimes(1);
+      expect(cache.invalidateLocation).toHaveBeenCalledWith(5);
+    });
+
+    it('a cache failure never fails the save', async () => {
+      const { service, store, cache } = svc([{ id: 5, organisationId: 1, acceptsChilledFood: null }], { org: 'ORG_ADMIN' });
+      cache.invalidateLocations.mockRejectedValue(new Error('redis down'));
+      await expect(service.save({ sub: 1 } as any, { sites: [{ siteId: 5, acceptsChilledFood: false }] })).resolves.toEqual({ pending: [] });
+      expect(store.get(5)!.acceptsChilledFood).toBe(false);
     });
 
     it('403 PC_NOT_YOUR_SITE and nothing saved when any site is not the caller’s', async () => {
