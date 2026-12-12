@@ -807,6 +807,10 @@ async function main() {
         pickupsSince(mark, 'charitiesRemoved').length === 1
         && round2.length === 1 && round2[0].charityOrgId === A.org.id
         && pickupsSince(mark, 'pickupInvitation')[0]?.args[1] === 'CHANGED');
+      const round1 = (await invitationsOf(p9.id)).filter((i) => i.round === 1);
+      check('S-AC9 old round: A REISSUED (replaced), B INELIGIBLE',
+        round1.find((i) => i.charityOrgId === A.org.id)?.closedReason === 'REISSUED'
+        && round1.find((i) => i.charityOrgId === B.org.id)?.closedReason === 'INELIGIBLE');
       await tx.site.update({ where: { id: B.site.id }, data: { pickupRadiusKm: null } });
 
       // S-AC12: recurring → each date has its own invitations.
