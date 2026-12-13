@@ -4,6 +4,7 @@ import {
   CollectionAuthorisationStatus,
   CollectionHolderType,
   Consumer,
+  GiftState,
   OrderActorType,
   OrderRefundState,
   OutcomePathway,
@@ -250,6 +251,10 @@ export class RedemptionService {
       where: { orderId, status: 'ACTIVE' },
       data: { status: method === RedemptionMethod.RETAILER_CODE ? 'USED' : 'VOID' },
     });
+    // S10a: an accepted gift is now collected (sv1 notifies the purchaser from `savers.order.collected`).
+    if (order.giftState === GiftState.ACCEPTED) {
+      await tx.saversOrder.update({ where: { id: orderId }, data: { giftState: GiftState.COLLECTED } });
+    }
     await tx.orderEvent.create({
       data: {
         orderId,

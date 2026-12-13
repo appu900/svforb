@@ -40,6 +40,9 @@ export const SAVERS_ERROR = {
   RECEIPT_ACK_NOT_REQUIRED: 'SAVERS_RECEIPT_ACK_NOT_REQUIRED',
   CANCEL_TOO_LATE: 'SAVERS_CANCEL_TOO_LATE',
   REFUND_EXCEEDS_REMAINING: 'SAVERS_REFUND_EXCEEDS_REMAINING',
+  INVITE_INVALID: 'SAVERS_INVITE_INVALID',
+  INVITE_EXPIRED: 'SAVERS_INVITE_EXPIRED',
+  INVITE_ALREADY_CLAIMED: 'SAVERS_INVITE_ALREADY_CLAIMED',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -282,4 +285,19 @@ export function refundExceedsRemaining(details: Record<string, unknown>): Savers
 
 export function receiptAckNotRequired(details?: Record<string, unknown>): SaversException {
   return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.RECEIPT_ACK_NOT_REQUIRED, 'There is nothing to acknowledge for this order.', details);
+}
+
+/** R-GFT-04 (404): unknown, revoked or declined link, the purchaser's own link, or an order that can no longer be collected. */
+export function inviteInvalid(): SaversException {
+  return new SaversException(HttpStatus.NOT_FOUND, SAVERS_ERROR.INVITE_INVALID, 'This invitation is no longer available.');
+}
+
+/** R-GFT-04 (410): past the invite's `expiresAt`. */
+export function inviteExpired(): SaversException {
+  return new SaversException(HttpStatus.GONE, SAVERS_ERROR.INVITE_EXPIRED, 'This invitation has expired.');
+}
+
+/** R-GFT-03 (409): someone else already accepted it (claim once). */
+export function inviteAlreadyClaimed(): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.INVITE_ALREADY_CLAIMED, 'This invitation has already been claimed.');
 }

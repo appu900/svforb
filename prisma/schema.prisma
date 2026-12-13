@@ -3462,9 +3462,12 @@ model Consumer {
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
-  orders         SaversOrder[]
-  authorisations CollectionAuthorisation[]
-  flags          ConsumerFlag[]
+  orders          SaversOrder[]
+  authorisations  CollectionAuthorisation[]
+  flags           ConsumerFlag[]
+  /// S10: invites this consumer accepted, and their ratings (R-PST-02)
+  acceptedInvites CollectionInvite[]
+  itemRatings     ItemRating[]
 
   @@map("consumers")
 }
@@ -3660,6 +3663,7 @@ model SaversOrder {
   refunds         Refund[]
   disputes        Dispute[]
   businessCharges BusinessCharge[]
+  invites         CollectionInvite[]
 
   @@unique([purchaserId, idempotencyKey])
   /// B11 "Just collected" (S8)
@@ -3675,6 +3679,8 @@ model SaversOrder {
   @@index([snapshotGroupId])
   @@index([snapshotClusterId])
   @@index([snapshotTerritoryId])
+  /// S10 gift reminder sweep (R-GFT-06): GIFT orders awaiting collection by window start
+  @@index([fulfilmentType, status, collectionStart])
   @@map("savers_orders")
 }
 
@@ -3699,6 +3705,8 @@ model SaversOrderLine {
   foodDateType        FoodDateType
   foodDate            DateTime?     @db.Date
   createdAt           DateTime      @default(now()) @db.Timestamptz(3)
+
+  ratings ItemRating[]
 
   @@index([orderId])
   @@index([listingId])
@@ -3772,6 +3780,69 @@ model CollectionAuthorisation {
   @@index([orderId, status])
   @@index([consumerId, status])
   @@map("collection_authorisations")
+}
+
+// ---- S10: invites (nominees, gifts) and ratings (SPEC §8.6, §8.7) ----
+
+enum CollectionInviteKind {
+  NOMINEE
+  GIFT
+}
+
+/// R-GFT-01/02. READY until accepted, declined, revoked (by the purchaser or a newer invite) or expired.
+enum CollectionInviteStatus {
+  READY
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  REVOKED
+}
+
+/// A share link for someone else to collect (NOMINEE) or receive (GIFT) an order. Only the SHA-256 of the 32-byte
+/// token is stored; the plain token exists only in the share URL. At most one READY or ACCEPTED invite per order.
+model CollectionInvite {
+  id                   Int                    @id @default(autoincrement())
+  publicId             String                 @unique @default(cuid())
+  orderId              Int
+  order                SaversOrder            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind                 CollectionInviteKind
+  tokenHash            String                 @unique
+  /// Name the purchaser typed (required for GIFT); message ≤ 150 chars (R-GFT-02)
+  recipientName        String?
+  message              String?
+  status               CollectionInviteStatus @default(READY)
+  acceptedByConsumerId Int?
+  acceptedBy           Consumer?              @relation(fields: [acceptedByConsumerId], references: [id], onDelete: SetNull)
+  /// collectionEnd + the order's no-show grace
+  expiresAt            DateTime               @db.Timestamptz(3)
+  acceptedAt           DateTime?              @db.Timestamptz(3)
+  declinedAt           DateTime?              @db.Timestamptz(3)
+  revokedAt            DateTime?              @db.Timestamptz(3)
+  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([orderId, status])
+  /// Expiry sweep
+  @@index([status, expiresAt])
+  @@index([acceptedByConsumerId, status])
+  @@map("collection_invites")
+}
+
+/// R-PST-02 five-fork rating, one per collected order line per food recipient (written from S10b).
+model ItemRating {
+  id          Int             @id @default(autoincrement())
+  orderLineId Int
+  orderLine   SaversOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Cascade)
+  consumerId  Int
+  consumer    Consumer        @relation(fields: [consumerId], references: [id], onDelete: Restrict)
+  /// 1..5
+  score       Int
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([orderLineId, consumerId])
+  @@index([consumerId])
+  @@map("item_ratings")
 }
 
 // ---- S8: outcomes, payouts, ledger, consumer flags (SPEC §8.4, §8.5, §10.3; ARCHITECTURE §3) ----

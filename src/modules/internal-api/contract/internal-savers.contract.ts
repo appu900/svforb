@@ -1,5 +1,8 @@
 import {
+  CollectionInviteKind,
+  CollectionInviteStatus,
   FoodDateType,
+  GiftState,
   FoodType,
   FulfilmentType,
   PaymentFailureReason,
@@ -235,6 +238,14 @@ export const OrderRefundedDataSchema = z
   })
   .strict();
 
+/** §F `savers.gift.updated` (S10a): ACCEPTED / DECLINED carry the recipient's ref; EXPIRED has none. */
+export const GiftUpdatedDataSchema = z
+  .object({ orderId: z.string().min(1), purchaserRef: consumerRef, recipientRef: consumerRef.optional(), state: z.nativeEnum(GiftState) })
+  .strict();
+
+/** §F `savers.gift.reminder_due` (S10a, R-GFT-06). */
+export const GiftReminderDueDataSchema = z.object({ orderId: z.string().min(1), purchaserRef: consumerRef }).strict();
+
 /** Data schema per event type built so far (S8b+ add theirs). */
 export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.listing.published': ListingEventDataSchema,
@@ -245,6 +256,8 @@ export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.order.no_show': NoShowDataSchema,
   'savers.order.cancelled': OrderCancelledDataSchema,
   'savers.order.refunded': OrderRefundedDataSchema,
+  'savers.gift.updated': GiftUpdatedDataSchema,
+  'savers.gift.reminder_due': GiftReminderDueDataSchema,
 };
 
 /** §C checkout response 201 (S7). */
@@ -354,6 +367,65 @@ export const CancelPreviewSchema = z
 /** §C C.5 cancel (S9). */
 export const CancelResultSchema = z
   .object({ orderId: z.string().min(1), status: z.literal('CANCELLED_BY_CONSUMER'), refundMinor: minor, currency: z.string().length(3) })
+  .strict();
+
+/** §C C.6 invite create (S10a). */
+export const InviteCreatedSchema = z
+  .object({
+    inviteId: z.string().min(1),
+    kind: z.nativeEnum(CollectionInviteKind),
+    url: z.string().regex(/^https:\/\/.+\/savers\/(collect|gift)\/[A-Za-z0-9_-]{43}$/),
+    expiresAt: isoDateTime,
+  })
+  .strict();
+
+/** §C C.6 invite revoke / decline (S10a). */
+export const InviteStatusSchema = z.object({ inviteId: z.string().min(1), status: z.nativeEnum(CollectionInviteStatus) }).strict();
+
+/** §C C.6 invite accept (S10a). */
+export const InviteAcceptedSchema = z.object({ orderId: z.string().min(1), role: z.enum(['NOMINEE', 'GIFT_RECIPIENT']) }).strict();
+
+/** §C C.6 invite resolve, C09 (S10a). No money field at all (R-GFT-03): `.strict()` fails on any. */
+export const InviteResolvedSchema = z
+  .object({
+    inviteId: z.string().min(1),
+    kind: z.nativeEnum(CollectionInviteKind),
+    status: z.nativeEnum(CollectionInviteStatus),
+    senderName: z.string().nullable(),
+    recipientName: z.string().nullable(),
+    message: z.string().nullable(),
+    orderReference: z.string().regex(/^SV-[0-9A-Z]{6}$/),
+    collectionStart: isoDateTime,
+    collectionEnd: isoDateTime,
+    siteTimezone: z.string(),
+    expiresAt: isoDateTime,
+    site: z
+      .object({
+        name: z.string(),
+        businessName: z.string(),
+        address: z.string().nullable(),
+        lat: z.number().nullable(),
+        lng: z.number().nullable(),
+        collectionInstructions: z.string().nullable(),
+      })
+      .strict(),
+    lines: z.array(
+      z
+        .object({
+          name: z.string(),
+          quantity: z.number().int().positive(),
+          kind: z.nativeEnum(ProductKind),
+          foodType: z.nativeEnum(FoodType),
+          categoryKey: z.string(),
+          allergens: z.array(z.string()),
+          mayContainAllergens: z.boolean(),
+          dietary: z.array(z.string()),
+          foodDateType: z.nativeEnum(FoodDateType),
+          foodDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+        })
+        .strict(),
+    ),
+  })
   .strict();
 
 /** §B B.4 close-preview (S9b, business JWT). */

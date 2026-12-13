@@ -2,6 +2,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import {
+  GIFT_SWEEP_EVERY_MS,
   NO_SHOW_SWEEP_EVERY_MS,
   ORDER_EXPIRY_SWEEP_EVERY_MS,
   SAVERS_ORDER_JOB_OPTIONS,
@@ -50,6 +51,15 @@ export class OrdersQueue implements OnModuleInit {
           ...SAVERS_ORDER_JOB_OPTIONS,
           jobId: 'savers-order-no-show-sweep',
           repeat: { every: NO_SHOW_SWEEP_EVERY_MS },
+        },
+      );
+      await this.queue.add(
+        SAVERS_ORDER_JOBS.GIFT_SWEEP,
+        {},
+        {
+          ...SAVERS_ORDER_JOB_OPTIONS,
+          jobId: 'savers-order-gift-sweep',
+          repeat: { every: GIFT_SWEEP_EVERY_MS },
         },
       );
     } catch (err) {

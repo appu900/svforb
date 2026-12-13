@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, NotFoundException, OnModuleInit } from '@ne
 import {
   CollectionHolderType,
   Consumer,
+  FulfilmentType,
+  GiftState,
   OrderActorType,
   OrderRefundState,
   PaymentFailureReason,
@@ -299,7 +301,13 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
     const awaiting = transition({ module: order.module, status: paid }, 'CONFIRMED');
     await tx.saversOrder.update({
       where: { id: order.id },
-      data: { status: awaiting, feeMinor: settlement.feeMinor, paymentFailureReason: null },
+      data: {
+        status: awaiting,
+        feeMinor: settlement.feeMinor,
+        paymentFailureReason: null,
+        // S10a (R-GFT-02): a gift bought at checkout is unclaimed until its recipient accepts.
+        ...(order.fulfilmentType === FulfilmentType.GIFT ? { giftState: GiftState.UNCLAIMED } : {}),
+      },
     });
     await this.recordPayment(tx, payment.id, PaymentRecordStatus.SUCCEEDED, settlement);
     await this.orderEvent(tx, order.id, ORDER_EVENT.PAID, payment.id, { amountMinor: payment.amountMinor, feeMinor: settlement.feeMinor });

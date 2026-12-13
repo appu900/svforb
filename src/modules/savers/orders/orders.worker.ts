@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { NoShowService } from '../collections/no-show.service';
 import { WindowStartingService } from '../collections/window-starting.service';
+import { InviteService } from './invite.service';
 import { OrderPaymentService } from './order-payment.service';
 import { SAVERS_ORDER_JOBS, SAVERS_ORDERS_QUEUE } from './orders.constants';
 import { OrderJob, WindowStartingJob } from './orders.queue';
@@ -15,6 +16,7 @@ export class OrdersWorker extends WorkerHost {
     private readonly payments: OrderPaymentService,
     private readonly noShows: NoShowService,
     private readonly windowStarting: WindowStartingService,
+    private readonly invites: InviteService,
   ) {
     super();
   }
@@ -38,6 +40,9 @@ export class OrdersWorker extends WorkerHost {
         await this.windowStarting.notify(data.siteId, data.windowStart);
         return;
       }
+      case SAVERS_ORDER_JOBS.GIFT_SWEEP:
+        await this.invites.sweep();
+        return;
       default:
         this.logger.warn(`Unhandled Savers order job: ${job.name}`);
     }
