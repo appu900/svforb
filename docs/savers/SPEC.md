@@ -647,7 +647,8 @@ restricted: admins see `consumerRef` and an sv1 lookup link, not consumer PII, i
 ## 14. Privacy and security  (brief §16, §27)
 - **R-SEC-01** svforb stores no consumer email/phone/address. `Consumer` row = `consumerRef`, `displayName`
   (first name for gifts), Stripe customer id, flags.
-- **R-SEC-02** Account deletion: sv1 calls svforb `POST /internal/savers/consumers/{ref}/anonymise`; orders and
+- **R-SEC-02** Account deletion: sv1 calls svforb `POST /internal/savers/consumers/anonymise` (consumer from
+  `X-Saveful-Consumer`, CONTRACT C.9); orders and
   payment records are kept for tax retention (7 years AU) with personal fields nulled (brief §16).
 - **R-SEC-03** Service-to-service calls are HMAC-signed with timestamp + nonce (ARCHITECTURE §4). Webhooks from
   Stripe are signature-verified with raw body.

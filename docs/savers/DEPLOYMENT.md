@@ -109,6 +109,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
 | S9b | `20261224090000_savers_closure_charges`: `site_closures` (unique `(siteId, localDate)`), `business_charge_recoveries`, `business_charge_collections` (unique `idempotencyKey`, `providerPaymentId`), `admin_tasks` (partial unique `admin_tasks_open_key` on `(type, ref)` where `OPEN`); `payouts.nettedMinor`, `business_charges.recoveredMinor` / `collectionId` + indexes; `RefundReason` gains `STOCK_GONE`; CHECKs on the new amounts; 5 enum types | see below |
@@ -181,6 +182,20 @@ S8c: no migration and no new environment variables. Deploy notes:
 - `savers-orders` queue gains a delayed `order.window_starting` job per site and window start (15 min before; push
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
+
+S10b rollback (run before S10a's; deploy the S10a build first). Ratings written meanwhile stay in `item_ratings`
+(S10a keeps the table); anonymised consumers stay anonymised.
+```sql
+DROP INDEX "savers_orders_purchaserId_status_collectionStart_idx";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261227090000_savers_consumer_order_views';
+```
+- S10b adds four internal routes for sv1 (HMAC + `X-Saveful-Consumer`; 404 while `SAVERS_ENABLED=false`):
+  `GET /internal/savers/orders`, `GET /internal/savers/orders/:publicId`, `PUT /internal/savers/order-lines/:lineId/rating`,
+  `POST /internal/savers/consumers/anonymise`. No new environment variables, jobs or events.
+- Anonymise (account deletion) calls Stripe: it detaches the consumer's saved cards and refunds their upcoming orders
+  still before the cut-off (`savers.order.cancelled` / `savers.order.refunded` go to sv1 for a user it is deleting).
+  Deploy with sv1 V7 (which calls it before deleting the user and retries when svforb is down). A failure part-way
+  leaves `anonymisedAt` unset; the retry finishes the rest.
 
 S10a rollback (run before S9c's; deploy the S9c build first). Orders keep the `fulfilmentType` and `giftState` the
 invites set (both columns predate S10a).
@@ -339,4 +354,5 @@ Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures sp
 expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and
 `savers transfer reversal failed` logs (S9a); `SAVERS_BUSINESS_CHARGE_FAILED` and open `admin_tasks` (S9b); `RECONCILIATION_MISMATCH`, a
 `reconciliation_runs` row `FAILED` or missing for yesterday, and `savers dispute opened` / `lost` logs (S9c);
-`Gift sweep:` warnings (an invite expiry or reminder failed; retried next minute) and `order.gift_sweep` job lag (S10a).
+`Gift sweep:` warnings (an invite expiry or reminder failed; retried next minute) and `order.gift_sweep` job lag (S10a);
+5xx on `POST /internal/savers/consumers/anonymise` and `savers anonymise: order not cancelled` warnings (S10b).

@@ -23,7 +23,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S7 | Checkout, reservations, payments, order paid (foundation #4) | §17, §22 | sv1 V2, app B11 | ✅ 2026-12-13 `827ca98` (S7a), `6f7aa1c` (S7b): gate green, handoff `api/S7.md` |
 | S8 | Collections, codes, redemption, no-shows, payouts, realtime | §10, §21, §22 | app B11–B15 | ✅ 2026-12-13 `b2ba5d0` (S8a), `3e7f739` (S8b), `1a87a33` (S8c): gate green, handoff `api/S8.md` |
 | S9 | Cancellations, refunds, store closure, business charges, ledger, disputes | §22, §23 | app B10.1, B22 | ✅ 2026-12-14 `31a87d3` (S9a), `88fd3bc` (S9b), `de8f891` (S9c): gate green, handoff `api/S9.md` |
-| S10 | Gifts, nominees, ratings, consumer order views, anonymise | §17.1, §19, §16 | sv1 V3 | ☐ |
+| S10 | Gifts, nominees, ratings, consumer order views, anonymise | §17.1, §19, §16 | sv1 V3 | ✅ 2026-12-14 `16ded78` (S10a), `63d70b4` (S10b): gate green, handoff `api/S10.md` |
 | S11 | Remaining food, Connect handoff, outcomes ledger (#6), MFC, issues, recalls | §11, §12, §23 | app B16, B23, B24 | ☐ |
 | S12 | Insights, payments reporting, CSV (B17–B23; D-only parts in PB1) | §13, §22 | app B17–B23, portal D01–D03 | ☐ |
 | S13 | Admin services (endpoints in PB2), statements, analytics API for D04 | §21.2, §24, §25 | portal admin, india-web | ☐ |

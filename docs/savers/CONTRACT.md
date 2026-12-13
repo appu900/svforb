@@ -315,8 +315,8 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 | `POST /internal/savers/sites/batch` `{ siteRefs }` | Names + live offer counts for favourites |
 | `POST /internal/savers/checkout` | Create order + PaymentIntent |
 | `POST /internal/savers/orders/:publicId/payment-status` | Server-side PaymentIntent check on app return |
-| `GET /internal/savers/orders?scope=ACTIVE\|PAST\|GIFTS&page` | My Orders (purchaser + gifts received) |
-| `GET /internal/savers/orders/:publicId` | Order detail incl. code (only for authorised holder) |
+| `GET /internal/savers/orders?scope=ACTIVE\|PAST\|GIFTS&page&pageSize` | My Orders (purchaser + gifts received; nominee orders too; C.7) |
+| `GET /internal/savers/orders/:publicId` | Order detail incl. code (only for authorised holder; C.7) |
 | `GET /internal/savers/orders/:publicId/status` | Lightweight live status for C10 polling |
 | `POST /internal/savers/orders/:publicId/redeem` | Consumer swipe (Idempotency-Key) |
 | `POST /internal/savers/orders/:publicId/acknowledge-receipt` | After retailer fallback |
@@ -328,9 +328,9 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 | `POST /internal/savers/invites/accept` `{ token }` · `POST /internal/savers/invites/decline` `{ token }` | C09.1 / C09.2 |
 | `POST /internal/savers/orders/:publicId/issues` `{ reason, details, photoUploadIds[] }` | C12.2 |
 | `POST /internal/savers/uploads/presign` `{ contentType }` | Issue photo upload |
-| `PUT /internal/savers/order-lines/:lineId/rating` `{ score }` | Five-fork rating |
+| `PUT /internal/savers/order-lines/:lineId/rating` `{ score }` | Five-fork rating → `{ lineId, score }` (C.8) |
 | `GET /internal/savers/payment-methods` · `DELETE /internal/savers/payment-methods/:id` | Saved cards (Account): `[{ id, brand, last4, expMonth, expYear }]`; built in S7 |
-| `POST /internal/savers/consumers/anonymise` | Account deletion (R-SEC-02) |
+| `POST /internal/savers/consumers/anonymise` | Account deletion (R-SEC-02) → `{ anonymisedAt, cancelledOrders }` (C.9) |
 
 Checkout request/response:
 ```json
@@ -473,7 +473,56 @@ Order detail (consumer) includes: `reference, status, consumerStatusLabel, fulfi
 "NOMINEE"|"GIFT_RECIPIENT", site {name, address, lat, lng, siteTimezone}, lines, totalMinor (omitted for
 GIFT_RECIPIENT), savingMinor (purchaser only), collectionStart/End, canSwipeNow, canCancel, cancelCutoffAt,
 code (6 digits; only if role holds an ACTIVE authorisation and status AWAITING_COLLECTION), gift {state,
-recipientName, message}, refund {state, refundedMinor}, issue {state}, receiptAckState, rating, receiptUrl`.
+recipientName, message}, refund {state, refundedMinor}, issue {state}, receiptAckState, rating, receiptUrl`. Exact shape,
+list rows and labels: C.7 below.
+
+**C.7 My Orders and order detail (S10b; SPEC §8.1, C12).** HMAC + `X-Saveful-Consumer` (required).
+- **Who sees an order:** its purchaser, and a consumer holding a nominee or gift-recipient authorisation that was not
+  revoked. Unpaid orders (`PENDING_PAYMENT`, `PAYMENT_FAILED`) are never shown (detail → 404). `role` = `PURCHASER`,
+  else `GIFT_RECIPIENT`, else `NOMINEE`.
+- **`GET /internal/savers/orders?scope=ACTIVE|PAST|GIFTS&page&pageSize`** (`scope` required; `pageSize` ≤ 100, default
+  25) → `{ rows: [Row], pagination }`. ACTIVE = awaiting collection and not fully refunded, soonest window first; PAST =
+  everything else, latest window first; GIFTS = orders the caller bought that are or were gifts, plus gifts they
+  received, newest first. **Row:** `{ orderId, reference, status, consumerStatusLabel, role, fulfilmentType, siteName,
+  siteTimezone, collectionStart, collectionEnd, lines [{ name, quantity }], totalMinor, currency, gift { state,
+  recipientName } | null, receiptAckState }`; `totalMinor` and `currency` are absent for a `GIFT_RECIPIENT`.
+- **`GET /internal/savers/orders/:publicId`** → `{ orderId, reference, status, consumerStatusLabel, fulfilmentType, role,
+  site { name, address, lat, lng, siteTimezone }, lines [{ lineId, name, quantity, kind, foodType, categoryKey,
+  unitPriceMinor, rating }], totalMinor, currency, savingMinor, collectionStart, collectionEnd, canSwipeNow, canCancel,
+  cancelCutoffAt, code, gift { state, recipientName, message } | null, refund { state, refundedMinor } | null,
+  issue { state }, receiptAckState, rating { allowed }, receiptUrl }`.
+  - Gift recipient: **no money at all** (R-GFT-03): `totalMinor`, `currency`, `savingMinor` and each line's
+    `unitPriceMinor` are absent and `refund` is null. `savingMinor` is the purchaser's only (absent for others).
+  - `canCancel` / `cancelCutoffAt`: the purchaser's (C.5 rules); false / null for others. `canSwipeNow` as C.4.
+  - `code` (6 digits): only while the caller holds an ACTIVE authorisation and the order awaits collection (not fully
+    refunded); else null (a gift's purchaser has none once the gift is accepted).
+  - `gift`: when the order is or was a gift (null for a nominee); `recipientName` / `message` of the latest gift invite.
+  - `lines[].rating`: the caller's score (1–5) or null. `rating.allowed`: the order is COLLECTED and the caller is its
+    food recipient (C.8).
+  - `receiptUrl`: always null for now (no hosted receipt); the app builds the receipt from these fields.
+- **`consumerStatusLabel`** (one per order, derived in this order, SPEC §8.1): `ISSUE_REPORTED` (issue OPEN) →
+  `REFUNDED` / `PARTIALLY_REFUNDED` (refund state; a cancelled order whose refund has started shows `REFUNDED`) →
+  `CANCELLED` → `NO_SHOW` → `COLLECTED` → for the **purchaser** of a gift only: `GIFT_AWAITING_ACCEPTANCE` (unclaimed or
+  not sent), `GIFT_DECLINED`, `GIFT_EXPIRED`, `GIFT_ACCEPTED` → `READY_TO_COLLECT` (from window start until collected or
+  no-show, grace included) → `COLLECTION_NOT_OPEN`. Recipients and nominees never get the gift labels.
+
+**C.8 Rating (S10b; R-PST-02).** **`PUT /internal/savers/order-lines/:lineId/rating`** `{ score }` (integer 1–5) → 200
+`{ lineId, score }`; again → the score is replaced (one per line per consumer). Only the food recipient (the accepted
+gift recipient, else the purchaser) of a COLLECTED order (refunds afterwards do not matter). Others related to the
+order (nominees, a gift's purchaser) or not yet collected → 403 `SAVERS_RATING_NOT_ALLOWED`; unknown line or no relation
+→ 404; bad score → 400. Ratings are internal (aggregates only).
+
+**C.9 Account deletion (S10b; R-SEC-02).** **`POST /internal/savers/consumers/anonymise`** (the consumer is
+`X-Saveful-Consumer`; no body) → 200 `{ anonymisedAt, cancelledOrders }`; a repeat returns the same. sv1 calls it before
+deleting the user and retries on failure (steps are safe to repeat; `anonymisedAt` is set last).
+- Kept: orders, payments, flags and the pseudonymous `consumerRef` (tax retention). Cleared: `displayName` (later calls
+  never restore it), saved cards (detached at the provider), names and messages on invites they sent, their cancel
+  reasons.
+- Open invites on their orders are revoked; nominee / gift-recipient access they hold on others' orders is revoked (an
+  accepted gift goes back to its purchaser: self-collect, `giftState` CANCELLED; no event).
+- Upcoming orders still before their cancel cut-off are cancelled with a full refund (C.5; `savers.order.cancelled`
+  `by: CONSUMER`, `reason: null`, then `savers.order.refunded`); `cancelledOrders` counts them. Orders past the cut-off
+  stay and are collected or become no-shows as normal. sv1 must accept these events for a user it has deleted.
 
 ---
 

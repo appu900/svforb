@@ -5,15 +5,15 @@
     "message": "Enjoy the pastries!"
   },
   "response201": {
-    "inviteId": "cmxm8mq2u0003lurffvatwkd2",
+    "inviteId": "cmxm970qe0003e1rftm6ncbtf",
     "kind": "GIFT",
-    "url": "https://admin.saveful.app/savers/gift/cVNAP79Q0t_OCKlPNSe1K_tLN56_9l12djsDNY_sre4",
+    "url": "https://admin.saveful.app/savers/gift/FX_wkbcv9KDXSQDv0kcmO6DCx3wJDadg7xJz4RD_jlc",
     "expiresAt": "2026-11-30T06:30:00.000Z"
   },
   "response201Nominee": {
-    "inviteId": "cmxm8mqmq000klurfbukm2p2a",
+    "inviteId": "cmxm9719h000ke1rf1ndz0qmz",
     "kind": "NOMINEE",
-    "url": "https://admin.saveful.app/savers/collect/akPGVcog_WL3mkv9s2VdGWK7few4TpsL3LcwUxBI8L4",
+    "url": "https://admin.saveful.app/savers/collect/kO7-c34bzsHixLoqQ6pKy2p9D0wbl-asIqhuJSv-8wY",
     "expiresAt": "2026-11-30T06:30:00.000Z"
   },
   "response409AlreadyCollected": {
