@@ -344,12 +344,14 @@ export class InviteService {
   }
 
   /**
-   * Account deletion (R-SEC-02, S10b): revokes every open invite on the consumer's own orders (as {@link revoke}; an
-   * order no longer collectable is skipped), then clears the names and messages they typed on all their invites.
+   * Account deletion (R-SEC-02, S10b): revokes the links on the consumer's own orders that nobody has accepted yet (as
+   * {@link revoke}; an order no longer collectable is skipped), then clears the names and messages they typed on all
+   * their invites. Accepted gifts and nominees keep their access, so an order past its cancel cut-off can still be
+   * collected; orders before the cut-off are cancelled by the caller anyway.
    */
   async revokeAllForPurchaser(consumer: Consumer): Promise<void> {
     const open = await this.prisma.collectionInvite.findMany({
-      where: { order: { purchaserId: consumer.id }, status: { in: [...LIVE] } },
+      where: { order: { purchaserId: consumer.id }, status: CollectionInviteStatus.READY },
       select: { publicId: true },
     });
     for (const { publicId } of open) {

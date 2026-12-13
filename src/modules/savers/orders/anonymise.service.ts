@@ -19,8 +19,8 @@ export interface AnonymiseResult {
 
 /**
  * Account deletion (SPEC §14 R-SEC-02, S10b): sv1 calls this before deleting the user. Orders, payments, flags and the
- * pseudonymous consumerRef are kept (tax retention); personal fields are cleared. Steps, each safe to repeat: open
- * invites revoked and held nominee/recipient access dropped; saved cards detached; upcoming orders still before their
+ * pseudonymous consumerRef are kept (tax retention); personal fields are cleared. Steps, each safe to repeat: links
+ * nobody accepted revoked (accepted gifts / nominees keep access) and held nominee/recipient access dropped; saved cards detached; upcoming orders still before their
  * cancel cut-off cancelled with a full refund (S9 consumer cancel; later ones are collected or no-show as normal);
  * typed names, messages and cancel reasons cleared; then `displayName` null and `anonymisedAt` set. A failure leaves
  * `anonymisedAt` unset, so sv1's retry runs the remaining steps; once set, a repeat returns the same result.

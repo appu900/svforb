@@ -232,6 +232,10 @@ describe('S10b My Orders, ratings, anonymise over HTTP (local test DB)', () => {
     const today = await order();
     const todayInvite = await invite(today.publicId, { kind: 'GIFT', recipientName: 'Alex', message: 'Hi Alex' });
     const tomorrow = await order({ listingId: tomorrowBag });
+    // An accepted gift on BUYER's order past its cut-off: the recipient keeps access and can still collect.
+    const accepted = await order({ fulfilmentType: 'GIFT' });
+    const acceptedInvite = await invite(accepted.publicId, { kind: 'GIFT', recipientName: 'Jo', message: 'Lunch on me' });
+    await accept(acceptedInvite.url, OTHER);
     // BUYER holds an accepted gift on OTHER's order.
     const theirs = await order({ fulfilmentType: 'GIFT', consumer: OTHER });
     const ti = InviteCreatedSchema.parse(
@@ -257,6 +261,10 @@ describe('S10b My Orders, ratings, anonymise over HTTP (local test DB)', () => {
     expect(orders[2]).toMatchObject({ fulfilmentType: 'SELF_COLLECT', giftState: 'CANCELLED' });
     t.clock.at = OPEN;
     await redeem(theirs.publicId, OTHER);
+    const kept = await t.prisma.collectionInvite.findUniqueOrThrow({ where: { publicId: acceptedInvite.inviteId } });
+    expect(kept).toMatchObject({ status: 'ACCEPTED', recipientName: null, message: null });
+    expect((await t.prisma.saversOrder.findUniqueOrThrow({ where: { id: accepted.id } })).giftState).toBe('ACCEPTED');
+    await redeem(accepted.publicId, OTHER);
 
     const consumer = await t.prisma.consumer.findUniqueOrThrow({ where: { consumerRef: BUYER } });
     expect(consumer).toMatchObject({ displayName: null, providerCustomerId: null });
