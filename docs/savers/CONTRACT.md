@@ -216,6 +216,9 @@ B.3 details (added in S5, additive):
 - **Handover** (B14 "Hand over food", R-COL-04) `{ siteId }` + `Idempotency-Key` (uuid, required) → 200 `{ status:
   "COLLECTED", collectedAt }`; does not need a prior verify; method `RETAILER_CODE`, so the food recipient is asked to
   acknowledge receipt (C.4). State errors as C.4; an order of another site → 404 `SAVERS_FORBIDDEN_SITE`.
+- **No-show** (S8b, R-ORD-30): an awaiting order not collected by window end (or its late time) + the market's
+  no-show grace (AU 30 min) becomes `NO_SHOW`: it moves to `afterWindow.noShows`, its code stops working, and every
+  later swipe, code check, handover or allow-late gets 409 `SAVERS_NO_SHOW_FINAL`. The business is still paid.
 - **Allow late** (B11.1, R-ORD-31) `{ minutes: 15|30|60 }` → 200 `{ orderId, lateUntil }`, `lateUntil` = later of now
   and window end + minutes. Only extends: an order already allowed at least that late returns its current
   `lateUntil`. Awaiting orders only; otherwise the state error (409).

@@ -71,6 +71,16 @@ Unchanged existing variables (DB, Redis, Firebase, SMTP, AWS, Stripe secret key,
   `account.updated`, `payout.paid`, `payout.failed`, `transfer.reversed`).
 - Apple Pay: merchant id + certificate; Google Pay enabled.
 
+### Stripe test-mode check (S8b, staging)
+1. With a test connected account onboarded (S4 check), pay for an order (S7b check) and collect it (swipe or staff
+   handover) → within a minute a Transfer to the connected account appears in the dashboard (`transfer_group` = the
+   order reference, metadata `payoutKey = payout:<orderId>`); `payouts.status = PROCESSING`; `ledger_entries` has
+   CHARGE, FEE, COMMISSION, DONATION and TRANSFER rows for the order; amounts match SPEC §8.5 with Stripe's real fee.
+2. Leave a paid order uncollected past window end + 30 min → order `NO_SHOW`, outbox `savers.order.no_show`, and a
+   transfer as in 1.
+3. Trigger a payout on the connected account (test mode: `Instant`/manual payout, or wait for the daily one) →
+   `payout.paid` arrives on the Connect endpoint and the order's payout row becomes `PAID`.
+
 ### Stripe test-mode check (S7b, staging; needs sv1 V2 or a signed internal call)
 1. Checkout (`POST /internal/savers/checkout`) → confirm the returned `clientSecret` with card `4242 4242 4242 4242`
    → within seconds `payment_intent.succeeded` arrives; `POST …/orders/:id/payment-status` shows
@@ -97,7 +107,8 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
-| S8a | `20261221090000_savers_collections`: `food_outcomes` (unique `(sourceType, sourceId, pathway)`; CHECK units ≥ 0), `payouts` (unique `idempotencyKey`, `providerTransferId`; partial unique `payouts_order_payout_key` on `orderId` where `kind = PAYOUT`; CHECK amount > 0), `ledger_entries`, `consumer_flags` (CHECK count ≥ 0); `savers_orders.redemptionIdempotencyKey` + index `(siteId, collectedAt)`; 6 enum types | see below |
+| S8b | `20261222090000_savers_no_show_payouts`: `savers_orders.noShowConsumerId` + indexes `(status, collectionEnd)`, `(payoutState, updatedAt)`, `(noShowConsumerId, noShowAt)`; partial unique `consumer_flags_open_key` on `(consumerId, reason)` where `OPEN` | see below |
+| S8a | `20261221090000_savers_collections`: `food_outcomes` (unique `(sourceType, sourceId, pathway)`; CHECK units ≥ 1, weight ≥ 0), `payouts` (unique `idempotencyKey`, `providerTransferId`; partial unique `payouts_order_payout_key` on `orderId` where `kind = PAYOUT`; CHECK amount ≥ 0, attempts ≥ 0), `ledger_entries`, `consumer_flags` (CHECK count ≥ 1); `savers_orders.redemptionIdempotencyKey` + index `(siteId, collectedAt)`; 6 enum types | see below |
 | S7b | `20261220090000_savers_payments`: `savers_orders.paymentFailureReason` (new enum `PaymentFailureReason`), partial unique index `collection_codes_site_active_key` on `(siteId, codeHash)` where `ACTIVE` | see below |
 | S6 | `20261218090000_savers_internal_api`: `consumers` (unique `consumerRef`) | see below |
 | S5 | `20261217090000_savers_listings`: `savers_listings` (GIST index on `location`, partial index on LIVE rows, CHECKs on quantities, prices and window), `listing_declarations`, `listing_events`, `outbox_events` | see below |
@@ -152,6 +163,30 @@ retries (the order stays `PENDING_PAYMENT` and then expires; set them and the re
 confirms it). New routes: `POST /internal/savers/orders/:publicId/payment-status`, `GET` and
 `DELETE /internal/savers/payment-methods[/:id]` (HMAC, sv1). Late payment after expiry with the offer gone is refunded
 in full automatically (order `PAYMENT_FAILED` / `STOCK_GONE`); watch the logs for `savers late payment refunded`.
+
+S8b rollback (run before S8a's; deploy the S8a build first):
+```sql
+DROP INDEX "consumer_flags_open_key";
+DROP INDEX "savers_orders_status_collectionEnd_idx";
+DROP INDEX "savers_orders_payoutState_updatedAt_idx";
+DROP INDEX "savers_orders_noShowConsumerId_noShowAt_idx";
+ALTER TABLE savers_orders DROP COLUMN "noShowConsumerId";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261222090000_savers_no_show_payouts';
+```
+S8b moves money: deploy it only with the Stripe Connect webhook endpoint receiving `payout.paid` and `payout.failed`
+(listed above) and the platform able to create transfers. No new environment variables.
+- New BullMQ queue `savers-payouts` (prefix `{svforb}`): a `payout.transfer` job per order that is collected or a
+  no-show (8 attempts, backoff from 1 min, same idempotency key `payout:{orderId}` every time) and a repeatable
+  5-minute sweep (`savers-payout-sweep`) for payouts never enqueued or held. A payout whose organisation's payout
+  account cannot receive transfers is held (`payouts.failureCode = ACCOUNT_NOT_READY`, order `payoutState PENDING`)
+  and retried when `account.updated` shows it ready again. The last failed attempt pushes `SAVERS_PAYOUT_FAILED`.
+- `savers-orders` queue gains a delayed `order.no_show` job per paid order (window end or late time + the market's
+  no-show grace, AU 30 min) and a repeatable 5-minute sweep (`savers-order-no-show-sweep`).
+- On first deploy the sweeps pick up every order collected under S8a (`payoutState = PENDING`) and pay it, and every
+  paid order past its no-show time becomes `NO_SHOW` (and is paid). Check the count first:
+  `SELECT count(*) FROM savers_orders WHERE "payoutState" = 'PENDING';`
+- Logs to alert on: `savers payout transfer failed` (error), `savers payout held` (warn, a business's payouts are
+  paused), `savers bank payout failed`.
 
 S8a rollback (run before S7b's; deploy the S7b build first):
 ```sql
