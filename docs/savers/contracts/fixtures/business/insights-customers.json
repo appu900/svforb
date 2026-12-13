@@ -1,0 +1,16 @@
+{
+  "response200": {
+    "uniqueBuyers": 60,
+    "repeatPct": 40,
+    "firstTime": {
+      "count": 36,
+      "pct": 60
+    },
+    "repeat": {
+      "count": 24,
+      "pct": 40
+    },
+    "avgPurchasesPerBuyer": 1.2,
+    "avgSpendPerBuyerMinor": 800
+  }
+}

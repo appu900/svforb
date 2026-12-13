@@ -1,0 +1,142 @@
+{
+  "response200": {
+    "netEarningsMinor": 3150,
+    "totals": {
+      "grossMinor": 7200,
+      "feesMinor": 250,
+      "commissionMinor": 800,
+      "refundsMinor": 3000,
+      "netMinor": 3150
+    },
+    "donatedBySavefulMinor": 80,
+    "donationRecipientName": "Thankful for Farmers",
+    "rows": [
+      {
+        "orderId": "cmxmdo1uh00bzmgrfqg7hvmdk",
+        "shortRef": "#0208",
+        "reference": "SV-000208",
+        "siteName": "Melbourne",
+        "date": "2026-11-20T04:30:00.000Z",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 1
+          }
+        ],
+        "grossMinor": 1200,
+        "feeMinor": 0,
+        "commissionMinor": 0,
+        "adjustmentsMinor": -1200,
+        "netMinor": 0,
+        "status": "ADJUSTED",
+        "payoutRef": null
+      },
+      {
+        "orderId": "cmxmdo1ub00bxmgrfrbzzgzsa",
+        "shortRef": "#0207",
+        "reference": "SV-000207",
+        "siteName": "Melbourne",
+        "date": "2026-11-20T04:30:00.000Z",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 1
+          }
+        ],
+        "grossMinor": 1200,
+        "feeMinor": 50,
+        "commissionMinor": 0,
+        "adjustmentsMinor": -1200,
+        "netMinor": -50,
+        "status": "REFUNDED",
+        "payoutRef": null
+      },
+      {
+        "orderId": "cmxmdo1u700bvmgrfwpncbx00",
+        "shortRef": "#0206",
+        "reference": "SV-000206",
+        "siteName": "Melbourne",
+        "date": "2026-11-20T04:30:00.000Z",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 1
+          }
+        ],
+        "grossMinor": 1200,
+        "feeMinor": 50,
+        "commissionMinor": 110,
+        "adjustmentsMinor": -600,
+        "netMinor": 440,
+        "status": "PARTIALLY_REFUNDED",
+        "payoutRef": null
+      },
+      {
+        "orderId": "cmxmdo1u300btmgrfntqjvswg",
+        "shortRef": "#0205",
+        "reference": "SV-000205",
+        "siteName": "Melbourne",
+        "date": "2026-11-20T04:30:00.000Z",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 1
+          }
+        ],
+        "grossMinor": 1200,
+        "feeMinor": 50,
+        "commissionMinor": 230,
+        "adjustmentsMinor": 0,
+        "netMinor": 920,
+        "status": "FAILED",
+        "payoutRef": null
+      },
+      {
+        "orderId": "cmxmdo1tz00brmgrfob6ce0ds",
+        "shortRef": "#0204",
+        "reference": "SV-000204",
+        "siteName": "Melbourne",
+        "date": "2026-11-20T04:30:00.000Z",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 1
+          }
+        ],
+        "grossMinor": 1200,
+        "feeMinor": 50,
+        "commissionMinor": 230,
+        "adjustmentsMinor": 0,
+        "netMinor": 920,
+        "status": "PAID",
+        "payoutRef": "po_1"
+      },
+      {
+        "orderId": "cmxmdo1tu00bpmgrfdgj5fx8j",
+        "shortRef": "#0203",
+        "reference": "SV-000203",
+        "siteName": "Melbourne",
+        "date": "2026-11-20T04:30:00.000Z",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 1
+          }
+        ],
+        "grossMinor": 1200,
+        "feeMinor": 50,
+        "commissionMinor": 230,
+        "adjustmentsMinor": 0,
+        "netMinor": 920,
+        "status": "PROCESSING",
+        "payoutRef": null
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 25,
+      "total": 6,
+      "totalPages": 1
+    }
+  }
+}

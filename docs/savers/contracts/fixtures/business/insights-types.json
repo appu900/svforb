@@ -1,0 +1,18 @@
+{
+  "response200": {
+    "bags": {
+      "listed": 45,
+      "sold": 40,
+      "soldPct": 89,
+      "salesMinor": 32000,
+      "retailValueSoldMinor": 96000
+    },
+    "items": {
+      "listed": 55,
+      "sold": 40,
+      "soldPct": 73,
+      "salesMinor": 16000,
+      "retailValueSoldMinor": 48000
+    }
+  }
+}

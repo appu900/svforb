@@ -1,0 +1,35 @@
+{
+  "response200": {
+    "totalKg": 14,
+    "completedCount": 3,
+    "rows": [
+      {
+        "recipientName": "South Yarra Community Pantry",
+        "foodType": "BAKERY",
+        "units": 10,
+        "weightKg": 10,
+        "collectedAt": "2026-11-29T23:00:00.000Z"
+      },
+      {
+        "recipientName": "Prahran Food Support",
+        "foodType": "BAKERY",
+        "units": 3,
+        "weightKg": 3,
+        "collectedAt": "2026-11-22T23:00:00.000Z"
+      },
+      {
+        "recipientName": "Local Family Centre",
+        "foodType": "SANDWICHES",
+        "units": 1,
+        "weightKg": 1,
+        "collectedAt": "2026-11-15T23:00:00.000Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 25,
+      "total": 3,
+      "totalPages": 1
+    }
+  }
+}

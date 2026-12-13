@@ -336,6 +336,36 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 - `GET /savers/insights/sites` (D03, multi-site only) → `rows: [{siteId, siteName, state, salesMinor, unitsSold,
   sellThroughPct, collectedPct, foodSavedKg, donatedKg, netEarningsMinor}]`, `summary: { sitesSold, sitesDonated, topSite, lowestSellThroughSite }`
 
+- **S12 details (additive).** Who: SITE_ADMIN or above (their sites), head office (all sites) and the view-only
+  ENTERPRISE_ADMIN (its reach); STAFF → 403 (SPEC §2: net earnings are not for staff, and the overview carries them).
+  `siteId` outside reach → 404 `SAVERS_FORBIDDEN_SITE`. `from`/`to` are local dates (inclusive); default = the 1st of
+  this month → today; at most 366 days; invalid → 400. Period and day/window buckets use the site's timezone for one
+  site and the organisation's primary timezone for `siteId=all` (R-RPT-11). Money is for one currency: the market
+  currency of the sites in view. `state` = AU state from the site postcode. Percentages are whole numbers (half up).
+  Definitions (R-RPT-01..14) live in svforb `src/modules/savers/insights/insights.definitions.ts`.
+  - Cohort: listings (root only, published) and orders whose `collectionStart` local date is in the period. Sold =
+    PAID/AWAITING_COLLECTION/COLLECTED/NO_SHOW, not fully refunded. `salesMinor` = gross − refunds; a refunded order's
+    refund is spread over its lines by value (exact to the cent), so `types`, `kind=` and per-product numbers add up.
+  - `overview.topSellers`: up to 3 names, all kinds; `top-sellers` (`kind=BAG` default | `ITEM`): top 10. Rank = sold,
+    then sales, then name. Products group by product id, else by name; `name` = the most recent listing's name.
+  - `sales-activity`: `view=DAY` rows are always `MON`…`SUN`; `view=WINDOW` keys are local `"HH:mm-HH:mm"` sorted;
+    `best` is `null` when nothing was listed (else the highest `soldPct`, earliest key on a tie).
+  - `customers.avgPurchasesPerBuyer` has 1 decimal. Buyers are purchasers only (gift recipients and nominees never).
+  - `donations` (B23) also returns `pagination` (`?page&pageSize`, default 25, max 100); `rows` newest first;
+    `foodType` is the Savers listing's taxonomy `categoryKey` (show its label); `completedCount` = all rows in the period.
+  - `payments` (B22/D02) also returns `pagination` (`?page&pageSize`). Rows = orders whose **final outcome** is in the
+    period: collected, no-show, or cancelled with a refund; `date` = that moment; newest first. Per row
+    `grossMinor + adjustmentsMinor − feeMinor − commissionMinor = netMinor`: `adjustmentsMinor` (≤ 0) = refunds and
+    lost chargebacks; `feeMinor` = processing fee the sale bore (Saveful absorbs a fee a full refund leaves uncovered,
+    R-PAY-02) + fees charged back for business-caused refunds (R-PAY-04, so `netMinor` can be negative);
+    `commissionMinor` = Saveful's share after refunds. `status` (first that applies): `REFUNDED` (fully refunded),
+    `FAILED` (payout failed), `PARTIALLY_REFUNDED`, `ADJUSTED` (transfer reversed, chargeback lost, or a fee charged
+    back), `PAID` (bank payout paid), else `PROCESSING`. `payoutRef` = bank payout id, else transfer id, else null.
+    `totals` and `netEarningsMinor` (= `totals.netMinor`) cover the whole period; `?status=` narrows `rows` only.
+    `totals.refundsMinor` = −Σ `adjustmentsMinor`. `donatedBySavefulMinor` = Σ donation of the rows;
+    `donationRecipientName` = the latest row's recipient with a donation, else null (hide the line when 0).
+  - `GET /savers/payments/export.csv` and every `export.csv` are PB1 (CSV writer `insights/csv.ts` is in S12).
+
 ### B.8 Modules (D07, enterprise admin)
 - `GET /savers/modules` → `{ org: { SAVERS, CONNECT, MFC, SELL_MORE }, sites: [{siteId, name, modules: {…}, monthlyFeeMinor}],
   prices: {...read-only}, monthlyFeeMinor, monthlyFeeFrom: "2027-01-01" }`

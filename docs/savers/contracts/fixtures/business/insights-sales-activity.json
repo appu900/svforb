@@ -1,0 +1,78 @@
+{
+  "response200Day": {
+    "listed": 100,
+    "sold": 80,
+    "soldPct": 80,
+    "rows": [
+      {
+        "key": "MON",
+        "listed": 25,
+        "sold": 24,
+        "soldPct": 96
+      },
+      {
+        "key": "TUE",
+        "listed": 50,
+        "sold": 40,
+        "soldPct": 80
+      },
+      {
+        "key": "WED",
+        "listed": 0,
+        "sold": 0,
+        "soldPct": 0
+      },
+      {
+        "key": "THU",
+        "listed": 0,
+        "sold": 0,
+        "soldPct": 0
+      },
+      {
+        "key": "FRI",
+        "listed": 0,
+        "sold": 0,
+        "soldPct": 0
+      },
+      {
+        "key": "SAT",
+        "listed": 25,
+        "sold": 16,
+        "soldPct": 64
+      },
+      {
+        "key": "SUN",
+        "listed": 0,
+        "sold": 0,
+        "soldPct": 0
+      }
+    ],
+    "best": {
+      "key": "MON",
+      "soldPct": 96
+    }
+  },
+  "response200Window": {
+    "listed": 100,
+    "sold": 80,
+    "soldPct": 80,
+    "rows": [
+      {
+        "key": "12:00-14:00",
+        "listed": 55,
+        "sold": 40,
+        "soldPct": 73
+      },
+      {
+        "key": "15:00-17:00",
+        "listed": 45,
+        "sold": 40,
+        "soldPct": 89
+      }
+    ],
+    "best": {
+      "key": "15:00-17:00",
+      "soldPct": 89
+    }
+  }
+}

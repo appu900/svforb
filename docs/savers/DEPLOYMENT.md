@@ -134,6 +134,7 @@ Release steps (expand first, then deploy code):
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
 | S11a | `20261228090000_savers_remaining_connect`: `savers_connect_links` (unique `foodListingId`; index `(saversListingId)`; FKs to `savers_listings` and `food_listings`, both restrict), `savers_listings."quantityNoShowReleased"` (int, default 0), `food_outcomes."recipientOrganisationId"` (int, nullable) | see below |
 | S11c | `20261229090000_savers_issues_recalls`: enums `SupportIssueReason`, `SupportIssueStatus`; tables `support_issues` (FKs to `savers_orders` and `consumers`, both restrict; partial unique one unresolved issue per order; indexes by org / site / status / consumer) and `savers_recalls`; `consumer_flags."reviewedAt"`, `"reviewedByUserId"` (nullable); indexes `savers_listings (organisationId, batchNumber)`, `savers_order_lines (batchNumber)` | see below |
+| S12 | `20261230090000_savers_insights_indexes`: indexes `savers_listings (organisationId, collectionStart)`, `savers_orders (organisationId, collectionStart)`, `savers_orders (organisationId, cancelledAt)` (insights and payments, B17–B23). Indexes on Savers tables only; no data changes | see below |
 | S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
@@ -232,6 +233,23 @@ DELETE FROM _prisma_migrations WHERE migration_name = '20261229090000_savers_iss
 - A recall removes the batch's listings, cancels and refunds every order still awaiting collection (refunds through
   the existing refund queue) and alerts all buyers. It is audited (`SAVERS_RECALL_ISSUED`,
   `SAVERS_RECALL_ISSUED_BY_SAVEFUL`).
+
+S12 rollback (deploy the S11c build first; nothing is lost, only three indexes):
+```sql
+DROP INDEX "savers_listings_organisationId_collectionStart_idx";
+DROP INDEX "savers_orders_organisationId_collectionStart_idx";
+DROP INDEX "savers_orders_organisationId_cancelledAt_idx";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261230090000_savers_insights_indexes';
+```
+- The indexes are on Savers tables only (empty in production until Savers launches), so the migration is instant and
+  locks nothing Connect, MFC, Consolidated, enterprise or billing use. If Savers already holds a lot of data when it
+  runs, `CREATE INDEX` blocks writes to `savers_orders` / `savers_listings` while it builds (seconds at 200k orders):
+  run it at a quiet hour like every other migration.
+- S12 adds read-only routes (404 while `SAVERS_ENABLED=false`): `GET /savers/insights/overview`, `/sales-activity`,
+  `/types`, `/top-sellers`, `/customers`, `/donations`, and `GET /savers/payments`. No new environment variables, jobs
+  or events. Each insights read runs in a short read-only transaction with `SET LOCAL jit = off` (no server setting
+  changes). Performance (local, 200k orders, 90-day enterprise query): p95 ≤ 310 ms per endpoint
+  (`npm run savers:perf-fixtures`, local test DB only).
 
 S11b: no migration, no new environment variables, jobs or events. `GET /mfc/insights` gains an additive `savers` field
 (null unless the organisation activated Savers); the existing app and portal ignore unknown fields. Rollback: deploy
@@ -434,4 +452,5 @@ expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job);
 `Savers donation outcome failed` / `… sweep failed` errors, `Could not cancel Connect listing … after a failed
 donation` errors (an orphan Connect listing to cancel by hand) and `listing.donation_outcome_sweep` job failures (S11a);
 `SAVERS_ISSUE_RAISED for … not sent` warnings, `Recall of …: … not removed / not cancelled` warnings (check the order by
-hand) and 5xx on `POST /internal/savers/orders/:id/issues` (S11c).
+hand) and 5xx on `POST /internal/savers/orders/:id/issues` (S11c);
+p95 latency of `GET /savers/insights/*` and `GET /savers/payments` above 500 ms, and 5xx on them (S12).
