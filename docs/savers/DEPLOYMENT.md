@@ -107,6 +107,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
 | S9b | `20261224090000_savers_closure_charges`: `site_closures` (unique `(siteId, localDate)`), `business_charge_recoveries`, `business_charge_collections` (unique `idempotencyKey`, `providerPaymentId`), `admin_tasks` (partial unique `admin_tasks_open_key` on `(type, ref)` where `OPEN`); `payouts.nettedMinor`, `business_charges.recoveredMinor` / `collectionId` + indexes; `RefundReason` gains `STOCK_GONE`; CHECKs on the new amounts; 5 enum types | see below |
 | S9a | `20261223090000_savers_refunds`: `refunds` (unique `providerRefundId`, `idempotencyKey`; indexes `(orderId, createdAt)`, `(status, updatedAt)`; CHECK amount > 0), `business_charges` (unique `refundId`; indexes `(organisationId, status, createdAt)`, `(orderId)`; CHECK amount ≥ 0); 3 enum types | see below |
 | S8b | `20261222090000_savers_no_show_payouts`: `savers_orders.noShowConsumerId` + indexes `(status, collectionEnd)`, `(payoutState, updatedAt)`, `(noShowConsumerId, noShowAt)`; partial unique `consumer_flags_open_key` on `(consumerId, reason)` where `OPEN` | see below |
@@ -177,6 +178,33 @@ S8c: no migration and no new environment variables. Deploy notes:
 - `savers-orders` queue gains a delayed `order.window_starting` job per site and window start (15 min before; push
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
+
+S9c rollback (run before S9b's; deploy the S9b build first). `AdminTaskType` keeps `DISPUTE_OPENED` (Postgres cannot
+drop an enum value; harmless to the S9b build).
+```sql
+DROP TABLE reconciliation_runs, disputes;
+DROP TYPE "DisputeStatus", "ReconciliationStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261225090000_savers_disputes_reconciliation';
+```
+S9c adds no environment variables and no routes.
+- Disputes: the platform webhook endpoint must receive all `charge.dispute.*` events (`created`, `updated`,
+  `funds_withdrawn`, `funds_reinstated`, `closed`); each one re-reads the dispute from Stripe. A dispute on a Savers
+  charge creates a `disputes` row and an `admin_tasks` row `DISPUTE_OPENED` (ref `dispute:{id}`), and records Stripe's
+  balance movements in the ledger (`DISPUTE_WITHDRAWN`, `DISPUTE_FEE`, `DISPUTE_REINSTATED`, `DISPUTE_FEE_RETURNED`;
+  Saveful absorbs the fee). Disputes on other charges are ignored.
+- While a dispute is open the order's payout is held (`failureCode = DISPUTED`; the sweep skips it). Won (or an
+  inquiry closed) → the payout is released. Lost → after the transfer, the business share is reversed (key
+  `dispute:{id}`), capped at what the transfer still holds, the rest a `DISPUTE_LOST` business charge; before the
+  transfer, the business is not paid (`payoutState NOT_DUE`, payout row `FAILED` / `DISPUTE_LOST`) and any charges
+  netted from it are owed again. The business is not notified (internal for now).
+- `savers-payouts` queue gains an hourly repeatable job `reconciliation.daily` (`savers-reconciliation`): once per UTC
+  day it compares the previous day's Stripe balance transactions (charges, refunds, transfers, transfer reversals,
+  dispute movements) with Savers records, both ways, and stores a `reconciliation_runs` row (`OK`, `MISMATCH` or
+  `FAILED`; a failed run is retried on the next hour). Charges of other products on the same Stripe account are not
+  Savers (no `SV-` transfer group) and are skipped.
+- Logs to alert on: `{"alert":"RECONCILIATION_MISMATCH",…}` (one per mismatch: kind, ref, problem `AMOUNT` / `FEE` /
+  `STATUS` / `MISSING_IN_SAVERS` / `MISSING_AT_PROVIDER`), `savers reconciliation failed` (error), `savers dispute
+  opened` / `savers dispute lost` (warn).
 
 S9b rollback (run before S9a's; deploy the S9a build first). Postgres cannot drop an enum value: `RefundReason`
 keeps `STOCK_GONE` (harmless to the S9a build).
@@ -282,4 +310,5 @@ PaymentIntents use separate charges and transfers (`transfer_group` = order refe
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
 expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and
-`savers transfer reversal failed` logs (S9a); `SAVERS_BUSINESS_CHARGE_FAILED` and open `admin_tasks` (S9b).
+`savers transfer reversal failed` logs (S9a); `SAVERS_BUSINESS_CHARGE_FAILED` and open `admin_tasks` (S9b); `RECONCILIATION_MISMATCH`, a
+`reconciliation_runs` row `FAILED` or missing for yesterday, and `savers dispute opened` / `lost` logs (S9c).
