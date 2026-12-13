@@ -14,7 +14,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | # | Milestone | Brief | Unblocks | Status |
 |---|---|---|---|---|
 | S0 | Safety, local Docker env, test harness, flag | §27 | everything | ✅ 2026-12-13 `373b6c7`: gate green, handoff `api/S0.md` |
-| S1 | Markets, settings, fee engine, verification record (foundations #2, #5) | §21, §26, §35 | S3–S13 | ☐ |
+| S1 | Markets, settings, fee engine, verification record (foundations #2, #5) | §21, §26, §35 | S3–S13 | ✅ 2026-12-13 `c5448f2`: gate green, handoff `api/S1.md` |
 | S2 | Module registry & switches, monthly fee preview (foundation #1) | §4.2, §21.2, §35 | D06/D07, S4 | ☐ |
 | S3 | Product & stock record, My Products, taxonomy (foundation #3) | §8, §35 | app B04–B05 | ☐ |
 | S4 | Payment provider abstraction, Stripe Connect, activation B00, business saved method (#7) | §4.4, §22, §35 | S5, app B00 | ☐ |
