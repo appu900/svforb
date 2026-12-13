@@ -1,4 +1,15 @@
-import { FoodDateType, FoodType, FulfilmentType, PaymentFailureReason, ProductKind, SaversOrderStatus, StorageKind, VenueType } from '@prisma/client';
+import {
+  FoodDateType,
+  FoodType,
+  FulfilmentType,
+  PaymentFailureReason,
+  ProductKind,
+  ReceiptAckState,
+  RedemptionMethod,
+  SaversOrderStatus,
+  StorageKind,
+  VenueType,
+} from '@prisma/client';
 import { z } from 'zod';
 
 /**
@@ -176,11 +187,36 @@ export const OrderPaidDataSchema = z
   })
   .strict();
 
-/** Data schema per event type built so far (S8+ add theirs). */
+const consumerRef = z.string().regex(/^usr_[0-9a-f]{24}$/);
+
+/** §F `savers.order.collected` data (S8). */
+export const OrderCollectedDataSchema = z
+  .object({
+    orderId: z.string().min(1),
+    purchaserRef: consumerRef,
+    foodRecipientRef: consumerRef,
+    /** null for a staff handover: svforb does not know who stood at the counter */
+    collectorRef: consumerRef.nullable(),
+    method: z.nativeEnum(RedemptionMethod),
+    collectedAt: isoDateTime,
+    currency: z.string().length(3),
+    totalMinor: minor,
+    savingMinor: minor,
+    lines: z.array(OrderEventLineSchema).min(1),
+    receiptAckRequired: z.boolean(),
+  })
+  .strict();
+
+/** §F `savers.order.receipt_acknowledged` data (S8). */
+export const ReceiptAcknowledgedDataSchema = z.object({ orderId: z.string().min(1), foodRecipientRef: consumerRef }).strict();
+
+/** Data schema per event type built so far (S8b+ add theirs). */
 export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.listing.published': ListingEventDataSchema,
   'savers.listing.restocked': ListingEventDataSchema,
   'savers.order.paid': OrderPaidDataSchema,
+  'savers.order.collected': OrderCollectedDataSchema,
+  'savers.order.receipt_acknowledged': ReceiptAcknowledgedDataSchema,
 };
 
 /** §C checkout response 201 (S7). */
@@ -218,3 +254,58 @@ export const PaymentStatusSchema = z
 export const SavedCardsSchema = z.array(
   z.object({ id: z.string().min(1), brand: z.string(), last4: z.string(), expMonth: z.number().int().nullable(), expYear: z.number().int().nullable() }).strict(),
 );
+
+/** §C C.4 order status (S8). */
+export const ConsumerOrderStatusSchema = z
+  .object({
+    orderId: z.string().min(1),
+    status: z.nativeEnum(SaversOrderStatus),
+    canSwipeNow: z.boolean(),
+    collectionStart: isoDateTime,
+    collectionEnd: isoDateTime,
+    lateUntil: isoDateTime.nullable(),
+    collectedAt: isoDateTime.nullable(),
+    redemptionMethod: z.nativeEnum(RedemptionMethod).nullable(),
+    receiptAckState: z.nativeEnum(ReceiptAckState),
+  })
+  .strict();
+
+/** §C C.4 redeem and B.5 handover. */
+export const RedemptionSchema = z.object({ status: z.literal('COLLECTED'), collectedAt: isoDateTime }).strict();
+export const ReceiptAckSchema = z.object({ receiptAckState: z.literal('ACKNOWLEDGED') }).strict();
+
+// ─── B.5 collections (business; no consumer PII, R-COL-11) ─────────────────────
+
+const lineQty = z.object({ name: z.string(), quantity: z.number().int().positive() }).strict();
+const shortRefSchema = z.string().regex(/^#[0-9A-HJKMNP-TV-Z]{4}$/);
+const collectionOrder = z
+  .object({ orderId: z.string().min(1), shortRef: shortRefSchema, lines: z.array(lineQty), paymentStatus: z.literal('PAID'), giftOrNominee: z.boolean() })
+  .strict();
+
+export const CollectionsSchema = z
+  .object({
+    siteTimezone: z.string(),
+    justCollected: z.array(
+      z.object({ orderId: z.string(), shortRef: shortRefSchema, lines: z.array(lineQty), collectedAt: isoDateTime, method: z.nativeEnum(RedemptionMethod) }).strict(),
+    ),
+    awaiting: z.array(z.object({ windowStart: isoDateTime, windowEnd: isoDateTime, orders: z.array(collectionOrder) }).strict()),
+    afterWindow: z
+      .object({
+        inGrace: z.array(z.object({ orderId: z.string(), shortRef: shortRefSchema, lines: z.array(lineQty), graceEndsAt: isoDateTime }).strict()),
+        noShows: z.array(z.object({ orderId: z.string(), shortRef: shortRefSchema, lines: z.array(lineQty) }).strict()),
+      })
+      .strict(),
+    counts: z.object({ awaitingOrders: z.number().int(), itemsToPrepare: z.number().int() }).strict(),
+  })
+  .strict();
+
+export const PreparationSchema = z
+  .object({
+    orders: z.number().int(),
+    items: z.number().int(),
+    windows: z.array(z.object({ windowStart: isoDateTime, windowEnd: isoDateTime, items: z.number().int(), products: z.array(lineQty) }).strict()),
+  })
+  .strict();
+
+export const VerifiedOrderSchema = collectionOrder.extend({ collectionStart: isoDateTime, collectionEnd: isoDateTime, lateUntil: isoDateTime.nullable() }).strict();
+export const AllowLateSchema = z.object({ orderId: z.string().min(1), lateUntil: isoDateTime }).strict();

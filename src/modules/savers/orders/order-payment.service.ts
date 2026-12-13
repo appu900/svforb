@@ -18,12 +18,13 @@ import { OrderEventName, transition } from '../../marketplace-core/orders/order-
 import { OutboxService } from '../../outbox/outbox.service';
 import { PAYMENT_PROVIDER, PaymentInfo, PaymentProvider, PaymentSettlement } from '../../payments/payment-provider.interface';
 import { PaymentEventHandler, PaymentEventsHub, PaymentSignal } from '../../payments/webhooks/payment-events.hub';
-import { dateOnly, remaining } from '../listings/listing.rules';
+import { remaining } from '../listings/listing.rules';
 import { AfterCommit, ListingsService, runAfter } from '../listings/listings.service';
 import { SAVERS_BUSINESS_NOTIFIER, SaversBusinessNotifier } from '../notifications/savers-business-notifier';
 import { SAVERS_REALTIME, SaversRealtime } from '../realtime/savers-realtime';
 import { SaversClock } from '../savers-clock';
 import { CollectionCodeCrypto } from './collection-code.crypto';
+import { orderEventLines } from './order-event-data';
 import { COLLECTION_CODE_ATTEMPTS, ORDER_EVENT, ORDER_EXPIRY_SWEEP_BATCH } from './orders.constants';
 
 type Tx = Prisma.TransactionClient;
@@ -331,16 +332,13 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
 
   /** CONTRACT §F `savers.order.paid` data (receipt R-ORD-10). */
   private async paidEventContext(tx: Tx, order: SaversOrder): Promise<{ data: Record<string, unknown>; units: number; timezone: string }> {
-    const [lines, site, org, purchaser, verification] = await Promise.all([
-      tx.saversOrderLine.findMany({ where: { orderId: order.id }, orderBy: { id: 'asc' } }),
+    const [{ lines, view }, site, org, purchaser, verification] = await Promise.all([
+      orderEventLines(tx, order.id),
       tx.site.findUniqueOrThrow({ where: { id: order.siteId }, select: { name: true, organisationName: true, timezone: true } }),
       tx.organisation.findUniqueOrThrow({ where: { id: order.organisationId }, select: { name: true, brandName: true } }),
       tx.consumer.findUniqueOrThrow({ where: { id: order.purchaserId }, select: { consumerRef: true } }),
       tx.organisationVerification.findUnique({ where: { organisationId: order.organisationId }, select: { abn: true } }),
     ]);
-    const productIds = lines.map((l) => l.productId).filter((id): id is number => id !== null);
-    const products = productIds.length ? await tx.product.findMany({ where: { id: { in: productIds } }, select: { id: true, publicId: true } }) : [];
-    const productRef = new Map(products.map((p) => [p.id, p.publicId]));
     const timezone = site.timezone ?? 'UTC';
     const data = {
       orderId: order.publicId,
@@ -349,20 +347,7 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
       fulfilmentType: order.fulfilmentType,
       // The names the consumer saw in discovery (CONTRACT C.1).
       siteName: site.name ?? site.organisationName,
-      lines: lines.map((l) => ({
-        lineId: l.publicId,
-        name: l.name,
-        quantity: l.quantity,
-        kind: l.kind,
-        foodType: l.foodType,
-        categoryKey: l.categoryKey,
-        referencePriceMinor: l.referencePriceMinor,
-        unitPriceMinor: l.unitPriceMinor,
-        netWeightKg: l.netWeightKg === null ? null : Number(l.netWeightKg),
-        productId: l.productId === null ? null : (productRef.get(l.productId) ?? null),
-        foodDateType: l.foodDateType,
-        foodDate: dateOnly(l.foodDate),
-      })),
+      lines: view,
       totalMinor: order.grossMinor,
       savingMinor: order.savingMinor,
       currency: order.currency,

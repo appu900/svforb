@@ -3222,6 +3222,7 @@ model PayoutAccount {
   payoutsLostAt     DateTime?          @db.Timestamptz(3)
   createdAt         DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+  payouts           Payout[]
 
   @@map("payout_accounts")
 }
@@ -3463,6 +3464,7 @@ model Consumer {
 
   orders         SaversOrder[]
   authorisations CollectionAuthorisation[]
+  flags          ConsumerFlag[]
 
   @@map("consumers")
 }
@@ -3642,6 +3644,8 @@ model SaversOrder {
   cancelReason              String?
   /// Set with PAYMENT_FAILED (S7b)
   paymentFailureReason      PaymentFailureReason?
+  /// Idempotency-Key of the redemption (swipe or handover) that collected the order (S8, R-COL-07)
+  redemptionIdempotencyKey  String?
   createdAt                 DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @db.Timestamptz(3)
 
@@ -3650,8 +3654,11 @@ model SaversOrder {
   reservations   StockReservation[]
   code           CollectionCode?
   authorisations CollectionAuthorisation[]
+  payouts        Payout[]
 
   @@unique([purchaserId, idempotencyKey])
+  /// B11 "Just collected" (S8)
+  @@index([siteId, collectedAt])
   @@index([siteId, status, collectionStart])
   @@index([organisationId, status, createdAt])
   @@index([purchaserId, createdAt])
@@ -3756,4 +3763,135 @@ model CollectionAuthorisation {
   @@index([orderId, status])
   @@index([consumerId, status])
   @@map("collection_authorisations")
+}
+
+// ---- S8: outcomes, payouts, ledger, consumer flags (SPEC §8.4, §8.5, §10.3; ARCHITECTURE §3) ----
+
+/// Final pathway of Savers food (R-MFC-01). NO_SHOW is commercial only, never food saved (R-ORD-32).
+enum OutcomePathway {
+  SOLD_TO_CONSUMER
+  SOLD_TO_BUSINESS
+  DONATED
+  NO_SHOW
+  WITHDRAWN_TO_RETAIL
+  DISCARDED
+  OTHER_UNCONFIRMED
+}
+
+enum WeightBasis {
+  MEASURED
+  ESTIMATED
+  UNKNOWN
+}
+
+enum PayoutKind {
+  PAYOUT
+  REVERSAL
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+}
+
+enum ConsumerFlagReason {
+  NO_SHOWS
+  ISSUES
+}
+
+enum ConsumerFlagStatus {
+  OPEN
+  REVIEWED
+}
+
+/// Make Food Count outcome ledger (foundation #6): each unit of Savers food counted once, by final pathway.
+/// Relisted food attaches to its root listing (R-MFC-02).
+model FoodOutcome {
+  id             Int            @id @default(autoincrement())
+  module         ModuleKey
+  pathway        OutcomePathway
+  siteId         Int
+  organisationId Int
+  /// e.g. SAVERS_ORDER_LINE; with sourceId (that row's public id) the unit of "counted once"
+  sourceType     String
+  sourceId       String
+  rootListingId  Int?
+  units          Int
+  weightKg       Decimal?       @db.Decimal(10, 3)
+  weightBasis    WeightBasis
+  valueMinor     Int?
+  occurredAt     DateTime       @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([sourceType, sourceId, pathway])
+  @@index([organisationId, occurredAt])
+  @@index([siteId, occurredAt])
+  @@index([rootListingId])
+  @@map("food_outcomes")
+}
+
+/// Transfer of the business share to the connected account (R-PAY-01), or a reversal of one (S9, R-PAY-03).
+/// One PAYOUT per order (partial unique index); reversals are one per refund.
+model Payout {
+  id                 Int           @id @default(autoincrement())
+  orderId            Int
+  order              SaversOrder   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  kind               PayoutKind
+  payoutAccountId    Int
+  payoutAccount      PayoutAccount @relation(fields: [payoutAccountId], references: [id], onDelete: Restrict)
+  amountMinor        Int
+  currency           String
+  providerTransferId String?       @unique
+  providerPayoutId   String?
+  status             PayoutStatus  @default(PENDING)
+  failureCode        String?
+  attempts           Int           @default(0)
+  /// `payout:{orderId}` for the PAYOUT; per refund for reversals
+  idempotencyKey     String        @unique
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([orderId], map: "payouts_order_payout_key", where: raw("(kind = 'PAYOUT'::\"PayoutKind\")"))
+  @@index([orderId, kind])
+  @@index([status, updatedAt])
+  @@index([payoutAccountId, status])
+  @@index([providerPayoutId])
+  @@map("payouts")
+}
+
+/// Immutable money ledger (R-PAY-08): one row per movement; never updated or deleted.
+model LedgerEntry {
+  id             Int      @id @default(autoincrement())
+  orderId        Int?
+  organisationId Int?
+  /// e.g. CHARGE, FEE, TRANSFER, REVERSAL, REFUND, DONATION (S8b/S9 define the set)
+  type           String
+  amountMinor    Int
+  currency       String
+  providerRef    String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+  @@index([organisationId, createdAt])
+  @@index([providerRef])
+  @@map("ledger_entries")
+}
+
+/// Repeated no-shows / issues for admin review (R-ORD-35). No automatic ban.
+model ConsumerFlag {
+  id         Int                @id @default(autoincrement())
+  consumerId Int
+  consumer   Consumer           @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+  reason     ConsumerFlagReason
+  count      Int
+  status     ConsumerFlagStatus @default(OPEN)
+  note       String?
+  createdAt  DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@index([consumerId, reason, status])
+  @@index([status, createdAt])
+  @@map("consumer_flags")
 }

@@ -1,3 +1,6 @@
+import { SaversCollectionsController } from './collections/collections.controller';
+import { CollectionsService } from './collections/collections.service';
+import { RedemptionService } from './collections/redemption.service';
 import { CollectionCodeCrypto } from './orders/collection-code.crypto';
 import { ConsumerCardsService } from './orders/consumer-cards.service';
 import { OrderPaymentService } from './orders/order-payment.service';
@@ -59,6 +62,7 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     SaversBusinessPaymentMethodController,
     SaversListingsController,
     SaversOutboxAdminController,
+    SaversCollectionsController,
   ],
   providers: [
     SaversClock,
@@ -84,7 +88,9 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     OrdersQueue,
     OrdersWorker,
     ConsumerCardsService,
+    RedemptionService,
+    CollectionsService,
   ],
-  exports: [StockService, ListingsService, SaversClock, DiscoveryService, CheckoutService, OrderPaymentService, ConsumerCardsService],
+  exports: [StockService, ListingsService, SaversClock, DiscoveryService, CheckoutService, OrderPaymentService, ConsumerCardsService, RedemptionService],
 })
 export class SaversModule {}

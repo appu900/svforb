@@ -40,7 +40,7 @@ import {
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
 import { ListingsQueue, ScheduleInput } from '../../../src/modules/savers/listings/listings.queue';
-import { ListingUpdatedEvent, OrderCreatedEvent, SAVERS_REALTIME, SaversRealtime } from '../../../src/modules/savers/realtime/savers-realtime';
+import { ListingUpdatedEvent, OrderCollectedEvent, OrderCreatedEvent, SAVERS_REALTIME, SaversRealtime } from '../../../src/modules/savers/realtime/savers-realtime';
 import { InternalApiModule } from '../../../src/modules/internal-api/internal-api.module';
 import { OutboxQueue } from '../../../src/modules/outbox/outbox.queue';
 import { OutboxWorker } from '../../../src/modules/outbox/outbox.worker';
@@ -129,11 +129,15 @@ export class RecordingOrdersQueue {
 export class RecordingRealtime implements SaversRealtime {
   events: ListingUpdatedEvent[] = [];
   orders: OrderCreatedEvent[] = [];
+  collected: OrderCollectedEvent[] = [];
   listingUpdated(event: ListingUpdatedEvent): void {
     this.events.push(event);
   }
   orderCreated(event: OrderCreatedEvent): void {
     this.orders.push(event);
+  }
+  orderCollected(event: OrderCollectedEvent): void {
+    this.collected.push(event);
   }
 }
 

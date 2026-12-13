@@ -28,6 +28,16 @@ export const SAVERS_ERROR = {
   PAYMENT_FAILED: 'SAVERS_PAYMENT_FAILED',
   IDEMPOTENCY_CONFLICT: 'SAVERS_IDEMPOTENCY_CONFLICT',
   RESERVATION_EXPIRED: 'SAVERS_RESERVATION_EXPIRED',
+  NOT_IN_WINDOW: 'SAVERS_NOT_IN_WINDOW',
+  ALREADY_COLLECTED: 'SAVERS_ALREADY_COLLECTED',
+  ORDER_CANCELLED: 'SAVERS_ORDER_CANCELLED',
+  ORDER_REFUNDED: 'SAVERS_ORDER_REFUNDED',
+  NO_SHOW_FINAL: 'SAVERS_NO_SHOW_FINAL',
+  NOT_AUTHORISED_COLLECTOR: 'SAVERS_NOT_AUTHORISED_COLLECTOR',
+  CODE_INVALID: 'SAVERS_CODE_INVALID',
+  CODE_WRONG_SITE: 'SAVERS_CODE_WRONG_SITE',
+  CODE_LOCKED: 'SAVERS_CODE_LOCKED',
+  RECEIPT_ACK_NOT_REQUIRED: 'SAVERS_RECEIPT_ACK_NOT_REQUIRED',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -218,4 +228,46 @@ export function idempotencyConflict(): SaversException {
 /** The order behind this Idempotency-Key is no longer payable (expired or failed): start again with a new key. */
 export function reservationExpired(details?: Record<string, unknown>): SaversException {
   return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.RESERVATION_EXPIRED, 'Your reservation has expired. Please try again.', details);
+}
+
+// ─── S8 collection and redemption (R-COL-03, R-COL-05) ──────────────────────────
+
+export function notInWindow(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.NOT_IN_WINDOW, 'This order is outside its collection time.', details);
+}
+
+export function alreadyCollected(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.ALREADY_COLLECTED, 'This order has already been collected.', details);
+}
+
+export function orderCancelled(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.ORDER_CANCELLED, 'This order was cancelled.', details);
+}
+
+export function orderRefunded(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.ORDER_REFUNDED, 'This order was refunded.', details);
+}
+
+export function noShowFinal(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.NO_SHOW_FINAL, 'This order was marked as a no-show.', details);
+}
+
+export function notAuthorisedCollector(): SaversException {
+  return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.NOT_AUTHORISED_COLLECTOR, 'You are not able to collect this order.');
+}
+
+export function codeInvalid(): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.CODE_INVALID, 'This code is not valid.');
+}
+
+export function codeWrongSite(): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.CODE_WRONG_SITE, 'This code is for another of your sites.');
+}
+
+export function codeLocked(details: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.TOO_MANY_REQUESTS, SAVERS_ERROR.CODE_LOCKED, 'Too many wrong codes. Try again later.', details);
+}
+
+export function receiptAckNotRequired(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.RECEIPT_ACK_NOT_REQUIRED, 'There is nothing to acknowledge for this order.', details);
 }

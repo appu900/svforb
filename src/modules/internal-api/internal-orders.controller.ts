@@ -1,15 +1,25 @@
-import { Controller, Delete, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Controller, Delete, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiHeader, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Consumer } from '@prisma/client';
 import { SkipSubscriptionCheck } from '../subscriptions/decorators/skip-subscription-check.decorator';
+import { IDEMPOTENCY_KEY, SaversRedemptionDto } from '../savers/collections/collections.dto';
+import { RedemptionService } from '../savers/collections/redemption.service';
 import { ConsumerCardsService } from '../savers/orders/consumer-cards.service';
 import { OrderPaymentService } from '../savers/orders/order-payment.service';
 import { internalAuthInvalid } from '../savers/savers.errors';
 import { SaversEnabledGuard } from '../savers/savers-enabled.guard';
 import { InternalHmacGuard, InternalRequest } from './hmac.guard';
 import { InternalClient } from './internal-client.decorator';
-import { SaversPaymentStatusDto, SaversSavedCardDto } from './internal-orders.dto';
+import { SaversConsumerOrderStatusDto, SaversPaymentStatusDto, SaversReceiptAckDto, SaversSavedCardDto } from './internal-orders.dto';
 import { ApiHmacHeaders } from './internal-savers.controller';
+
+const STATE_ERRORS =
+  'SAVERS_ALREADY_COLLECTED { collectedAt, method }, SAVERS_NO_SHOW_FINAL, SAVERS_ORDER_CANCELLED, SAVERS_ORDER_REFUNDED, SAVERS_NOT_IN_WINDOW { collectionStart, collectionEnd, lateUntil }';
+
+function idempotencyKey(value: string | undefined): string {
+  if (!value || !IDEMPOTENCY_KEY.test(value)) throw new BadRequestException('Idempotency-Key header (uuid) is required.');
+  return value.toLowerCase();
+}
 
 function consumerOf(req: InternalRequest): Consumer {
   if (!req.consumer) throw internalAuthInvalid();
@@ -29,7 +39,43 @@ export class InternalOrdersController {
   constructor(
     private readonly payments: OrderPaymentService,
     private readonly cards: ConsumerCardsService,
+    private readonly redemption: RedemptionService,
   ) {}
+
+  @Get('orders/:publicId/status')
+  @ApiOperation({ summary: 'C10 polling: live status and whether the caller can swipe now (CONTRACT C.4)' })
+  @ApiResponse({ status: 200, type: SaversConsumerOrderStatusDto })
+  @ApiResponse({ status: 404, description: 'Unknown order, or the caller is neither purchaser nor an authorised collector' })
+  orderStatus(@Req() req: InternalRequest, @Param('publicId') publicId: string) {
+    return this.redemption.status(consumerOf(req), publicId);
+  }
+
+  @Post('orders/:publicId/redeem')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'C10 swipe: atomic redemption (R-COL-05); exactly one of any concurrent redemptions wins' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'uuid; a retry of the winning swipe returns the same 200' })
+  @ApiResponse({ status: 200, type: SaversRedemptionDto })
+  @ApiResponse({ status: 403, description: 'SAVERS_NOT_AUTHORISED_COLLECTOR (authorisation revoked)' })
+  @ApiResponse({ status: 404, description: 'Unknown order, or the caller has nothing to do with it' })
+  @ApiResponse({ status: 409, description: STATE_ERRORS })
+  redeem(@Req() req: InternalRequest, @Param('publicId') publicId: string, @Headers('idempotency-key') key: string | undefined) {
+    const consumer = consumerOf(req);
+    return this.redemption.redeem(publicId, { type: 'CONSUMER', consumer }, idempotencyKey(key));
+  }
+
+  @Post('orders/:publicId/acknowledge-receipt')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'C11 "I received my food" after a staff handover (R-COL-04); idempotent' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'uuid' })
+  @ApiResponse({ status: 200, type: SaversReceiptAckDto })
+  @ApiResponse({ status: 403, description: 'SAVERS_NOT_AUTHORISED_COLLECTOR (not the food recipient)' })
+  @ApiResponse({ status: 404, description: 'Unknown order, or not the caller’s' })
+  @ApiResponse({ status: 409, description: 'SAVERS_RECEIPT_ACK_NOT_REQUIRED (swipe-collected or not collected yet)' })
+  acknowledgeReceipt(@Req() req: InternalRequest, @Param('publicId') publicId: string, @Headers('idempotency-key') key: string | undefined) {
+    const consumer = consumerOf(req);
+    idempotencyKey(key);
+    return this.redemption.acknowledgeReceipt(consumer, publicId);
+  }
 
   @Post('orders/:publicId/payment-status')
   @HttpCode(200)
