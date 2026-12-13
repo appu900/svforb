@@ -8,7 +8,14 @@ import {
   CreatePaymentInput,
   PaymentInfo,
   PaymentProvider,
+  PaymentSettlement,
+  RefundInput,
 } from './payment-provider.interface';
+
+/** Fake fee per TESTING §1: 1.75% + 30c, rounded half up. */
+export function fakeFeeMinor(amountMinor: number): number {
+  return Math.floor((amountMinor * 175 + 5_000) / 10_000) + 30;
+}
 
 /**
  * In-memory provider for local runs and specs (PAYMENTS_PROVIDER=fake). Never allowed in production.
@@ -29,6 +36,10 @@ export class FakePaymentProvider implements PaymentProvider {
   ephemeralKeys = 0;
   /** Set to make createPayment throw (provider outage). */
   failPayments = false;
+  readonly refunds = new Map<string, RefundInput & { id: string }>();
+  private readonly refundsByKey = new Map<string, string>();
+  /** Saved cards per consumer customer. */
+  readonly customerCards = new Map<string, string[]>();
 
   createConnectedAccount(input: CreateConnectedAccountInput): Promise<ConnectedAccountState> {
     const existing = this.accountsByKey.get(input.idempotencyKey);
@@ -128,7 +139,52 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve(`ek_fake_${customerId}_${this.ephemeralKeys}`);
   }
 
+  getPaymentSettlement(paymentId: string): Promise<PaymentSettlement> {
+    const p = this.payments.get(paymentId);
+    if (!p) return Promise.reject(new NotFoundException(`No such payment: ${paymentId}`));
+    if (p.status !== 'succeeded') return Promise.resolve({ chargeId: null, balanceTxnId: null, feeMinor: null });
+    const n = paymentId.replace('pi_fake_', '');
+    return Promise.resolve({ chargeId: `ch_fake_${n}`, balanceTxnId: `txn_fake_${n}`, feeMinor: fakeFeeMinor(p.amountMinor) });
+  }
+
+  cancelPayment(paymentId: string): Promise<PaymentInfo> {
+    const p = this.payments.get(paymentId);
+    if (!p) return Promise.reject(new NotFoundException(`No such payment: ${paymentId}`));
+    if (p.status === 'succeeded') return Promise.reject(new Error(`fake provider: ${paymentId} already succeeded`));
+    p.status = 'canceled';
+    return this.getPayment(paymentId);
+  }
+
+  refundPayment(input: RefundInput): Promise<string> {
+    const existing = this.refundsByKey.get(input.idempotencyKey);
+    if (existing) return Promise.resolve(existing);
+    const p = this.payments.get(input.paymentId);
+    if (!p || p.status !== 'succeeded') return Promise.reject(new Error(`fake provider: ${input.paymentId} cannot be refunded`));
+    const id = `re_fake_${++this.seq}`;
+    this.refunds.set(id, { ...input, id });
+    this.refundsByKey.set(input.idempotencyKey, id);
+    return Promise.resolve(id);
+  }
+
+  listCustomerCards(customerId: string): Promise<CardDetails[]> {
+    const ids = this.customerCards.get(customerId) ?? [];
+    return Promise.all(ids.filter((id) => this.cards.get(id)?.detached === false).map((id) => this.getCard(id)));
+  }
+
   // ─── spec helpers ──────────────────────────────────────────────────────────
+
+  /** The app confirmed the payment and it succeeded (or failed); specs then send the webhook. */
+  fakeSetPaymentStatus(paymentId: string, status: 'succeeded' | 'requires_payment_method' | 'canceled' | 'processing'): void {
+    const p = this.payments.get(paymentId);
+    if (!p) throw new Error(`Unknown fake payment ${paymentId}`);
+    p.status = status;
+  }
+
+  /** A card saved on a consumer customer (setup_future_usage). */
+  fakeAddCustomerCard(customerId: string, card: CardDetails): void {
+    this.fakeAddCard(card);
+    this.customerCards.set(customerId, [...(this.customerCards.get(customerId) ?? []), card.paymentMethodId]);
+  }
 
   /** Changes what the provider reports for an account (e.g. onboarding finished, payouts lost). */
   fakeSetAccount(accountId: string, state: Partial<Omit<ConnectedAccountState, 'accountId'>>): void {
@@ -151,6 +207,9 @@ export class FakePaymentProvider implements PaymentProvider {
     this.paymentsByKey.clear();
     this.ephemeralKeys = 0;
     this.failPayments = false;
+    this.refunds.clear();
+    this.refundsByKey.clear();
+    this.customerCards.clear();
   }
 
   fakeVerify(accountId: string): void {

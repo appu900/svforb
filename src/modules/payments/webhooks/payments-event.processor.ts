@@ -2,7 +2,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import { BusinessPaymentMethodService } from '../business-payment-method.service';
 import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
 import { PayoutAccountsService } from '../payout-accounts.service';
+import { PaymentEventsHub, PaymentSignal } from './payment-events.hub';
 import { StripeEventJob } from './payments-queue';
+
+interface PaymentIntentObject {
+  id?: string;
+  metadata?: Record<string, string> | null;
+}
+
+/** Savers consumer payments (S7b), by Stripe event type. */
+const PAYMENT_INTENT_SIGNALS: Record<string, PaymentSignal> = {
+  'payment_intent.succeeded': 'SUCCEEDED',
+  'payment_intent.payment_failed': 'FAILED',
+  'payment_intent.canceled': 'CANCELED',
+};
 
 interface AccountObject {
   id?: string;
@@ -27,6 +40,7 @@ export class PaymentsEventProcessor {
   constructor(
     private readonly payoutAccounts: PayoutAccountsService,
     private readonly businessPaymentMethods: BusinessPaymentMethodService,
+    private readonly paymentEvents: PaymentEventsHub,
   ) {}
 
   async process(job: StripeEventJob): Promise<void> {
@@ -45,6 +59,15 @@ export class PaymentsEventProcessor {
         return;
       }
       await this.businessPaymentMethods.recordSetupSucceeded(orgId, customerId, paymentMethodId);
+      return;
+    }
+    const signal = PAYMENT_INTENT_SIGNALS[event.type];
+    if (source === 'PLATFORM' && signal) {
+      const intent = event.data.object as PaymentIntentObject;
+      // Only Savers orders' intents (checkout sets this metadata); billing has its own webhook.
+      if (intent.id && intent.metadata?.source === 'saveful-savers' && intent.metadata.orderId) {
+        if (!(await this.paymentEvents.dispatch(intent.id, signal))) throw new Error('No Savers payment handler registered');
+      }
       return;
     }
     this.logger.debug(`Ignored ${source} event ${event.type}`);

@@ -28,16 +28,19 @@ import { S3Service } from '../../../src/uploads/s3/s3.service';
 import { BullModule } from '@nestjs/bullmq';
 import { FakePaymentProvider } from '../../../src/modules/payments/fake-payment.provider';
 import { PAYMENT_PROVIDER } from '../../../src/modules/payments/payment-provider.interface';
+import { OrdersQueue } from '../../../src/modules/savers/orders/orders.queue';
+import { OrdersWorker } from '../../../src/modules/savers/orders/orders.worker';
 import { PaymentsEventProcessor } from '../../../src/modules/payments/webhooks/payments-event.processor';
 import { PaymentsQueue, StripeEventJob } from '../../../src/modules/payments/webhooks/payments-queue';
 import {
   SAVERS_BUSINESS_NOTIFIER,
   ListingExpiringNotice,
+  NewOrderNotice,
   SaversBusinessNotifier,
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
 import { ListingsQueue, ScheduleInput } from '../../../src/modules/savers/listings/listings.queue';
-import { ListingUpdatedEvent, SAVERS_REALTIME, SaversRealtime } from '../../../src/modules/savers/realtime/savers-realtime';
+import { ListingUpdatedEvent, OrderCreatedEvent, SAVERS_REALTIME, SaversRealtime } from '../../../src/modules/savers/realtime/savers-realtime';
 import { InternalApiModule } from '../../../src/modules/internal-api/internal-api.module';
 import { OutboxQueue } from '../../../src/modules/outbox/outbox.queue';
 import { OutboxWorker } from '../../../src/modules/outbox/outbox.worker';
@@ -74,9 +77,13 @@ export class FakeS3Service {
 
 /** Records Savers business notifications instead of pushing them. */
 export class RecordingNotifier implements SaversBusinessNotifier {
-  sent: { type: string; organisationId: number; listingId?: string; remaining?: number }[] = [];
+  sent: { type: string; organisationId: number; listingId?: string; remaining?: number; orderId?: string }[] = [];
   verificationChanged(organisationId: number): Promise<void> {
     this.sent.push({ type: 'SAVERS_VERIFICATION_CHANGED', organisationId });
+    return Promise.resolve();
+  }
+  newOrder(n: NewOrderNotice): Promise<void> {
+    this.sent.push({ type: 'SAVERS_NEW_ORDER', organisationId: n.organisationId, orderId: n.orderId });
     return Promise.resolve();
   }
   listingExpiring(n: ListingExpiringNotice): Promise<void> {
@@ -109,11 +116,24 @@ export class RecordingListingsQueue {
   }
 }
 
+/** Records reservation expiry scheduling; specs call OrderPaymentService.expire / sweepExpired themselves. */
+export class RecordingOrdersQueue {
+  scheduled: { orderId: number; expiresAt: string }[] = [];
+  scheduleExpiry(orderId: number, expiresAt: Date): Promise<void> {
+    this.scheduled.push({ orderId, expiresAt: expiresAt.toISOString() });
+    return Promise.resolve();
+  }
+}
+
 /** Records socket emits (S8 will send them). */
 export class RecordingRealtime implements SaversRealtime {
   events: ListingUpdatedEvent[] = [];
+  orders: OrderCreatedEvent[] = [];
   listingUpdated(event: ListingUpdatedEvent): void {
     this.events.push(event);
+  }
+  orderCreated(event: OrderCreatedEvent): void {
+    this.orders.push(event);
   }
 }
 
@@ -136,6 +156,7 @@ export interface SaversTestApp {
   listingsQueue: RecordingListingsQueue;
   realtime: RecordingRealtime;
   outboxQueue: RecordingOutboxQueue;
+  ordersQueue: RecordingOrdersQueue;
   token(payload: Partial<Jwtpayload> & { sub: number }): string;
   close(): Promise<void>;
 }
@@ -150,6 +171,7 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
   const listingsQueue = new RecordingListingsQueue();
   const realtime = new RecordingRealtime();
   const outboxQueue = new RecordingOutboxQueue();
+  const ordersQueue = new RecordingOrdersQueue();
   const moduleRef = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
@@ -183,6 +205,11 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     .useValue(realtime)
     .overrideProvider(OutboxQueue)
     .useValue(outboxQueue)
+    .overrideProvider(OrdersQueue)
+    .useValue(ordersQueue)
+    // No BullMQ worker for orders either: specs drive expiry directly.
+    .overrideProvider(OrdersWorker)
+    .useValue({})
     // No BullMQ worker: a 5 s tick must not race the specs that run the dispatcher.
     .overrideProvider(OutboxWorker)
     .useValue({})
@@ -209,6 +236,7 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     listingsQueue,
     realtime,
     outboxQueue,
+    ordersQueue,
     token: (payload) =>
       jwt.sign({ email: 'e2e@example.test', platformRole: PlatformRole.ORG_USER, ...payload }, { expiresIn: '1h' }),
     close: async () => {

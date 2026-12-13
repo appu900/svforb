@@ -9,6 +9,7 @@ import {
   SaversListing,
   SaversListingStatus,
   SaversOrder,
+  SaversOrderStatus,
 
 } from '@prisma/client';
 import { createHash } from 'crypto';
@@ -31,8 +32,10 @@ import {
   paymentUnavailable,
   priceChanged,
   purchaseLimit,
+  reservationExpired,
   termsRequired,
 } from '../savers.errors';
+import { OrdersQueue } from '../orders/orders.queue';
 import { SaversClock } from '../savers-clock';
 import { parseSiteRef } from '../site-ref';
 import { ORDER_REFERENCE_ATTEMPTS, SAVERS_CONSUMER_TERMS_VERSION } from './checkout.constants';
@@ -91,6 +94,7 @@ export class CheckoutService {
     private readonly fees: FeeService,
     private readonly listings: ListingsService,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
+    private readonly ordersQueue: OrdersQueue,
   ) {}
 
   async checkout(consumer: Consumer, idempotencyKey: string, input: CheckoutInput): Promise<CheckoutResult> {
@@ -128,6 +132,8 @@ export class CheckoutService {
         throw err;
       }
     }
+    const created = order;
+    effects.push(() => this.ordersQueue.scheduleExpiry(created.id, created.reservationExpiresAt, this.clock.now()));
     await runAfter(effects, this.logger);
     this.logger.log(JSON.stringify({ msg: 'savers order created', orderId: order.publicId, reference: order.reference, grossMinor: order.grossMinor }));
     return this.withPayment(order, consumer, input.saveCard);
@@ -311,6 +317,9 @@ export class CheckoutService {
 
   private async replay(order: SaversOrder, bodyHash: string, consumer: Consumer, saveCard: boolean): Promise<CheckoutResult> {
     if (order.idempotencyBodyHash !== bodyHash) throw idempotencyConflict();
+    // S7b: an order that can no longer be paid is not replayed; the app goes back to the offer with a new key.
+    const unpaid = order.status === SaversOrderStatus.PENDING_PAYMENT && order.reservationExpiresAt <= this.clock.now();
+    if (order.status === SaversOrderStatus.PAYMENT_FAILED || unpaid) throw reservationExpired({ orderId: order.publicId });
     return this.withPayment(order, consumer, saveCard);
   }
 

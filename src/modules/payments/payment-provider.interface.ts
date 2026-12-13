@@ -47,6 +47,24 @@ export interface PaymentInfo {
   currency: string;
 }
 
+/** What the provider settled for a succeeded payment (ARCHITECTURE §5: the fee is read, never estimated). */
+export interface PaymentSettlement {
+  chargeId: string | null;
+  balanceTxnId: string | null;
+  /** Provider fee in minor units; null while the balance transaction is not available yet */
+  feeMinor: number | null;
+}
+
+export interface RefundInput {
+  paymentId: string;
+  /** Minor units; the whole payment when omitted */
+  amountMinor?: number;
+  /** Same key → same refund (job retries never refund twice) */
+  idempotencyKey: string;
+  /** Recorded on the refund's metadata */
+  reason: string;
+}
+
 export interface CreatePaymentInput {
   amountMinor: number;
   /** ISO 4217, upper case (e.g. "AUD") */
@@ -93,6 +111,14 @@ export interface PaymentProvider {
   getPayment(paymentId: string): Promise<PaymentInfo>;
   /** Short-lived customer key for the app's payment SDK (CONTRACT §C checkout `ephemeralKeySecret`). */
   createEphemeralKey(customerId: string): Promise<string>;
+  /** Charge, balance transaction and actual fee of a succeeded payment (S7b). */
+  getPaymentSettlement(paymentId: string): Promise<PaymentSettlement>;
+  /** Cancels an unpaid payment (reservation expiry). Rejects if it already succeeded. */
+  cancelPayment(paymentId: string): Promise<PaymentInfo>;
+  /** Refunds a succeeded payment (S7b: late success with the stock gone). Returns the refund id. */
+  refundPayment(input: RefundInput): Promise<string>;
+  /** The consumer's saved cards (R-ORD-09, CONTRACT §C payment-methods). */
+  listCustomerCards(customerId: string): Promise<CardDetails[]>;
 }
 
 /** Stripe-style account readiness (SPEC §4 step 2). */

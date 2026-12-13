@@ -13,6 +13,8 @@ import {
   CreatePaymentInput,
   PaymentInfo,
   PaymentProvider,
+  PaymentSettlement,
+  RefundInput,
 } from '../payment-provider.interface';
 import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
 
@@ -153,6 +155,46 @@ export class StripeConnectProvider implements PaymentProvider {
     const key = await this.stripe.ephemeralKeys.create({ customer: customerId }, { apiVersion });
     if (!key.secret) throw new ServiceUnavailableException('Stripe returned no ephemeral key secret');
     return key.secret;
+  }
+
+  async getPaymentSettlement(paymentId: string): Promise<PaymentSettlement> {
+    const intent = await this.stripe.paymentIntents.retrieve(paymentId, { expand: ['latest_charge.balance_transaction'] });
+    const charge = typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+    const txn = charge && typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
+    return {
+      chargeId: charge?.id ?? (typeof intent.latest_charge === 'string' ? intent.latest_charge : null),
+      balanceTxnId: txn?.id ?? (typeof charge?.balance_transaction === 'string' ? charge.balance_transaction : null),
+      feeMinor: txn ? txn.fee : null,
+    };
+  }
+
+  async cancelPayment(paymentId: string): Promise<PaymentInfo> {
+    return toPayment(await this.stripe.paymentIntents.cancel(paymentId, { cancellation_reason: 'abandoned' }));
+  }
+
+  async refundPayment(input: RefundInput): Promise<string> {
+    const refund = await this.stripe.refunds.create(
+      {
+        payment_intent: input.paymentId,
+        ...(input.amountMinor !== undefined ? { amount: input.amountMinor } : {}),
+        metadata: { reason: input.reason, source: 'saveful-savers' },
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return refund.id;
+  }
+
+  async listCustomerCards(customerId: string): Promise<CardDetails[]> {
+    const list = await this.stripe.customers.listPaymentMethods(customerId, { type: 'card', limit: 100 });
+    return list.data
+      .filter((pm) => pm.card)
+      .map((pm) => ({
+        paymentMethodId: pm.id,
+        brand: pm.card?.brand ?? 'card',
+        last4: pm.card?.last4 ?? '',
+        expMonth: pm.card?.exp_month ?? null,
+        expYear: pm.card?.exp_year ?? null,
+      }));
   }
 }
 

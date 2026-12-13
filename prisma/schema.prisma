@@ -3309,14 +3309,14 @@ enum OutboxStatus {
 /// Exposed only by publicId. Raw SQL (migration): GIST index on location, partial index on LIVE rows, and
 /// CHECK quantitySold + quantityReserved + quantityWithdrawn <= quantityTotal (R-INV-02).
 model SaversListing {
-  id                  Int                 @id @default(autoincrement())
-  publicId            String              @unique @default(cuid())
+  id                  Int                                    @id @default(autoincrement())
+  publicId            String                                 @unique @default(cuid())
   organisationId      Int
-  organisation        Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  organisation        Organisation                           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   siteId              Int
-  site                Site                @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  site                Site                                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
   productId           Int?
-  product             Product?            @relation(fields: [productId], references: [id], onDelete: SetNull)
+  product             Product?                               @relation(fields: [productId], references: [id], onDelete: SetNull)
   /// Relisting (S11): the listing this one relists, and the first listing of the chain (R-LST-22)
   relistOfId          Int?
   rootListingId       Int?
@@ -3330,10 +3330,10 @@ model SaversListing {
   imageUrl            String?
   categoryKey         String
   foodType            FoodType
-  allergens           String[]            @default([])
-  mayContainAllergens Boolean             @default(false)
-  dietary             String[]            @default([])
-  typicalContents     String[]            @default([])
+  allergens           String[]                               @default([])
+  mayContainAllergens Boolean                                @default(false)
+  dietary             String[]                               @default([])
+  typicalContents     String[]                               @default([])
   storage             StorageKind
   instructions        String?
   /// Bag: minimum retail value; item: normal price
@@ -3341,36 +3341,36 @@ model SaversListing {
   saverPriceMinor     Int
   currency            String
   quantityTotal       Int
-  quantitySold        Int                 @default(0)
-  quantityReserved    Int                 @default(0)
-  quantityWithdrawn   Int                 @default(0)
+  quantitySold        Int                                    @default(0)
+  quantityReserved    Int                                    @default(0)
+  quantityWithdrawn   Int                                    @default(0)
   maxPerCustomer      Int?
   batchNumber         String?
-  availableFrom       DateTime            @db.Timestamptz(3)
-  collectionStart     DateTime            @db.Timestamptz(3)
-  collectionEnd       DateTime            @db.Timestamptz(3)
+  availableFrom       DateTime                               @db.Timestamptz(3)
+  collectionStart     DateTime                               @db.Timestamptz(3)
+  collectionEnd       DateTime                               @db.Timestamptz(3)
   foodDateType        FoodDateType
-  foodDate            DateTime?           @db.Date
+  foodDate            DateTime?                              @db.Date
   /// Site-local "HH:mm"; null = the market's no-time rule (AU 23:59)
   foodDateTime        String?
-  status              SaversListingStatus @default(DRAFT)
+  status              SaversListingStatus                    @default(DRAFT)
   pausedReason        PauseReason?
   /// Draft option: at publish, create/update the Product from this listing (R-PRD-01)
-  saveAsProduct       Boolean             @default(false)
-  publishedAt         DateTime?           @db.Timestamptz(3)
+  saveAsProduct       Boolean                                @default(false)
+  publishedAt         DateTime?                              @db.Timestamptz(3)
   /// First time it went LIVE: `savers.listing.published` is sent once, not on every resume
-  firstLiveAt         DateTime?           @db.Timestamptz(3)
+  firstLiveAt         DateTime?                              @db.Timestamptz(3)
   /// R-LST-21 notice sent (the job and the sweep must not both send it)
-  expiringNotifiedAt  DateTime?           @db.Timestamptz(3)
-  endedAt             DateTime?           @db.Timestamptz(3)
+  expiringNotifiedAt  DateTime?                              @db.Timestamptz(3)
+  endedAt             DateTime?                              @db.Timestamptz(3)
   /// Copied from the site at publish (discovery, S6)
   location            Unsupported("geography(Point, 4326)")?
   recurringRuleId     Int?
   createdByUserId     Int
   /// Optimistic lock for B10 Save Changes (R-LST-30)
-  version             Int                 @default(0)
-  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+  version             Int                                    @default(0)
+  createdAt           DateTime                               @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime                               @updatedAt @db.Timestamptz(3)
 
   declarations ListingDeclaration[]
   events       ListingEvent[]
@@ -3548,6 +3548,14 @@ enum StockReservationStatus {
   RELEASED
 }
 
+/// Why an order ended PAYMENT_FAILED (S7b; CONTRACT §C payment-status `failureReason`).
+enum PaymentFailureReason {
+  DECLINED
+  CANCELLED
+  EXPIRED
+  STOCK_GONE
+}
+
 enum CollectionCodeStatus {
   ACTIVE
   USED
@@ -3570,36 +3578,36 @@ enum CollectionAuthorisationStatus {
 /// A consumer order at one site (R-ORD-01). Everything that prices or times the order is snapshotted at checkout
 /// (R-MKT-02), so later market or fee changes never touch it.
 model SaversOrder {
-  id                  Int                @id @default(autoincrement())
-  publicId            String             @unique @default(cuid())
+  id                        Int                   @id @default(autoincrement())
+  publicId                  String                @unique @default(cuid())
   /// R-ORD-11 "SV-" + 6 Crockford base32; staff show "#" + last 4
-  reference           String             @unique
-  module              ModuleKey          @default(SAVERS)
-  organisationId      Int
-  organisation        Organisation       @relation(fields: [organisationId], references: [id], onDelete: Restrict)
-  siteId              Int
-  site                Site               @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  purchaserId         Int
-  purchaser           Consumer           @relation(fields: [purchaserId], references: [id], onDelete: Restrict)
-  status              SaversOrderStatus  @default(PENDING_PAYMENT)
-  fulfilmentType      FulfilmentType
-  refundState         OrderRefundState   @default(NONE)
-  issueState          OrderIssueState    @default(NONE)
-  payoutState         OrderPayoutState   @default(NOT_DUE)
-  receiptAckState     ReceiptAckState    @default(NOT_REQUIRED)
-  giftState           GiftState?
-  currency            String
+  reference                 String                @unique
+  module                    ModuleKey             @default(SAVERS)
+  organisationId            Int
+  organisation              Organisation          @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  siteId                    Int
+  site                      Site                  @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  purchaserId               Int
+  purchaser                 Consumer              @relation(fields: [purchaserId], references: [id], onDelete: Restrict)
+  status                    SaversOrderStatus     @default(PENDING_PAYMENT)
+  fulfilmentType            FulfilmentType
+  refundState               OrderRefundState      @default(NONE)
+  issueState                OrderIssueState       @default(NONE)
+  payoutState               OrderPayoutState      @default(NOT_DUE)
+  receiptAckState           ReceiptAckState       @default(NOT_REQUIRED)
+  giftState                 GiftState?
+  currency                  String
   /// Total charged, GST included
-  grossMinor          Int
+  grossMinor                Int
   /// GST included in grossMinor (0 when the business is not GST-registered, R-ORD-10)
-  taxMinor            Int
-  savingMinor         Int
+  taxMinor                  Int
+  savingMinor               Int
   /// Real provider fee, read on payment (S7b)
-  feeMinor            Int?
-  businessShareMinor  Int?
-  savefulShareMinor   Int?
-  donationMinor       Int?
-  refundedMinor       Int                @default(0)
+  feeMinor                  Int?
+  businessShareMinor        Int?
+  savefulShareMinor         Int?
+  donationMinor             Int?
+  refundedMinor             Int                   @default(0)
   // ---- snapshots (R-MKT-02) ----
   commissionBps             Int
   donationEnabled           Boolean
@@ -3616,24 +3624,26 @@ model SaversOrder {
   snapshotGroupId           Int?
   snapshotClusterId         Int?
   snapshotTerritoryId       Int?
-  collectionStart     DateTime           @db.Timestamptz(3)
-  collectionEnd       DateTime           @db.Timestamptz(3)
-  lateUntil           DateTime?          @db.Timestamptz(3)
+  collectionStart           DateTime              @db.Timestamptz(3)
+  collectionEnd             DateTime              @db.Timestamptz(3)
+  lateUntil                 DateTime?             @db.Timestamptz(3)
   /// R-ORD-07 one charge only: retries reuse it
-  paymentIntentId     String?            @unique
+  paymentIntentId           String?               @unique
   /// R-ORD-05: unique per purchaser; the body hash tells a retry from a different request
-  idempotencyKey      String
-  idempotencyBodyHash String
-  reservationExpiresAt DateTime          @db.Timestamptz(3)
-  collectedAt         DateTime?          @db.Timestamptz(3)
-  redemptionMethod    RedemptionMethod?
-  redeemedByType      OrderActorType?
-  redeemedByRef       String?
-  noShowAt            DateTime?          @db.Timestamptz(3)
-  cancelledAt         DateTime?          @db.Timestamptz(3)
-  cancelReason        String?
-  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime           @updatedAt @db.Timestamptz(3)
+  idempotencyKey            String
+  idempotencyBodyHash       String
+  reservationExpiresAt      DateTime              @db.Timestamptz(3)
+  collectedAt               DateTime?             @db.Timestamptz(3)
+  redemptionMethod          RedemptionMethod?
+  redeemedByType            OrderActorType?
+  redeemedByRef             String?
+  noShowAt                  DateTime?             @db.Timestamptz(3)
+  cancelledAt               DateTime?             @db.Timestamptz(3)
+  cancelReason              String?
+  /// Set with PAYMENT_FAILED (S7b)
+  paymentFailureReason      PaymentFailureReason?
+  createdAt                 DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime              @updatedAt @db.Timestamptz(3)
 
   lines          SaversOrderLine[]
   events         OrderEvent[]
@@ -3725,6 +3735,8 @@ model CollectionCode {
   createdAt  DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
 
+  /// R-COL-02: a code is unique among the site's ACTIVE codes (S7b); generation retries on a collision.
+  @@unique([siteId, codeHash], map: "collection_codes_site_active_key", where: raw("(status = 'ACTIVE'::\"CollectionCodeStatus\")"))
   @@index([siteId, codeHash, status])
   @@map("collection_codes")
 }

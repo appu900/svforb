@@ -27,6 +27,7 @@ export const SAVERS_ERROR = {
   DELIVERY_NOT_SUPPORTED: 'SAVERS_DELIVERY_NOT_SUPPORTED',
   PAYMENT_FAILED: 'SAVERS_PAYMENT_FAILED',
   IDEMPOTENCY_CONFLICT: 'SAVERS_IDEMPOTENCY_CONFLICT',
+  RESERVATION_EXPIRED: 'SAVERS_RESERVATION_EXPIRED',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -212,4 +213,9 @@ export function paymentUnavailable(): SaversException {
 /** R-ORD-05: the same Idempotency-Key was used with a different body. */
 export function idempotencyConflict(): SaversException {
   return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.IDEMPOTENCY_CONFLICT, 'This request key was already used for a different request.');
+}
+
+/** The order behind this Idempotency-Key is no longer payable (expired or failed): start again with a new key. */
+export function reservationExpired(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.RESERVATION_EXPIRED, 'Your reservation has expired. Please try again.', details);
 }

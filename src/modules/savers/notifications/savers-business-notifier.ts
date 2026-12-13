@@ -36,8 +36,20 @@ export interface ListingExpiringNotice {
   timezone: string;
 }
 
+export interface NewOrderNotice {
+  organisationId: number;
+  siteId: number;
+  orderId: string;
+  reference: string;
+  units: number;
+  collectionStart: Date;
+  timezone: string;
+}
+
 export interface SaversBusinessNotifier {
   verificationChanged(organisationId: number): Promise<void>;
+  /** S7b: an order was paid (SPEC §9 SAVERS_NEW_ORDER). */
+  newOrder(notice: NewOrderNotice): Promise<void>;
   /** R-LST-21: 30 minutes before collection ends with food left. */
   listingExpiring(notice: ListingExpiringNotice): Promise<void>;
 }
@@ -61,6 +73,15 @@ export function listingExpiringCopy(n: ListingExpiringNotice): { title: string; 
   };
 }
 
+/** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_NEW_ORDER; no design yet). Staff see `#` + last 4 (R-ORD-11). */
+export function newOrderCopy(n: NewOrderNotice): { title: string; body: string } {
+  const time = new Intl.DateTimeFormat('en-AU', { timeZone: n.timezone, weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+    .format(n.collectionStart)
+    .replace(/\s(?=[ap]m$)/, '');
+  const items = n.units === 1 ? '1 item' : `${n.units} items`;
+  return { title: 'New Saveful Savers order', body: `#${n.reference.slice(-4)}: ${items}, collection from ${time}.` };
+}
+
 /**
  * Push to the organisation's admins through the existing NotificationService (business app). Per-type preferences
  * (B.9) arrive later; until then every admin gets it. Never throws: a failed push must not fail a webhook job.
@@ -76,6 +97,13 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
 
   async verificationChanged(organisationId: number): Promise<void> {
     await this.send(organisationId, null, 'SAVERS_VERIFICATION_CHANGED', VERIFICATION_CHANGED_COPY, 'savefulbusiness://savers/activation', {});
+  }
+
+  async newOrder(n: NewOrderNotice): Promise<void> {
+    await this.send(n.organisationId, n.siteId, 'SAVERS_NEW_ORDER', newOrderCopy(n), `savefulbusiness://savers/orders/${n.orderId}`, {
+      orderId: n.orderId,
+      siteId: String(n.siteId),
+    });
   }
 
   async listingExpiring(n: ListingExpiringNotice): Promise<void> {

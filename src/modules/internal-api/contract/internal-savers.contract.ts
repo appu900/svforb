@@ -1,4 +1,4 @@
-import { FoodDateType, FoodType, ProductKind, StorageKind, VenueType } from '@prisma/client';
+import { FoodDateType, FoodType, FulfilmentType, PaymentFailureReason, ProductKind, SaversOrderStatus, StorageKind, VenueType } from '@prisma/client';
 import { z } from 'zod';
 
 /**
@@ -137,10 +137,50 @@ export const EventsBatchSchema = z.object({ events: z.array(EventEnvelopeSchema)
 /** §F reply from sv1. Anything not in `accepted` is retried. */
 export const EventsAcceptedSchema = z.object({ accepted: z.array(z.string()) });
 
-/** Data schema per event type built so far (S7+ add theirs). */
+/** §F order line, shared by `paid` and (S8) `collected`. */
+export const OrderEventLineSchema = z
+  .object({
+    lineId: z.string().min(1),
+    name: z.string(),
+    quantity: z.number().int().positive(),
+    kind: z.nativeEnum(ProductKind),
+    foodType: z.nativeEnum(FoodType),
+    categoryKey: z.string(),
+    referencePriceMinor: minor,
+    unitPriceMinor: minor,
+    netWeightKg: z.number().nullable(),
+    productId: z.string().nullable(),
+    foodDateType: z.nativeEnum(FoodDateType),
+    foodDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  })
+  .strict();
+
+/** §F `savers.order.paid` data (S7b; receipt R-ORD-10). */
+export const OrderPaidDataSchema = z
+  .object({
+    orderId: z.string().min(1),
+    reference: z.string().regex(/^SV-[0-9A-HJKMNP-TV-Z]{6}$/),
+    purchaserRef: z.string().regex(/^usr_[0-9a-f]{24}$/),
+    fulfilmentType: z.nativeEnum(FulfilmentType),
+    siteName: z.string(),
+    lines: z.array(OrderEventLineSchema).min(1),
+    totalMinor: minor,
+    savingMinor: minor,
+    currency: z.string().length(3),
+    collectionStart: isoDateTime,
+    collectionEnd: isoDateTime,
+    siteTimezone: z.string().nullable(),
+    receipt: z
+      .object({ businessName: z.string(), abn: z.string().nullable(), gstMinor: minor, gstRegistered: z.boolean() })
+      .strict(),
+  })
+  .strict();
+
+/** Data schema per event type built so far (S8+ add theirs). */
 export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.listing.published': ListingEventDataSchema,
   'savers.listing.restocked': ListingEventDataSchema,
+  'savers.order.paid': OrderPaidDataSchema,
 };
 
 /** §C checkout response 201 (S7). */
@@ -163,3 +203,18 @@ export const CheckoutResponseSchema = z
       .strict(),
   })
   .strict();
+
+/** §C payment-status response (C.3, S7b). */
+export const PaymentStatusSchema = z
+  .object({
+    orderId: z.string().min(1),
+    reference: z.string().regex(/^SV-[0-9A-HJKMNP-TV-Z]{6}$/),
+    status: z.nativeEnum(SaversOrderStatus),
+    failureReason: z.nativeEnum(PaymentFailureReason).nullable(),
+  })
+  .strict();
+
+/** §C saved cards (S7b): a plain array, not paginated. */
+export const SavedCardsSchema = z.array(
+  z.object({ id: z.string().min(1), brand: z.string(), last4: z.string(), expMonth: z.number().int().nullable(), expYear: z.number().int().nullable() }).strict(),
+);

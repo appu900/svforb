@@ -9,6 +9,7 @@ import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider.interface'
 import { PAYMENTS_QUEUE } from './payments.constants';
 import { PayoutAccountsService } from './payout-accounts.service';
 import { StripeConnectProvider } from './stripe/stripe-connect.provider';
+import { PaymentEventsHub } from './webhooks/payment-events.hub';
 import { PaymentsEventProcessor } from './webhooks/payments-event.processor';
 import { PaymentsQueue } from './webhooks/payments-queue';
 import { PaymentsWebhookController } from './webhooks/payments-webhook.controller';
@@ -48,10 +49,11 @@ export function paymentProviderFactory(config: ConfigService): PaymentProvider {
     PaymentsQueue,
     PaymentsWebhookService,
     PaymentsEventProcessor,
+    PaymentEventsHub,
     PaymentsWorker,
     PayoutAccountsService,
     BusinessPaymentMethodService,
   ],
-  exports: [PAYMENT_PROVIDER, SAVERS_BUSINESS_NOTIFIER, PayoutAccountsService, BusinessPaymentMethodService],
+  exports: [PAYMENT_PROVIDER, SAVERS_BUSINESS_NOTIFIER, PayoutAccountsService, BusinessPaymentMethodService, PaymentEventsHub],
 })
 export class PaymentsModule {}

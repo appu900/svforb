@@ -1,3 +1,9 @@
+import { CollectionCodeCrypto } from './orders/collection-code.crypto';
+import { ConsumerCardsService } from './orders/consumer-cards.service';
+import { OrderPaymentService } from './orders/order-payment.service';
+import { SAVERS_ORDERS_QUEUE } from './orders/orders.constants';
+import { OrdersQueue } from './orders/orders.queue';
+import { OrdersWorker } from './orders/orders.worker';
 import { CheckoutService } from './checkout/checkout.service';
 import { Module } from '@nestjs/common';
 import { EnterpriseScopeService } from '../enterprise/services/enterprise-scope.service';
@@ -42,7 +48,7 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
  * EnterpriseModule, which would pull in its queues and controllers.
  */
 @Module({
-  imports: [MarketplaceCoreModule, S3Module, PaymentsModule, OutboxModule, BullModule.registerQueue({ name: SAVERS_LISTINGS_QUEUE })],
+  imports: [MarketplaceCoreModule, S3Module, PaymentsModule, OutboxModule, BullModule.registerQueue({ name: SAVERS_LISTINGS_QUEUE }, { name: SAVERS_ORDERS_QUEUE })],
   controllers: [
     SaversModulesController,
     AdminOrgModulesController,
@@ -73,7 +79,12 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     ListingsWorker,
     DiscoveryService,
     CheckoutService,
+    CollectionCodeCrypto,
+    OrderPaymentService,
+    OrdersQueue,
+    OrdersWorker,
+    ConsumerCardsService,
   ],
-  exports: [StockService, ListingsService, SaversClock, DiscoveryService, CheckoutService],
+  exports: [StockService, ListingsService, SaversClock, DiscoveryService, CheckoutService, OrderPaymentService, ConsumerCardsService],
 })
 export class SaversModule {}
