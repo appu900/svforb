@@ -1,0 +1,9 @@
+{
+  "request": {
+    "token": "<token from the share url>"
+  },
+  "response200": {
+    "inviteId": "cmxm8mqaz0007lurf8lpbibim",
+    "status": "DECLINED"
+  }
+}

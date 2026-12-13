@@ -3,7 +3,7 @@
     "siteRef": "site_1",
     "lines": [
       {
-        "listingId": "cmxm7ung70000hprfyee4cazs",
+        "listingId": "cmxm8mkx00000lurf8hjdqr1v",
         "quantity": 1
       }
     ],
@@ -13,8 +13,8 @@
     "expectedTotalMinor": 600
   },
   "response201": {
-    "orderId": "cmxm7ungy0001hprfgh0efhmd",
-    "reference": "SV-Z53G4H",
+    "orderId": "cmxm8mkxr0001lurfm0y30lad",
+    "reference": "SV-FNMY5M",
     "totalMinor": 600,
     "currency": "AUD",
     "savingMinor": 1200,
@@ -45,7 +45,7 @@
     "code": "SAVERS_INSUFFICIENT_STOCK",
     "message": "Not enough stock available.",
     "details": {
-      "listingId": "cmxm7uo77000phprf5aimiwd6",
+      "listingId": "cmxm8mlns000plurfchbb3f1j",
       "available": 5
     }
   },
@@ -54,7 +54,7 @@
     "code": "SAVERS_LISTING_NOT_AVAILABLE",
     "message": "This offer is no longer available.",
     "details": {
-      "listingId": "cmxm7uo95000qhprf8dqiis3x"
+      "listingId": "cmxm8mlpx000qlurfs73htzkj"
     }
   },
   "response409ReservationExpired": {
@@ -62,7 +62,7 @@
     "code": "SAVERS_RESERVATION_EXPIRED",
     "message": "Your reservation has expired. Please try again.",
     "details": {
-      "orderId": "cmxm7urms000mhprf2dmppjob"
+      "orderId": "cmxm8mp1a000mlurfot1njgzw"
     }
   }
 }

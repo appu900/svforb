@@ -1,0 +1,14 @@
+{
+  "events": [
+    {
+      "eventId": "8e8e8fa8-859f-4918-99cd-ee004962c41d",
+      "data": {
+        "orderId": "cmxm8njgj00015srfmvokpky5",
+        "purchaserRef": "usr_665f1c2ab3d4e5f6a7b8c9d0"
+      },
+      "type": "savers.gift.reminder_due",
+      "version": 1,
+      "occurredAt": "2026-11-30T03:00:00.000Z"
+    }
+  ]
+}

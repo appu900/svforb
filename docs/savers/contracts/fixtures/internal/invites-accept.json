@@ -1,0 +1,19 @@
+{
+  "request": {
+    "token": "<token from the share url>"
+  },
+  "response200": {
+    "orderId": "cmxm8mq1u0001lurfnl9w8ik7",
+    "role": "GIFT_RECIPIENT"
+  },
+  "response410Expired": {
+    "statusCode": 410,
+    "code": "SAVERS_INVITE_EXPIRED",
+    "message": "This invitation has expired."
+  },
+  "response404Invalid": {
+    "statusCode": 404,
+    "code": "SAVERS_INVITE_INVALID",
+    "message": "This invitation is no longer available."
+  }
+}

@@ -417,6 +417,7 @@ Accept when
 ---
 
 ## S10 — Gifts, nominees, ratings, consumer order views, anonymise
+**Sessions:** S10a tasks 1–3 (invites, gift state, jobs, switch) · S10b tasks 4–6 (order views + labels, ratings, anonymise).
 SPEC §8.6, §8.7 (ratings), §14, R-GFT-01..08, R-PST-02, R-SEC-02. CONTRACT §C orders/invites/ratings/anonymise.
 
 Tasks

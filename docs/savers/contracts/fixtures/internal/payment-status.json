@@ -1,25 +1,25 @@
 {
   "response200Pending": {
-    "orderId": "cmxm7urfd000dhprf4orvgdaw",
-    "reference": "SV-TPBTX2",
+    "orderId": "cmxm8motr000dlurf55t2njkb",
+    "reference": "SV-0WR5J8",
     "status": "PENDING_PAYMENT",
     "failureReason": null
   },
   "response200Paid": {
-    "orderId": "cmxm7urfd000dhprf4orvgdaw",
-    "reference": "SV-TPBTX2",
+    "orderId": "cmxm8motr000dlurf55t2njkb",
+    "reference": "SV-0WR5J8",
     "status": "AWAITING_COLLECTION",
     "failureReason": null
   },
   "response200Expired": {
-    "orderId": "cmxm7urk7000jhprf6tg55mv6",
-    "reference": "SV-HHVMPC",
+    "orderId": "cmxm8moyq000jlurfy9nvtz17",
+    "reference": "SV-YKZQ46",
     "status": "PAYMENT_FAILED",
     "failureReason": "EXPIRED"
   },
   "response200Failed": {
-    "orderId": "cmxm7urms000mhprf2dmppjob",
-    "reference": "SV-6G3ENV",
+    "orderId": "cmxm8mp1a000mlurfot1njgzw",
+    "reference": "SV-TAWP3F",
     "status": "PAYMENT_FAILED",
     "failureReason": "DECLINED"
   }

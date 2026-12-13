@@ -33,6 +33,7 @@ fill in. Values are never written in this file or in `.env.example`. Generate se
 | Portal origin | svforb `PORTAL_ORIGIN` = the deployed Saveful-enterPrise origin, no trailing slash | Saveful-Business `EXPO_PUBLIC_PORTAL_ORIGIN` | Stripe onboarding returns to the wrong site; backup-card link broken |
 | Stripe account | svforb `STRIPE_SECRET_KEY` (`sk_…`) | saveful-app `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, Saveful-enterPrise `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_…` of the **same account and mode**: test with test, live with live) | card setup / payments fail ("No such setupintent") |
 | Stripe ephemeral key version (optional) | svforb `STRIPE_EPHEMERAL_KEY_API_VERSION` (unset = svforb's pinned Stripe API version) | the API version saveful-app's `@stripe/stripe-react-native` SDK expects | PaymentSheet refuses the customer / saved cards ("ephemeral key … API version") |
+| Gift / nominee links (optional) | svforb `SAVERS_INVITE_URL_BASE` (unset = `https://admin.saveful.app/savers`) | the host + path saveful-india-web serves its Savers link fallback on (W3), and saveful-app's deep-link config (A7) | shared links open a 404 page instead of the app |
 | sv1 admin key (existing) | sv1 `ADMIN_SERVICE_KEY` | india-web `SV1_ADMIN_SERVICE_KEY` | existing admin features |
 Key rotation: add a second key id for the same client in `INTERNAL_HMAC_KEYS` (e.g. `SV1_2026B`), switch the caller,
 then remove the old entry.
@@ -52,6 +53,7 @@ then remove the old entry.
 | `STRIPE_EPHEMERAL_KEY_API_VERSION` | svforb | S7 | Optional. Leave unset unless saveful-app's Stripe React Native SDK needs a different API version than svforb's pinned one (then set it to the SDK's version, e.g. `2026-06-24.dahlia`) |
 | `SAVERS_CODE_ENC_KEY` | svforb | S7 | Generate 32 bytes base64. **Never change** once orders exist (collection codes become unreadable) |
 | `SAVERS_CODE_HMAC_PEPPER` | svforb | S7 | Generate. **Never change** once orders exist |
+| `SAVERS_INVITE_URL_BASE` | svforb | S10a | Optional; unset = `https://admin.saveful.app/savers`. Set only if the gift/nominee landing moves (staging: the staging india-web host + `/savers`). No trailing slash needed |
 | `SAVERS_MASTER_DIR` | svforb | S6 | Dev machine only (path to this folder), read only by `npm run savers:contract:write` from the shell; never set when deployed |
 | `SVFORB_INTERNAL_BASE_URL`, `SVFORB_KEY_ID`, `SVFORB_HMAC_SECRET` | sv1 | V1 | From svforb (table above) |
 | `SVFORB_EVENTS_KEY_ID`, `SVFORB_EVENTS_HMAC_SECRET` | sv1 | V3 | From svforb `SV1_HMAC_KEY_ID` / `SV1_HMAC_SECRET` |
@@ -107,6 +109,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
 | S9b | `20261224090000_savers_closure_charges`: `site_closures` (unique `(siteId, localDate)`), `business_charge_recoveries`, `business_charge_collections` (unique `idempotencyKey`, `providerPaymentId`), `admin_tasks` (partial unique `admin_tasks_open_key` on `(type, ref)` where `OPEN`); `payouts.nettedMinor`, `business_charges.recoveredMinor` / `collectionId` + indexes; `RefundReason` gains `STOCK_GONE`; CHECKs on the new amounts; 5 enum types | see below |
 | S9a | `20261223090000_savers_refunds`: `refunds` (unique `providerRefundId`, `idempotencyKey`; indexes `(orderId, createdAt)`, `(status, updatedAt)`; CHECK amount > 0), `business_charges` (unique `refundId`; indexes `(organisationId, status, createdAt)`, `(orderId)`; CHECK amount ≥ 0); 3 enum types | see below |
@@ -178,6 +181,30 @@ S8c: no migration and no new environment variables. Deploy notes:
 - `savers-orders` queue gains a delayed `order.window_starting` job per site and window start (15 min before; push
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
+
+S10a rollback (run before S9c's; deploy the S9c build first). Orders keep the `fulfilmentType` and `giftState` the
+invites set (both columns predate S10a).
+```sql
+DROP TABLE item_ratings, collection_invites;
+DROP INDEX "savers_orders_fulfilmentType_status_collectionStart_idx";
+DROP TYPE "CollectionInviteKind", "CollectionInviteStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261226090000_savers_invites_ratings';
+```
+- S10a adds five internal routes for sv1 (HMAC + `X-Saveful-Consumer`; 404 while `SAVERS_ENABLED=false`):
+  `POST /internal/savers/orders/:publicId/invites`, `POST /internal/savers/invites/:inviteId/revoke`,
+  `GET /internal/savers/invites/resolve`, `POST /internal/savers/invites/accept`, `POST /internal/savers/invites/decline`.
+- Share links are `${SAVERS_INVITE_URL_BASE}/gift/{token}` and `/collect/{token}` (default base
+  `https://admin.saveful.app/savers`). saveful-india-web W3 must serve that path (fallback page) and the app's
+  universal/app links must open it. Only the SHA-256 of a token is stored: a lost link cannot be recovered, the
+  purchaser makes a new one.
+- `savers-orders` queue gains a repeatable job `order.gift_sweep` (every minute, job id `savers-order-gift-sweep`):
+  expires READY invites at `collectionEnd + no-show grace` (outbox `savers.gift.updated` EXPIRED for an unclaimed
+  gift on an order that was not cancelled) and sends one `savers.gift.reminder_due` per GIFT order still unclaimed
+  60 min before its window (only orders bought before that mark).
+- New outbox events `savers.gift.updated` (ACCEPTED, DECLINED, EXPIRED) and `savers.gift.reminder_due`: sv1 V5 must
+  accept them before `SAVERS_ENABLED` is on for consumers, or they pile up as `FAILED`.
+- Paying a checkout with `fulfilmentType GIFT` now sets `giftState UNCLAIMED`; redeeming an accepted gift sets
+  `giftState COLLECTED` (no extra event: `savers.order.collected` covers it).
 
 S9c rollback (run before S9b's; deploy the S9b build first). `AdminTaskType` keeps `DISPUTE_OPENED` (Postgres cannot
 drop an enum value; harmless to the S9b build).
@@ -311,4 +338,5 @@ PaymentIntents use separate charges and transfers (`transfer_group` = order refe
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
 expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and
 `savers transfer reversal failed` logs (S9a); `SAVERS_BUSINESS_CHARGE_FAILED` and open `admin_tasks` (S9b); `RECONCILIATION_MISMATCH`, a
-`reconciliation_runs` row `FAILED` or missing for yesterday, and `savers dispute opened` / `lost` logs (S9c).
+`reconciliation_runs` row `FAILED` or missing for yesterday, and `savers dispute opened` / `lost` logs (S9c);
+`Gift sweep:` warnings (an invite expiry or reminder failed; retried next minute) and `order.gift_sweep` job lag (S10a).

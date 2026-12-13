@@ -322,7 +322,7 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 | `POST /internal/savers/orders/:publicId/acknowledge-receipt` | After retailer fallback |
 | `POST /internal/savers/orders/:publicId/cancel` `{ reason? }` | C12.1 |
 | `GET /internal/savers/orders/:publicId/cancel-preview` | Eligibility + refund amount + cutoff time |
-| `POST /internal/savers/orders/:publicId/invites` `{ kind: "NOMINEE"\|"GIFT", recipientName?, message? }` | → `{ inviteId, url, token-less share text }` |
+| `POST /internal/savers/orders/:publicId/invites` `{ kind: "NOMINEE"\|"GIFT", recipientName?, message? }` | → `{ inviteId, kind, url, expiresAt }` (sv1 builds the share text around `url`; C.6) |
 | `POST /internal/savers/invites/:inviteId/revoke` | |
 | `GET /internal/savers/invites/resolve?token=` | Gift/nominee landing (C09) — price never returned for GIFT |
 | `POST /internal/savers/invites/accept` `{ token }` · `POST /internal/savers/invites/decline` `{ token }` | C09.1 / C09.2 |
@@ -406,6 +406,43 @@ authorisation for → 404.
   `SAVERS_ALREADY_COLLECTED`, `SAVERS_NO_SHOW_FINAL`, `SAVERS_ORDER_CANCELLED`, `SAVERS_ORDER_REFUNDED`). The refund is
   sent after the cancel commits; `savers.order.refunded` follows when the provider confirms it (usually at once,
   otherwise by webhook). Units go back on sale while the listing still sells and its window has not ended.
+
+**C.6 Invites: nominees and gifts (S10a; R-GFT-01..08).** HMAC + `X-Saveful-Consumer` (required on every route).
+A link is `https://admin.saveful.app/savers/gift/{token}` (GIFT) or `…/savers/collect/{token}` (NOMINEE); the token is 32
+random bytes, base64url (43 chars), stored only hashed. An order has at most one open invite.
+- **`POST /internal/savers/orders/:publicId/invites`** `{ kind, recipientName? (GIFT: required, 1–80), message? (≤ 150) }`
+  → 201 `{ inviteId, kind, url, expiresAt }`. Purchaser only (others 404). No Idempotency-Key (a retry makes a new link and
+  revokes the previous one). Revokes any previous invite and the access it gave, then switches the order (R-GFT-08):
+  `fulfilmentType` = `GIFT` or `NOMINATED_COLLECTOR`; `giftState` = `UNCLAIMED` for a gift, `REASSIGNED` when a gift
+  becomes a nominee. Allowed while the order awaits collection, is not fully refunded and its collection deadline
+  (window end or approved late time) has not passed; otherwise the C.4 state errors (409 `SAVERS_ALREADY_COLLECTED`,
+  `SAVERS_NO_SHOW_FINAL`, `SAVERS_ORDER_CANCELLED`, `SAVERS_ORDER_REFUNDED`, `SAVERS_NOT_IN_WINDOW` after the deadline).
+  `expiresAt` = collection end + the order's no-show grace.
+- **`POST /internal/savers/invites/:inviteId/revoke`** → 200 `{ inviteId, status }`. Purchaser only (others 404). Ends an
+  open invite, or the order's latest declined one ("Collect it myself"): `status` `REVOKED`, the holder loses access, the
+  purchaser can collect again, `fulfilmentType` = `SELF_COLLECT` (a gift's `giftState` = `CANCELLED`). An invite already
+  ended returns its current status. Order no longer collectable → the C.4 state errors.
+- **`GET /internal/savers/invites/resolve?token=`** (C09) → 200 `{ inviteId, kind, status, senderName, recipientName,
+  message, orderReference, collectionStart, collectionEnd, siteTimezone, expiresAt, site { name, businessName, address,
+  lat, lng, collectionInstructions }, lines [{ name, quantity, kind, foodType, categoryKey, allergens,
+  mayContainAllergens, dietary, foodDateType, foodDate }] }`. **No price or money field, for either kind** (R-GFT-03:
+  "Already paid for" is app copy). `senderName` = the purchaser's first name (null if unknown); `status` is `READY`, or
+  `ACCEPTED` when the caller already accepted it (then it works even after collection).
+- **`POST /internal/savers/invites/accept`** `{ token }` → 200 `{ orderId, role: "NOMINEE"|"GIFT_RECIPIENT" }`; the same
+  consumer again → the same 200. The caller gets a collection authorisation. Gift: only the recipient may collect from
+  now on (the purchaser cannot swipe), the recipient is the food recipient (R-GFT-07), `giftState` = `ACCEPTED`, event
+  `savers.gift.updated`. Nominee: purchaser and nominee may both collect. The order detail/status routes then work for
+  the caller with `orderId`.
+- **`POST /internal/savers/invites/decline`** `{ token }` → 200 `{ inviteId, status: "DECLINED" }` (a repeat → the same
+  200). Before acceptance only. Gift: `giftState` = `DECLINED`, event `savers.gift.updated`; the purchaser can resend (new
+  invite) or collect it themself (revoke). Nominee: nothing else changes.
+- Errors for resolve / accept / decline: 404 `SAVERS_INVITE_INVALID` (unknown, revoked or declined link; the purchaser's
+  own link; the order cancelled, collected, no-show or fully refunded), 410 `SAVERS_INVITE_EXPIRED` (past `expiresAt`),
+  409 `SAVERS_INVITE_ALREADY_CLAIMED` (someone else accepted it; also decline after the caller accepted). The app shows
+  "This gift is no longer available." for all three (R-GFT-04).
+- `giftState` on an order: `UNCLAIMED` (paid gift, or new gift invite) → `ACCEPTED` → `COLLECTED`; or `DECLINED`,
+  `EXPIRED` (unclaimed at `expiresAt`), `CANCELLED` (purchaser revoked the gift), `REASSIGNED` (switched to a nominee).
+  Reminder `savers.gift.reminder_due` once per gift order still unclaimed 60 min before the window (R-GFT-06).
 
 **C.1 Discovery details (S6).** Every `/internal/savers/*` route: HMAC headers (ARCHITECTURE §4), `@InternalClient('SV1')`,
 404 while `SAVERS_ENABLED` is off; any auth failure is 401 `INTERNAL_AUTH_INVALID`. Never cached by svforb.
@@ -507,7 +544,7 @@ Envelope: `{ "eventId": "uuid", "type": "…", "occurredAt": "…", "version": 1
 | `savers.order.cancelled` | orderId, purchaserRef, by: CONSUMER\|BUSINESS\|ADMIN, reason (null when none given), refundMinor | Push (store closed and refunded / cancelled) |
 | `savers.order.refunded` | orderId, purchaserRef, refundMinor, totalRefundedMinor, partial (sent when the provider confirms the refund; a failed refund sends nothing) | Push "Refund processed"; adjust savings |
 | `savers.issue.updated` | issueId, orderId, purchaserRef, status, resolution?, refundMinor? | Push "Problem report outcome" |
-| `savers.gift.updated` | orderId, purchaserRef, recipientRef?, state | Push to purchaser (accepted/declined/collected/expired) |
+| `savers.gift.updated` | orderId, purchaserRef, recipientRef?, state | Push to purchaser (accepted/declined/expired). Sent for `ACCEPTED` and `DECLINED` (with `recipientRef`, the consumer who acted) and `EXPIRED` (no `recipientRef`; not for a cancelled order). Collection is told by `savers.order.collected` (no `COLLECTED` gift event; S10a) |
 | `savers.gift.reminder_due` | orderId, purchaserRef | Push unclaimed reminder |
 | `savers.listing.published` | listingId (listing public id), siteRef (`"site_" + id`, §A), orgId, lat, lng, categoryKey, foodType, kind, saverPriceMinor, referencePriceMinor, collectionStart, collectionEnd, siteTimezone, isRelist, isNewRetailer | Discovery notification matcher |
 | `savers.listing.restocked` | same fields as `savers.listing.published` (emitted when remaining goes 0 → >0 on a LIVE listing) | "Back in stock" matcher |
