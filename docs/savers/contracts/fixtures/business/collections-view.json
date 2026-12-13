@@ -1,0 +1,64 @@
+{
+  "response200": {
+    "siteTimezone": "Australia/Melbourne",
+    "justCollected": [],
+    "awaiting": [
+      {
+        "windowStart": "2026-11-30T04:00:00.000Z",
+        "windowEnd": "2026-11-30T06:00:00.000Z",
+        "orders": [
+          {
+            "orderId": "cmxm33khq0002durfxiyvuxjz",
+            "shortRef": "#X9JF",
+            "lines": [
+              {
+                "name": "Bakery Bag",
+                "quantity": 2
+              }
+            ],
+            "paymentStatus": "PAID",
+            "giftOrNominee": false
+          },
+          {
+            "orderId": "cmxm33kiu0004durfbf7yrhup",
+            "shortRef": "#8VMZ",
+            "lines": [
+              {
+                "name": "Bakery Bag",
+                "quantity": 1
+              }
+            ],
+            "paymentStatus": "PAID",
+            "giftOrNominee": false
+          }
+        ]
+      },
+      {
+        "windowStart": "2026-11-30T06:00:00.000Z",
+        "windowEnd": "2026-11-30T07:00:00.000Z",
+        "orders": [
+          {
+            "orderId": "cmxm33kjk0006durflkmgkhw2",
+            "shortRef": "#4WJC",
+            "lines": [
+              {
+                "name": "Bread Bag",
+                "quantity": 3
+              }
+            ],
+            "paymentStatus": "PAID",
+            "giftOrNominee": false
+          }
+        ]
+      }
+    ],
+    "afterWindow": {
+      "inGrace": [],
+      "noShows": []
+    },
+    "counts": {
+      "awaitingOrders": 3,
+      "itemsToPrepare": 6
+    }
+  }
+}

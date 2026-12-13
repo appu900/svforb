@@ -3,7 +3,7 @@
     "reason": "sv1 outage fixed"
   },
   "response200": {
-    "id": "0e289257-6e22-4fa8-a165-8e2661b5e2c4",
+    "id": "19d42e2b-9648-4f34-b733-976514f377f6",
     "type": "savers.listing.published",
     "status": "PENDING",
     "attempts": 0,

@@ -201,6 +201,25 @@ B.3 details (added in S5, additive):
 - `POST /savers/orders/:orderId/allow-late` `{ minutes: 15|30|60 }` (B11.1)
 - No customer PII in any of these responses (R-COL-11).
 
+**B.5 details (S8a).** Business JWT; `SAVERS_ENABLED` off → 404; a site outside the caller's reach → 404
+`SAVERS_FORBIDDEN_SITE`; view-only on a write → 403 `SAVERS_VIEW_ONLY`. Never cached. `orderId` is the order public id;
+`shortRef` is `#` + the last 4 of the order reference.
+- **View** (`GET /savers/collections`): `date` = local date at the site (default today there); covers paid orders whose
+  window starts that day. `justCollected`: collected in the last 30 min. `awaiting`: grouped by window, only while
+  the order can still be redeemed (now ≤ `lateUntil` or window end). `inGrace`: past that, `graceEndsAt` = deadline +
+  the market's no-show grace. `noShows`: marked no-show. `counts` cover every awaiting order of the day.
+- **Verify code** (B13, R-COL-03) `{ siteId, code: "6 digits" }` → 200 `{ orderId, shortRef, lines, paymentStatus,
+  giftOrNominee, collectionStart, collectionEnd, lateUntil }`. Verifying never redeems. Errors: 400
+  `SAVERS_CODE_INVALID`; 400 `SAVERS_CODE_WRONG_SITE` (live code for another site of the same business); 429
+  `SAVERS_CODE_LOCKED { lockedUntil }` (5 invalid or wrong-site codes in 10 min lock the site's code entry for 15 min);
+  a matched order not redeemable now → its state error (409, see C.4).
+- **Handover** (B14 "Hand over food", R-COL-04) `{ siteId }` + `Idempotency-Key` (uuid, required) → 200 `{ status:
+  "COLLECTED", collectedAt }`; does not need a prior verify; method `RETAILER_CODE`, so the food recipient is asked to
+  acknowledge receipt (C.4). State errors as C.4; an order of another site → 404 `SAVERS_FORBIDDEN_SITE`.
+- **Allow late** (B11.1, R-ORD-31) `{ minutes: 15|30|60 }` → 200 `{ orderId, lateUntil }`, `lateUntil` = later of now
+  and window end + minutes. Only extends: an order already allowed at least that late returns its current
+  `lateUntil`. Awaiting orders only; otherwise the state error (409).
+
 ### B.6 Issues (B24) and recalls
 - `GET /savers/issues?status=OPEN|RESOLVED&siteId=` → `{ id, orderShortRef, lines, reason, details, photoUrls,
   reportedAt, proposedRefundMinor, status, businessReply }`
@@ -336,6 +355,23 @@ overlap of the lines' windows. Errors (`details` in braces):
   paginated: a consumer's own saved cards, newest first as the provider lists them; `[]` before the first checkout).
   **`DELETE /internal/savers/payment-methods/:id`** → 204; an id that is not one of the caller's cards → 404.
 
+**C.4 Collection (S8a).** HMAC + `X-Saveful-Consumer`. An order the consumer neither bought nor holds a collection
+authorisation for → 404.
+- **`GET /internal/savers/orders/:publicId/status`** → 200 `{ orderId, status, canSwipeNow, collectionStart,
+  collectionEnd, lateUntil, collectedAt, redemptionMethod: CONSUMER_SWIPE|RETAILER_CODE|null, receiptAckState:
+  NOT_REQUIRED|PENDING|ACKNOWLEDGED }`. `canSwipeNow`: awaiting collection, not fully refunded, the caller holds an
+  active authorisation, and now is within window start → `lateUntil` or window end.
+- **`POST /internal/savers/orders/:publicId/redeem`** (consumer swipe, R-COL-01/05) + `Idempotency-Key` (uuid,
+  required) → 200 `{ status: "COLLECTED", collectedAt }`. Exactly one of any concurrent swipes and staff handovers
+  wins; a retry of the winning swipe with the same key returns the same 200. Everyone else gets the order's actual
+  state: 409 `SAVERS_ALREADY_COLLECTED { collectedAt, method }`, 409 `SAVERS_NO_SHOW_FINAL`, 409
+  `SAVERS_ORDER_CANCELLED`, 409 `SAVERS_ORDER_REFUNDED`, 409 `SAVERS_NOT_IN_WINDOW { collectionStart, collectionEnd,
+  lateUntil }`; 403 `SAVERS_NOT_AUTHORISED_COLLECTOR` (the caller's authorisation was revoked).
+- **`POST /internal/savers/orders/:publicId/acknowledge-receipt`** + `Idempotency-Key` (uuid, required) → 200
+  `{ receiptAckState: "ACKNOWLEDGED" }`; only the food recipient (the accepted gift recipient, else the purchaser);
+  idempotent. Others related to the order → 403 `SAVERS_NOT_AUTHORISED_COLLECTOR`; nothing to acknowledge (not a
+  staff handover) → 409 `SAVERS_RECEIPT_ACK_NOT_REQUIRED { status, redemptionMethod }`.
+
 **C.1 Discovery details (S6).** Every `/internal/savers/*` route: HMAC headers (ARCHITECTURE §4), `@InternalClient('SV1')`,
 404 while `SAVERS_ENABLED` is off; any auth failure is 401 `INTERNAL_AUTH_INVALID`. Never cached by svforb.
 - **Buyable now** (the only offers ever returned, R-DSC-04): status `LIVE`, `availableFrom` passed, `collectionEnd` not
@@ -430,7 +466,7 @@ Envelope: `{ "eventId": "uuid", "type": "…", "occurredAt": "…", "version": 1
 | Type | `data` | sv1 action |
 |---|---|---|
 | `savers.order.paid` | orderId, reference, purchaserRef, fulfilmentType, siteName, lines[{lineId, name, quantity, kind, foodType, categoryKey, referencePriceMinor, unitPriceMinor, netWeightKg, productId, foodDateType, foodDate}], totalMinor, savingMinor, currency, collectionStart, collectionEnd, siteTimezone, receipt{businessName, abn, gstMinor, gstRegistered} | Push "Order confirmed", receipt email, expected savings, schedule "collection opening soon" |
-| `savers.order.collected` | orderId, purchaserRef, foodRecipientRef, collectorRef, method: CONSUMER_SWIPE\|RETAILER_CODE, collectedAt, currency, totalMinor, savingMinor, lines[same fields as `paid`], receiptAckRequired (true only for RETAILER_CODE) | Savings record; My Kitchen auto-add (if not receiptAckRequired); C11 state; notify purchaser if gift |
+| `savers.order.collected` | orderId, purchaserRef, foodRecipientRef, collectorRef (null for a staff handover), method: CONSUMER_SWIPE\|RETAILER_CODE, collectedAt, currency, totalMinor, savingMinor, lines[same fields as `paid`], receiptAckRequired (true only for RETAILER_CODE) | Savings record; My Kitchen auto-add (if not receiptAckRequired); C11 state; notify purchaser if gift |
 | `savers.order.receipt_acknowledged` | orderId, foodRecipientRef | My Kitchen auto-add (after fallback) |
 | `savers.order.no_show` | orderId, purchaserRef | Push "No-show" |
 | `savers.order.cancelled` | orderId, purchaserRef, by: CONSUMER\|BUSINESS\|ADMIN, reason, refundMinor | Push (store closed and refunded / cancelled) |
@@ -484,7 +520,7 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 `SAVERS_DELIVERY_NOT_SUPPORTED`, `SAVERS_PAYMENT_FAILED`, `SAVERS_RESERVATION_EXPIRED`, `SAVERS_IDEMPOTENCY_CONFLICT`,
 `SAVERS_NOT_IN_WINDOW`, `SAVERS_ALREADY_COLLECTED`, `SAVERS_ORDER_CANCELLED`, `SAVERS_ORDER_REFUNDED`,
 `SAVERS_NO_SHOW_FINAL`, `SAVERS_NOT_AUTHORISED_COLLECTOR`, `SAVERS_CODE_INVALID`, `SAVERS_CODE_WRONG_SITE`,
-`SAVERS_CODE_LOCKED`, `SAVERS_CANCEL_TOO_LATE`, `SAVERS_INVITE_INVALID`, `SAVERS_INVITE_EXPIRED`,
+`SAVERS_CODE_LOCKED` (429), `SAVERS_RECEIPT_ACK_NOT_REQUIRED` (409), `SAVERS_CANCEL_TOO_LATE`, `SAVERS_INVITE_INVALID`, `SAVERS_INVITE_EXPIRED`,
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
 `SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).

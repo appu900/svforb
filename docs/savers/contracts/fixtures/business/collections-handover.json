@@ -1,0 +1,15 @@
+{
+  "response200": {
+    "status": "COLLECTED",
+    "collectedAt": "2026-11-30T04:30:00.000Z"
+  },
+  "response409AlreadyCollected": {
+    "statusCode": 409,
+    "code": "SAVERS_ALREADY_COLLECTED",
+    "message": "This order has already been collected.",
+    "details": {
+      "collectedAt": "2026-11-30T04:30:00.000Z",
+      "method": "RETAILER_CODE"
+    }
+  }
+}

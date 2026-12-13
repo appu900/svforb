@@ -344,8 +344,9 @@ SPEC §8.2, §8.3, §8.4 (no-show), §8.5 (payout), R-COL-01..11, R-ORD-30/31, R
 B13, B14, B15; consumer C10/C11 via internal API.
 
 Tasks
-0. Prisma (moved here because S8 writes them first): `FoodOutcome`, `Payout` (`orderId` unique, `kind
-   TRANSFER|REVERSAL`, `status PROCESSING|PAID|FAILED`, `amountMinor`, `providerTransferId`, `attempts`),
+0. Prisma (moved here because S8 writes them first): `FoodOutcome`, `Payout` (`kind PAYOUT|REVERSAL`,
+   `status PENDING|PROCESSING|PAID|FAILED`, one `PAYOUT` per order (partial unique on `orderId`), `amountMinor`,
+   `idempotencyKey` and `providerTransferId` unique, `attempts`; ARCHITECTURE/SPEC model, corrected 2026-12-13),
    `LedgerEntry`, `ConsumerFlag`. S9 and S11 only add columns to them.
 1. Business endpoints (CONTRACT B.5): collections view (site tz day boundaries; just collected = last 30 min),
    preparation summary, verify-code (site-scoped, attempts counter in Redis per `site:{id}` 5/10 min → lock 15 min,

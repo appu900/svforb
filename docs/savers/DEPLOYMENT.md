@@ -97,6 +97,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S8a | `20261221090000_savers_collections`: `food_outcomes` (unique `(sourceType, sourceId, pathway)`; CHECK units ≥ 0), `payouts` (unique `idempotencyKey`, `providerTransferId`; partial unique `payouts_order_payout_key` on `orderId` where `kind = PAYOUT`; CHECK amount > 0), `ledger_entries`, `consumer_flags` (CHECK count ≥ 0); `savers_orders.redemptionIdempotencyKey` + index `(siteId, collectedAt)`; 6 enum types | see below |
 | S7b | `20261220090000_savers_payments`: `savers_orders.paymentFailureReason` (new enum `PaymentFailureReason`), partial unique index `collection_codes_site_active_key` on `(siteId, codeHash)` where `ACTIVE` | see below |
 | S6 | `20261218090000_savers_internal_api`: `consumers` (unique `consumerRef`) | see below |
 | S5 | `20261217090000_savers_listings`: `savers_listings` (GIST index on `location`, partial index on LIVE rows, CHECKs on quantities, prices and window), `listing_declarations`, `listing_events`, `outbox_events` | see below |
@@ -151,6 +152,21 @@ retries (the order stays `PENDING_PAYMENT` and then expires; set them and the re
 confirms it). New routes: `POST /internal/savers/orders/:publicId/payment-status`, `GET` and
 `DELETE /internal/savers/payment-methods[/:id]` (HMAC, sv1). Late payment after expiry with the offer gone is refunded
 in full automatically (order `PAYMENT_FAILED` / `STOCK_GONE`); watch the logs for `savers late payment refunded`.
+
+S8a rollback (run before S7b's; deploy the S7b build first):
+```sql
+DROP TABLE consumer_flags, ledger_entries, payouts, food_outcomes;
+DROP INDEX "savers_orders_siteId_collectedAt_idx";
+ALTER TABLE savers_orders DROP COLUMN "redemptionIdempotencyKey";
+DROP TYPE "OutcomePathway", "WeightBasis", "PayoutKind", "PayoutStatus", "ConsumerFlagReason", "ConsumerFlagStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261221090000_savers_collections';
+```
+S8a: no new environment variables or queues. Collected orders get `payoutState = PENDING`; nothing transfers money
+until S8b's payout worker is deployed. Code-entry attempts use Redis keys `savers:code-attempts:site:{id}` (10 min)
+and `savers:code-lock:site:{id}` (15 min). New routes: `GET /savers/collections`, `GET /savers/collections/preparation`,
+`POST /savers/collections/verify-code`, `POST /savers/orders/:orderId/handover`, `POST /savers/orders/:orderId/allow-late`
+(business JWT) and `GET /internal/savers/orders/:publicId/status`, `POST …/redeem`, `POST …/acknowledge-receipt`
+(HMAC, sv1); all 404 while `SAVERS_ENABLED=false`.
 
 S7 rollback (run before S6's; deploy the S6 build first):
 ```sql
