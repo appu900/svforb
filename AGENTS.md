@@ -6,8 +6,9 @@ Serves the Saveful-Business app, the Saveful-enterPrise portal, sv1 (internal HM
 
 ## Current work: Saveful Savers
 - Start every Savers session with `docs/savers/BASE_PROMPT.md`, then the milestone you were given in
-  `docs/savers/MILESTONES.md` (S0–S15). Portal-owned tasks [P → PBn] are built here by the Saveful-enterPrise engineer from
-  `docs/savers/PORTAL_MILESTONES.md` (PB0–PB3). Basir skips them and provides the named foundation services they call.
+  `docs/savers/MILESTONES.md` (S0–S16 + PB1–PB3, the portal endpoints). All svforb backend is Basir's.
+  Every milestone ends with an API handoff for the frontend teams (`docs/savers/API_HANDOFF.md`): Swagger
+  decorators, `api/<milestone>.md` in the master folder, fixtures regenerated.
 - Binding docs: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.md`, `TESTING.md`. Never invent API fields.
 - Master copies live in `~/Documents/saveful/savers-milestones/` — edit there, then run its `scripts/sync-docs.sh`.
 - Sell More is **not** in scope (`docs/savers/SELL_MORE_LATER.md`); only the shared foundations are built now.

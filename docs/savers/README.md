@@ -29,7 +29,8 @@ saveful-india-web (D04).
 | `NEEDS_FROM_OTHERS.md` | Every external input (keys, accounts, decisions, copy, art) and the milestone it blocks |
 | `milestones/1-svforb.md` | S0–S16 (Basir); S16 = module billing per client answers |
 | `milestones/2-saveful-business.md` | BA0–BA10 (frontend team) |
-| `milestones/3-saveful-enterprise.md` | PB0–PB3 (svforb, portal-owned) + PF0–PF6 (portal): one engineer |
+| `milestones/3-saveful-enterprise.md` | PF0–PF6: portal screens (frontend only; its svforb endpoints PB1–PB3 are in `1-svforb.md`) |
+| `API_HANDOFF.md` · `api/` | How each backend milestone is handed to frontend: Swagger + `api/<id>.md` note + fixtures; handoff map |
 | `milestones/4-sv1.md` | V0–V8 (Basir) |
 | `milestones/5-saveful-app.md` | A0–A10 (frontend team) |
 | `milestones/6-saveful-india-web.md` | W0–W4 (D04 only: no business analytics) |
@@ -39,9 +40,8 @@ saveful-india-web (D04).
 
 ## Build order (agreed)
 ```
-1. svforb S0–S15        (Basir; local Docker + PostGIS; skips the [P] tasks)
-   Saveful-enterPrise PB0–PB3 + PF0–PF6  (one engineer: portal backend inside svforb + portal UI, like india-web;
-                          API first, then screen; order in 3-saveful-enterprise.md "Order of work")
+1. svforb S0–S16 + PB1–PB3  (Basir: ALL svforb backend, incl. portal endpoints; API handoff after each)
+   Saveful-enterPrise PF0–PF6  (frontend only: screens + connect; starts with PF0, then follows the handoffs)
 2. Saveful-Business BA0–BA10   (starts after S5; consumer orders via `npm run savers:dev-fixtures`)
 3. sv1 V0–V8            (Basir; after S6)
 4. saveful-app A0–A10   (after V1; native build in A0)
@@ -56,7 +56,7 @@ The earliest point for an end-to-end demo: S8 + V4 + A6 (buy → swipe → busin
 
 ## Decisions taken (from Basir's answers)
 svforb owns listings, orders, payments; sv1 is a BFF over HMAC with outbox events. Stripe Connect Express, separate
-charges and transfers, payout on collection/no-show. Portal: backend + frontend owned by one engineer. Scope: Savers +
+charges and transfers, payout on collection/no-show. All backend (svforb + sv1) is Basir's; frontend teams build screens and connect via API handoffs (`API_HANDOFF.md`). Scope: Savers +
 7 shared foundations; Sell More later. Analytics D04 uses a svforb internal analytics API + Mongo engagement. My Savings =
 new C13 screen in Track. Docs: master folder + per-repo copies; AGENTS.md + CLAUDE.md pointer per repo.
 
