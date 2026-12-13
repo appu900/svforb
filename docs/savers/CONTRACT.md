@@ -304,6 +304,23 @@ Checkout request/response:
 ```
 `expectedTotalMinor` ≠ server total → 409 `SAVERS_PRICE_CHANGED` with the new total (R-ORD-06).
 
+**C.2 Checkout details (S7a).** Headers: HMAC + `X-Saveful-Consumer` (required; missing → 401 `INTERNAL_AUTH_INVALID`)
++ `Idempotency-Key` (uuid, required; missing or not a uuid → 400). The key is per consumer; same key + same body →
+the same `201` (same order, same `clientSecret`); same key + different body → 409 `SAVERS_IDEMPOTENCY_CONFLICT`.
+`lines`: 1–10, each `listingId` once, `quantity` 1–99, all at `siteRef`'s shop. The order's collection window is the
+overlap of the lines' windows. Errors (`details` in braces):
+- 400: validation; `SAVERS_TERMS_REQUIRED { termsVersion }` (`termsAccepted` false); `SAVERS_DELIVERY_NOT_SUPPORTED`;
+  `SAVERS_INCOMPATIBLE_LINES` (another shop, or windows do not overlap).
+- 409: `SAVERS_INSUFFICIENT_STOCK { listingId, available }` (sold out or fewer left than asked);
+  `SAVERS_LISTING_NOT_AVAILABLE { listingId }` (unknown, not live, not yet on sale, ended, shop or market not live);
+  `SAVERS_PURCHASE_LIMIT { listingId, limit, alreadyBought }` (listing `maxPerCustomer`, else the market default when
+  purchase limits are on; counts this consumer's unpaid, paid, collected and no-show orders);
+  `SAVERS_PRICE_CHANGED { totalMinor }`.
+- 503 `SAVERS_PAYMENT_FAILED`: the payment provider could not create the payment. The order and its reservation are
+  kept until `reservationExpiresAt`; retry with the **same** Idempotency-Key to get the payment sheet.
+- `payment.provider` is `STRIPE` when deployed (fixtures show `FAKE`, the test provider). `merchantCountry` = the
+  shop's market code. `reservationExpiresAt` = now + the market's reservation TTL (AU 10 min).
+
 **C.1 Discovery details (S6).** Every `/internal/savers/*` route: HMAC headers (ARCHITECTURE §4), `@InternalClient('SV1')`,
 404 while `SAVERS_ENABLED` is off; any auth failure is 401 `INTERNAL_AUTH_INVALID`. Never cached by svforb.
 - **Buyable now** (the only offers ever returned, R-DSC-04): status `LIVE`, `availableFrom` passed, `collectionEnd` not

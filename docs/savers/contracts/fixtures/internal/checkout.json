@@ -1,9 +1,9 @@
 {
   "request": {
-    "siteRef": "site_12",
+    "siteRef": "site_1",
     "lines": [
       {
-        "listingId": "ckx1listing",
+        "listingId": "cmxm0v72u0000dxrfgk9shn3r",
         "quantity": 1
       }
     ],
@@ -13,17 +13,17 @@
     "expectedTotalMinor": 600
   },
   "response201": {
-    "orderId": "ckx1order",
-    "reference": "SV-7K4D2Q",
+    "orderId": "cmxm0v73l0001dxrfaj8uxnkw",
+    "reference": "SV-K29SEQ",
     "totalMinor": 600,
     "currency": "AUD",
     "savingMinor": 1200,
-    "reservationExpiresAt": "2026-11-30T01:10:00Z",
+    "reservationExpiresAt": "2026-11-30T00:10:00.000Z",
     "payment": {
-      "provider": "STRIPE",
-      "clientSecret": "pi_test_secret_fixture",
-      "customerId": "cus_fixture",
-      "ephemeralKeySecret": "ek_test_fixture",
+      "provider": "FAKE",
+      "clientSecret": "pi_fake_2_secret_fake",
+      "customerId": "cus_fake_1",
+      "ephemeralKeySecret": "ek_fake_cus_fake_1_1",
       "merchantCountry": "AU"
     }
   },
@@ -32,7 +32,29 @@
     "code": "SAVERS_PRICE_CHANGED",
     "message": "The price has changed.",
     "details": {
-      "totalMinor": 700
+      "totalMinor": 600
+    }
+  },
+  "response409IdempotencyConflict": {
+    "statusCode": 409,
+    "code": "SAVERS_IDEMPOTENCY_CONFLICT",
+    "message": "This request key was already used for a different request."
+  },
+  "response409InsufficientStock": {
+    "statusCode": 409,
+    "code": "SAVERS_INSUFFICIENT_STOCK",
+    "message": "Not enough stock available.",
+    "details": {
+      "listingId": "cmxm0v7wr000odxrfe9cycq3s",
+      "available": 5
+    }
+  },
+  "response409NotAvailable": {
+    "statusCode": 409,
+    "code": "SAVERS_LISTING_NOT_AVAILABLE",
+    "message": "This offer is no longer available.",
+    "details": {
+      "listingId": "cmxm0v7yv000pdxrf8u1ljoh6"
     }
   }
 }

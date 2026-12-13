@@ -32,6 +32,7 @@ fill in. Values are never written in this file or in `.env.example`. Generate se
 | svforb public URL | svforb `SAVERS_PUBLIC_API_URL` (prod `https://s4b.saveful.app/api/v1`) | sv1 and india-web `SVFORB_INTERNAL_BASE_URL`; Saveful-enterPrise `NEXT_PUBLIC_API_BASE_URL`; Saveful-Business `EXPO_PUBLIC_API_BASE_URL` (non-prod builds) | Stripe return links and clients hit the wrong server |
 | Portal origin | svforb `PORTAL_ORIGIN` = the deployed Saveful-enterPrise origin, no trailing slash | Saveful-Business `EXPO_PUBLIC_PORTAL_ORIGIN` | Stripe onboarding returns to the wrong site; backup-card link broken |
 | Stripe account | svforb `STRIPE_SECRET_KEY` (`sk_…`) | saveful-app `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, Saveful-enterPrise `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_…` of the **same account and mode**: test with test, live with live) | card setup / payments fail ("No such setupintent") |
+| Stripe ephemeral key version (optional) | svforb `STRIPE_EPHEMERAL_KEY_API_VERSION` (unset = svforb's pinned Stripe API version) | the API version saveful-app's `@stripe/stripe-react-native` SDK expects | PaymentSheet refuses the customer / saved cards ("ephemeral key … API version") |
 | sv1 admin key (existing) | sv1 `ADMIN_SERVICE_KEY` | india-web `SV1_ADMIN_SERVICE_KEY` | existing admin features |
 Key rotation: add a second key id for the same client in `INTERNAL_HMAC_KEYS` (e.g. `SV1_2026B`), switch the caller,
 then remove the old entry.
@@ -48,6 +49,7 @@ then remove the old entry.
 | `PLATFORM_ADMIN_BOOTSTRAP_SECRET` | svforb | S0 | Generate; use once to create the first platform admin, then unset |
 | `INTERNAL_HMAC_KEYS` | svforb | S6 | Generate one secret per client (≥ 16 characters; entries with a shorter secret or an unknown `client` are ignored and logged by key id); give each to the other repo (table above). Unset → every `/internal/*` call is 401 |
 | `SV1_EVENTS_URL`, `SV1_HMAC_KEY_ID`, `SV1_HMAC_SECRET` | svforb | S6 | URL from sv1's deployment (full `https://…/api/internal/savers/events`; the signature covers its path); key id you choose (e.g. `SVFORB_2026A`); secret generated, shared with sv1. Any of the three unset → outbox rows stay `PENDING` (one warning logged) and go out once set |
+| `STRIPE_EPHEMERAL_KEY_API_VERSION` | svforb | S7 | Optional. Leave unset unless saveful-app's Stripe React Native SDK needs a different API version than svforb's pinned one (then set it to the SDK's version, e.g. `2026-06-24.dahlia`) |
 | `SAVERS_CODE_ENC_KEY` | svforb | S7 | Generate 32 bytes base64. **Never change** once orders exist (collection codes become unreadable) |
 | `SAVERS_CODE_HMAC_PEPPER` | svforb | S7 | Generate. **Never change** once orders exist |
 | `SAVERS_MASTER_DIR` | svforb | S6 | Dev machine only (path to this folder), read only by `npm run savers:contract:write` from the shell; never set when deployed |
@@ -86,6 +88,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 
 | Milestone | Migration | Rollback |
 |---|---|---|
+| S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
 | S6 | `20261218090000_savers_internal_api`: `consumers` (unique `consumerRef`) | see below |
 | S5 | `20261217090000_savers_listings`: `savers_listings` (GIST index on `location`, partial index on LIVE rows, CHECKs on quantities, prices and window), `listing_declarations`, `listing_events`, `outbox_events` | see below |
 | S4 | `20261216090000_savers_activation_payments`: `savers_activations`, `savers_sites`, `payout_accounts`, `payment_records`, `business_payment_methods`; `stripe_webhook_events.source` (default `BILLING`), unique key moved from `(stripeEventId)` to `(source, stripeEventId)` | see below |
@@ -124,6 +127,19 @@ nudge after each outbox insert. The dispatcher sends `PENDING`/`FAILED` rows to 
 first deploy once the three `SV1_*` variables are set; sv1 must be able to receive them (V3) or they will go `DEAD` and
 need a replay (`POST /admin/savers/outbox/:eventId/replay`). New routes: `/internal/savers/*` (HMAC, sv1) and
 `/admin/savers/outbox/:id/replay` (platform admin), both 404 while `SAVERS_ENABLED=false`.
+
+S7 rollback (run before S6's; deploy the S6 build first):
+```sql
+DROP TABLE collection_authorisations, collection_codes, stock_reservations, order_events, savers_order_lines, savers_orders;
+DROP TYPE "SaversOrderStatus", "FulfilmentType", "OrderRefundState", "OrderIssueState", "OrderPayoutState",
+  "ReceiptAckState", "GiftState", "RedemptionMethod", "OrderActorType", "StockReservationStatus",
+  "CollectionCodeStatus", "CollectionHolderType", "CollectionAuthorisationStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261219090000_savers_orders';
+```
+Any listing with units held by a dropped order keeps them in `savers_listings."quantityReserved"`; before release
+there are none. S7a adds `POST /internal/savers/checkout` (HMAC, sv1; 404 while `SAVERS_ENABLED=false`). Stripe:
+PaymentIntents use separate charges and transfers (`transfer_group` = order reference, metadata `orderId`,
+`reference`); consumer Stripe customers carry only `metadata.consumerRef` (no name or email).
 
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
