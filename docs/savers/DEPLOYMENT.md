@@ -106,9 +106,33 @@ Unchanged existing variables (DB, Redis, Firebase, SMTP, AWS, Stripe secret key,
 Applied with `prisma migrate deploy` (never `migrate dev`/`reset`), in order. Rollback SQL is only for a failed
 release before any real data exists; otherwise roll back by turning the flags off.
 
+**Production migration safety (no data loss, nothing else affected).** Every svforb migration from
+`20261213120000_savers_markets_fees_verification` onwards is additive, and `npm run migrations:check` (part of the gate)
+fails the build otherwise. What reaches existing production tables is only: new nullable / defaulted columns
+(`organisations.timezone`, `sites.marketCode`, `org_membership.canBuy/canSell`, `stripe_webhook_events.source`),
+small indexes on `sites` and `stripe_webhook_events`, new enum values, backfills of the new columns only, and the
+billing webhook unique index swap (new `(source, stripeEventId)` index created before the old one is dropped; billing
+dedupe keeps working for the old and the new build). No column, row or table of Connect, MFC, Consolidated,
+enterprise or billing is dropped, renamed, retyped or rewritten. New foreign keys point from new Savers tables to
+existing ones (`ON DELETE RESTRICT`); no code hard-deletes organisations, sites or Connect listings.
+
+Release steps (expand first, then deploy code):
+1. Take a database snapshot / point-in-time-recovery marker right before (the rollback of last resort).
+2. On the release machine: `npm run migrations:check` (must print "additive"), then `npx prisma migrate status`
+   against production to see exactly which migrations are pending.
+3. Run `npx prisma migrate deploy` **before** starting the new build. The old build keeps working on the new schema
+   (it ignores new tables and columns), so there is no downtime window. Postgres 12+ is required (enum `ADD VALUE`
+   inside the migration transaction); new columns with constant defaults are metadata-only on 11+ (no table rewrite).
+4. Run it at a quiet hour: each `ALTER TABLE` on an existing table takes a short exclusive lock and waits for running
+   queries on that table first. If it waits more than a few seconds, cancel and retry later; nothing is half-applied
+   (each migration is one transaction).
+5. Deploy the new build with `SAVERS_ENABLED=false`, check Connect / MFC / billing as usual, then turn Savers on.
+6. Never run `migrate dev`, `migrate reset`, `db push` or seeds other than `savers:seed` against production.
+
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S11a | `20261228090000_savers_remaining_connect`: `savers_connect_links` (unique `foodListingId`; index `(saversListingId)`; FKs to `savers_listings` and `food_listings`, both restrict), `savers_listings."quantityNoShowReleased"` (int, default 0), `food_outcomes."recipientOrganisationId"` (int, nullable) | see below |
 | S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
@@ -182,6 +206,27 @@ S8c: no migration and no new environment variables. Deploy notes:
 - `savers-orders` queue gains a delayed `order.window_starting` job per site and window start (15 min before; push
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
+
+S11a rollback (run before S10b's; deploy the S10b build first). Connect listings created by Donate now stay in
+Connect as ordinary listings; their link to the Savers listing and any outcome recipient are lost.
+```sql
+DROP TABLE savers_connect_links;
+ALTER TABLE savers_listings DROP COLUMN "quantityNoShowReleased";
+ALTER TABLE food_outcomes DROP COLUMN "recipientOrganisationId";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261228090000_savers_remaining_connect';
+```
+- S11a adds four business routes (JWT; 404 while `SAVERS_ENABLED=false`): `GET /savers/listings/:id/remaining`,
+  `POST /savers/listings/:id/relist`, `/donate` (Idempotency-Key) and `/close`. No new environment variables or
+  outbox event types (a relist sends the existing `savers.listing.published` with `isRelist: true`).
+- Donate now creates a Saveful Connect listing through the existing Connect code: it is offered to charities, notified
+  and expired by the existing `listings` queue, like a listing made in the Connect app. svforb's Savers module now
+  loads the Connect listing module (no new queue).
+- `ClaimsService` (Connect "mark collected") also records the Savers donation outcome after the MFC hook; it logs and
+  never fails a collection. Claims collected other ways (driver pickups, the claims-list repair) are picked up by a
+  new repeatable job on the `savers-listings` queue, `listing.donation_outcome_sweep` (every hour, jobId
+  `savers-donation-outcome-sweep`).
+- `StockService.release` accepts a movement type (relist writes `RELISTED`); a tracked product's donation writes
+  `WITHDRAWN` (Savers) → `LISTED` (Connect) → `DONATED` (Connect) and lowers stock on hand.
 
 S10b rollback (run before S10a's; deploy the S10a build first). Ratings written meanwhile stay in `item_ratings`
 (S10a keeps the table); anonymised consumers stay anonymised.
@@ -355,4 +400,6 @@ expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job);
 `savers transfer reversal failed` logs (S9a); `SAVERS_BUSINESS_CHARGE_FAILED` and open `admin_tasks` (S9b); `RECONCILIATION_MISMATCH`, a
 `reconciliation_runs` row `FAILED` or missing for yesterday, and `savers dispute opened` / `lost` logs (S9c);
 `Gift sweep:` warnings (an invite expiry or reminder failed; retried next minute) and `order.gift_sweep` job lag (S10a);
-5xx on `POST /internal/savers/consumers/anonymise` and `savers anonymise: order not cancelled` warnings (S10b).
+5xx on `POST /internal/savers/consumers/anonymise` and `savers anonymise: order not cancelled` warnings (S10b);
+`Savers donation outcome failed` / `… sweep failed` errors, `Could not cancel Connect listing … after a failed
+donation` errors (an orphan Connect listing to cancel by hand) and `listing.donation_outcome_sweep` job failures (S11a).

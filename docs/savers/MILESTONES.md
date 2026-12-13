@@ -451,7 +451,9 @@ Tasks
 1. Prisma: `SaversConnectLink`, `SupportIssue` (incl. `proposedRefundMinor`, `businessCaused`, `resolution`),
    `SaversRecall`; add `reviewedAt`, `reviewedBy`, `reviewNote` to `ConsumerFlag` (S8). `FoodOutcome` exists from S8.
 2. `OutcomeService.record(...)` with unique `(sourceType, sourceId, pathway)`; root-listing attribution for relists
-   (R-MFC-02). Backfill hooks already firing from S8 (collected) and S9 (withdrawn).
+   (R-MFC-02). S8's collected and no-show outcomes go through it. Withdraw-unsold, store closure and admin remove write
+   no outcome (no final pathway is known): only an explicit B16 close and a collected donation do (decided in S11a;
+   there was no S9 "withdrawn" hook).
 3. Remaining (B16): `GET /savers/listings/:id/remaining`, relist (new listing with `relistOfId`, `rootListingId`,
    fresh declaration, R-LST-22), donate (R-CON-01: call `FoodListingService.createListing` inside the same request with
    CONNECT gate; kg from netWeightKg or provided; `SaversConnectLink`; StockMovement DONATED), close with outcome.

@@ -153,7 +153,7 @@ model SaversListing     { id, publicId, organisationId, siteId, productId?, reli
                           mayContainAllergens, dietary String[], typicalContents String[], storage, instructions?,
                           referencePriceMinor /*min retail value or normal price*/, saverPriceMinor, currency,
                           quantityTotal, quantitySold @default(0), quantityReserved @default(0),
-                          quantityWithdrawn @default(0), maxPerCustomer?, batchNumber?,
+                          quantityWithdrawn @default(0), quantityNoShowReleased @default(0) /*S11*/, maxPerCustomer?, batchNumber?,
                           availableFrom, collectionStart, collectionEnd, foodDateType, foodDate DateTime? @db.Date,
                           foodDateTime?, status SaversListingStatus, pausedReason?, endedAt?,
                           location Unsupported("geography(Point,4326)")?  /* copied from site */,
@@ -219,7 +219,7 @@ model SaversRecall      { id, organisationId, batchNumber, productId?, reason, i
                           affectedOrderCount, createdAt }
 model FoodOutcome       { id, module ModuleKey, pathway OutcomePathway, siteId, organisationId,
                           sourceType, sourceId, rootListingId?, units Int, weightKg Decimal(10,3)?,
-                          weightBasis /*MEASURED|ESTIMATED|UNKNOWN*/, valueMinor?, occurredAt,
+                          weightBasis /*MEASURED|ESTIMATED|UNKNOWN*/, valueMinor?, recipientOrganisationId? /*S11*/, occurredAt,
                           @@unique([sourceType, sourceId, pathway]) }
 model SaversConnectLink { id, saversListingId, foodListingId @unique, units, weightKg, createdByUserId, createdAt }
 

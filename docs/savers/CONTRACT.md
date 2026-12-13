@@ -125,6 +125,7 @@ B.1 details (added in S4, additive):
 - `POST /savers/listings/:id/donate` (B16/B10) `{ units, weightKg, pickupFrom, pickupBy, declarationAccepted }`
   → `{ foodListingId }` (Connect)
 - `POST /savers/listings/:id/close` `{ outcome: "DISCARDED"|"WITHDRAWN_TO_RETAIL"|"OTHER", note? }` (No Longer Available)
+- relist, donate and close also take optional `noShowUnitsConfirmed` (S11a, see B.3 remaining-food details)
 - `GET /savers/listings/:id/remaining` (B16) → `{ remaining, eligibleForRelist, eligibleForDonate, noShowUnits }`
 - Recurring: `GET/POST/PATCH/DELETE /savers/recurring-rules`; `POST /savers/listings/:id/confirm` (recurring confirm)
 - Bulk: `POST /savers/listings/bulk` `{ siteId, collectionStart, collectionEnd, items: [{productId, saverPriceMinor,
@@ -177,6 +178,50 @@ B.3 details (added in S5, additive):
 - **Who**: anyone who may list at the site (owner, head office, SITE_ADMIN and STAFF at their sites); view-only
   Enterprise Admin reads only (403 `SAVERS_VIEW_ONLY`); out of reach or another organisation → 404 (create:
   `SAVERS_FORBIDDEN_SITE`); charity, farmer-consumer and driver → 404. No paid plan needed. Not cached.
+
+**B.3 remaining-food details (S11a, B16, SPEC §10.1, R-LST-22, R-CON-01/02).** Same JWT, reach and "Who" rules as the
+other listing routes (writes: view-only → 403 `SAVERS_VIEW_ONLY`). Not cached.
+- **Units.** `remaining` is the listing's `remaining`. `noShowUnits` = units on the listing's `NO_SHOW` orders not yet
+  moved on. Relist, donate and close take remaining units first; no-show units join only with
+  **`noShowUnitsConfirmed: true`** (optional boolean, default false: "I have checked it is still available and
+  safe"). Each unit can be moved once: remaining units count into `withdrawn`, no-show units are remembered. Food of
+  paid orders awaiting or collected is never offered. Fewer units than asked → 409 `SAVERS_INSUFFICIENT_STOCK
+  { listingId, available }` (`available` counts no-show units only when confirmed). A draft, or a listing Saveful
+  removed → 409 `SAVERS_REMAINING_NOT_ELIGIBLE { status }`.
+- **`GET :id/remaining`** → 200 `{ remaining, eligibleForRelist, eligibleForDonate, noShowUnits }`.
+  `eligibleForRelist` = the collection window has ended and `remaining + noShowUnits > 0`. `eligibleForDonate` =
+  `remaining + noShowUnits > 0` and Saveful Connect is on for the site (allowed while the listing is still live or
+  paused too). Both false for a draft or a removed listing. Fixture `business/listing-remaining.json`.
+- **`POST :id/relist`** body `{ referencePriceMinor, saverPriceMinor, quantityTotal, availableFrom?, collectionStart,
+  collectionEnd, foodDateType, foodDate?, foodDateTime?, declarationAccepted, termsVersion, noShowUnitsConfirmed? }`
+  → 201 the **new** listing (listing response), created and published in one step: `LIVE`, or `SCHEDULED` when
+  `availableFrom` is later (null/absent = now). Food details (product, name, description, category, food type, image,
+  allergens, dietary, contents, storage, instructions, batch) come from the ended listing; `maxPerCustomer` is kept,
+  capped at the new quantity. `quantityTotal` units are taken from the ended listing. Fresh declaration (R-LST-07).
+  Errors: as **create** and **publish** (400 `SAVERS_DECLARATION_REQUIRED`, `SAVERS_TERMS_REQUIRED`, rule codes,
+  `SAVERS_INVALID_WINDOW` for a window already over; 403 `SAVERS_NOT_ACTIVATED`, `SAVERS_MODULE_OFF`; 409
+  `SAVERS_MARKET_NOT_LIVE`, `SAVERS_PAYOUT_NOT_READY`, `SAVERS_INSUFFICIENT_STOCK`), plus 409
+  `SAVERS_REMAINING_NOT_ELIGIBLE { collectionEnd }` before the window has ended. The new listing's
+  `savers.listing.published` event has `isRelist: true` (R-LST-22). Fixture `business/listing-relist.json`.
+- **`POST :id/donate`** body `{ units, weightKg?, pickupFrom, pickupBy, declarationAccepted, noShowUnitsConfirmed? }`
+  + header **`Idempotency-Key`** (uuid, required; 400 otherwise) → 201 `{ foodListingId }`, the id of a new Saveful
+  Connect listing (charities see it like any other). `units` 1–999; `weightKg` (kg, up to 3 decimals) defaults to
+  units × the product's net weight and is required (400) when that is not known; `pickupBy` after `pickupFrom` and in
+  the future (400 `SAVERS_INVALID_WINDOW`), and not after a use-by (400 `SAVERS_WINDOW_AFTER_USE_BY`);
+  `declarationAccepted` must be true (400 `SAVERS_DECLARATION_REQUIRED`: the retailer confirms the food, quantity /
+  weight, collection and fresh food safety). Saveful Connect off for the site → 403 `SAVERS_MODULE_OFF
+  { module: "CONNECT" }`; the site has no location → 400. The Connect listing is prefilled with the site's address and
+  location, the food name and category, the weight, allergens, storage, instructions and photo; Connect's own rules
+  apply. The same key returns the same `{ foodListingId }` (even once nothing is left); if the units were taken while
+  it was being created, the Connect listing is cancelled and the call fails with 409 `SAVERS_INSUFFICIENT_STOCK`.
+  The Savers listing stays as it was apart from fewer units (a live one becomes `SOLD_OUT` at 0). Donated food is
+  counted only when a charity collects it (§10.3 outcome ledger, recipient = the charity). Fixture
+  `business/listing-donate.json`.
+- **`POST :id/close`** body `{ outcome: "DISCARDED"|"WITHDRAWN_TO_RETAIL"|"OTHER", note?, noShowUnitsConfirmed? }`
+  (`note` ≤ 500 chars, kept for the business and Saveful) → 200 the listing: every remaining unit (and confirmed
+  no-show unit) is taken off and recorded once with that outcome (`OTHER` is recorded as unconfirmed); a listing
+  still open is ended (`WITHDRAWN` if nothing was sold or reserved, else `ENDED`). Nothing left → 409
+  `SAVERS_INSUFFICIENT_STOCK { listingId, available: 0 }`. Fixture `business/listing-close.json`.
 
 ### B.4 Store closure (B10.1)
 - `GET /savers/sites/:siteId/close-preview` → `{ ordersToRefund: [{orderId, reference, shortRef, lines, grossMinor}],
@@ -645,7 +690,7 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 `SAVERS_CODE_LOCKED` (429), `SAVERS_RECEIPT_ACK_NOT_REQUIRED` (409), `SAVERS_CANCEL_TOO_LATE`, `SAVERS_INVITE_INVALID`, `SAVERS_INVITE_EXPIRED`,
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
-`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
+`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
 
 ## J. Socket (svforb `/savers` namespace)
 Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits

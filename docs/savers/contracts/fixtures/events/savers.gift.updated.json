@@ -1,13 +1,13 @@
 {
   "events": [
     {
-      "eventId": "2eb8ad54-96cd-4904-9cc1-1c4df5ee3386",
+      "eventId": "242a712e-b43d-403c-8414-4f91bcc7cd17",
       "type": "savers.gift.updated",
       "occurredAt": "2026-11-30T00:00:00.000Z",
       "version": 1,
       "data": {
         "state": "ACCEPTED",
-        "orderId": "cmxm970pe0001e1rfvb3pc62i",
+        "orderId": "cmxmajdvm0001wvrfbgu7zaa7",
         "purchaserRef": "usr_665f1c2ab3d4e5f6a7b8c9d0",
         "recipientRef": "usr_665f1c2ab3d4e5f6a7b8c9d1"
       }
