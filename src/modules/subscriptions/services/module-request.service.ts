@@ -7,12 +7,14 @@ import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { EmailQueueService } from '../../notifications/queues/email.queue.service';
 import { NotificationService } from '../../notifications/services/notification.service';
 import { resolveCallerSiteId } from '../../foodlisting/utils/resolve-caller-site';
-import { ALL_MODULES, type ProductModule, requiresBilling } from '../subscription.constants';
+import { isPlanModule, type ProductModule, requiresBilling } from '../subscription.constants';
 import { SubscriptionAccessService } from './subscription-access.service';
 
 const MODULE_LABEL: Record<ProductModule, string> = {
   MFC: 'Make Food Count',
   CONNECT: 'Saveful Connect',
+  SAVERS: 'Saveful Savers',
+  SELL_MORE: 'Sell More',
 };
 
 /** One request per person per module a day — enough to nudge, not enough to spam. */
@@ -37,10 +39,11 @@ export class ModuleRequestService {
   ) {}
 
   async request(caller: Jwtpayload, module: string): Promise<{ message: string; alreadySent?: boolean }> {
-    if (!ALL_MODULES.includes(module as ProductModule)) {
+    // Only plan modules can be "added to the plan"; Savers / Sell More are switched by admins.
+    if (!isPlanModule(module)) {
       throw new BadRequestException('Unknown module.');
     }
-    const wanted = module as ProductModule;
+    const wanted = module;
     if (!caller.orgId || !requiresBilling(caller.orgType)) {
       throw new ForbiddenException('Your organisation does not need a plan for this.');
     }

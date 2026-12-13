@@ -1,9 +1,20 @@
-import { FeeBasis, FeeCalc, FeeType, MarketStatus, ModuleKey, Prisma, PrismaClient } from '@prisma/client';
+import {
+  FeeBasis,
+  FeeCalc,
+  FeeType,
+  MarketStatus,
+  ModuleBillingKind,
+  ModuleKey,
+  ModuleScope,
+  Prisma,
+  PrismaClient,
+} from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createPgPool } from '../src/infra/prisma/create-pg-pool';
 
 /**
- * Saveful Savers seed (S1): markets, AU launch settings (SPEC §3) and fee schedules (R-FEE-01).
+ * Saveful Savers seed (S1/S2): markets, AU launch settings (SPEC §3), fee schedules (R-FEE-01)
+ * and the product module registry (R-MOD-01).
  *
  * Runs as part of `prisma db seed`, or alone with `npm run savers:seed` (only this file; never touches
  * the subscription catalogue). Uses the DATABASE_URL in the environment: check it before running.
@@ -106,7 +117,19 @@ const AU_FEE_SCHEDULES: SeedFeeSchedule[] = [
   },
 ];
 
+/** R-MOD-01 registry; the S2 migration inserts the same rows. */
+export const PRODUCT_MODULE_DEFS: Prisma.ProductModuleDefCreateInput[] = [
+  { key: ModuleKey.MFC, name: 'Make Food Count', scope: ModuleScope.SITE, billingKind: ModuleBillingKind.PER_SITE_MONTHLY },
+  { key: ModuleKey.CONNECT, name: 'Saveful Connect', scope: ModuleScope.SITE, billingKind: ModuleBillingKind.PER_SITE_MONTHLY },
+  { key: ModuleKey.SAVERS, name: 'Saveful Savers', scope: ModuleScope.SITE, billingKind: ModuleBillingKind.COMMISSION },
+  { key: ModuleKey.SELL_MORE, name: 'Sell More', scope: ModuleScope.ORG, billingKind: ModuleBillingKind.ORG_MONTHLY },
+];
+
 export async function seedSavers(prisma: PrismaClient): Promise<void> {
+  for (const def of PRODUCT_MODULE_DEFS) {
+    await prisma.productModuleDef.upsert({ where: { key: def.key }, create: def, update: {} });
+  }
+
   for (const market of MARKETS) {
     await prisma.market.upsert({ where: { code: market.code }, create: market, update: {} });
   }
@@ -145,7 +168,7 @@ export async function seedSavers(prisma: PrismaClient): Promise<void> {
       },
     });
   }
-  console.log('  savers markets AU/NZ/UK, AU settings and fee schedules seeded');
+  console.log('  savers module defs, markets AU/NZ/UK, AU settings and fee schedules seeded');
 }
 
 if (require.main === module) {

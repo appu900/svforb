@@ -3,13 +3,14 @@ import { BillingCycle, BillingModule, PlanScope, SubscriptionStatus } from '@pri
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import {
-  ALL_MODULES,
   BILLING_ERROR,
   ENTITLING_STATUSES,
   expandModules,
   FeatureKey,
   isFreeForever,
   MODULE_DISPLAY_NAME,
+  PLAN_MODULES,
+  PlanModule,
   ProductModule,
   requiresBilling,
 } from '../subscription.constants';
@@ -30,7 +31,7 @@ export interface Entitlements {
    * Modules the org may use right now. Empty unless entitled. Orgs that are
    * never billed get every module; their own access rules still apply.
    */
-  modules: ProductModule[];
+  modules: PlanModule[];
   billingCycle: BillingCycle | null;
   /** Billed site count for per-site plans */
   quantity: number | null;
@@ -65,7 +66,8 @@ const UNLIMITED_FREE: Omit<Entitlements, 'billingRequired' | 'entitled'> = {
   planDisplayName: null,
   planModule: null,
   planScope: null,
-  modules: [...ALL_MODULES],
+  // Plan modules only: Savers / Sell More are switched per org and site, not granted by a plan.
+  modules: [...PLAN_MODULES],
   billingCycle: null,
   quantity: null,
   maxSites: null,
@@ -255,7 +257,7 @@ export class SubscriptionAccessService {
    */
   async assertModule(caller: Jwtpayload, module: ProductModule): Promise<Entitlements> {
     const ent = await this.assertEntitled(caller);
-    if (!ent.billingRequired || ent.modules.includes(module)) return ent;
+    if (!ent.billingRequired || (ent.modules as readonly ProductModule[]).includes(module)) return ent;
 
     throw new HttpException(
       {
@@ -273,7 +275,7 @@ export class SubscriptionAccessService {
   /** Non-throwing variant of `assertModule`. */
   async hasModule(caller: Jwtpayload, module: ProductModule): Promise<boolean> {
     const ent = await this.getEntitlements(caller);
-    return ent.modules.includes(module);
+    return (ent.modules as readonly ProductModule[]).includes(module);
   }
 
   /** Throws when the plan does not include `feature`. */

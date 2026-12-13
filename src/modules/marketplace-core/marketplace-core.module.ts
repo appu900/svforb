@@ -3,10 +3,15 @@ import { FeeService } from './fees/fee.service';
 import { MarketSettingsService } from './markets/market-settings.service';
 import { ABN_LOOKUP_PROVIDER, NoAbnLookupProvider } from './verification/abn-lookup.provider';
 import { VerificationService } from './verification/verification.service';
+import { ModuleAccessService } from './modules/module-access.service';
+import { ModuleSwitchService } from './modules/module-switch.service';
+import { SiteModuleGuard } from './modules/requires-site-module';
+import { SiteResolverRegistry } from './modules/site-resolver.registry';
 
 /**
- * Shared marketplace foundations (brief §35): markets/settings, fee engine, verification.
- * No routes in S1; Savers modules import this. PrismaModule and RedisModule are global.
+ * Shared marketplace foundations (brief §35): markets/settings, fee engine, verification (S1),
+ * module registry and switches (S2). No routes; Savers modules import this.
+ * PrismaModule, RedisModule and SubscriptionsModule are global.
  */
 @Module({
   providers: [
@@ -14,7 +19,19 @@ import { VerificationService } from './verification/verification.service';
     FeeService,
     VerificationService,
     { provide: ABN_LOOKUP_PROVIDER, useClass: NoAbnLookupProvider },
+    ModuleAccessService,
+    ModuleSwitchService,
+    SiteResolverRegistry,
+    SiteModuleGuard,
   ],
-  exports: [MarketSettingsService, FeeService, VerificationService],
+  exports: [
+    MarketSettingsService,
+    FeeService,
+    VerificationService,
+    ModuleAccessService,
+    ModuleSwitchService,
+    SiteResolverRegistry,
+    SiteModuleGuard,
+  ],
 })
 export class MarketplaceCoreModule {}

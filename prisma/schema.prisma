@@ -419,9 +419,12 @@ model Organisation {
   consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharityOrg")
 
   /// Savers (S1): IANA zone for org-level display. Null → first site timezone → market default.
-  timezone     String?
-  verification OrganisationVerification?
-  feeOverrides OrgFeeOverride[]
+  timezone           String?
+  verification       OrganisationVerification?
+  feeOverrides       OrgFeeOverride[]
+  orgModules         OrgModule[]
+  modulePrices       ModulePrice[]
+  sellMoreAgreements SellMoreAgreement[]
 
   @@index([region])
   @@index([organizationType])
@@ -607,6 +610,9 @@ model Site {
   marketCode String?
   market     Market? @relation(fields: [marketCode], references: [code])
 
+  siteModules  SiteModule[]
+  modulePrices ModulePrice[]
+
   @@unique([organisationId, siteCode])
   @@index([organisationId])
   @@index([organisationId, isActive])
@@ -628,6 +634,10 @@ model OrgMemeberShip {
 
   /// Grants Consolidated Collections management. See SPEC R1/A1.
   canManageConsolidated Boolean @default(false)
+
+  /// Sell More seller/buyer permissions (Savers R-PERM-06). Unused until Sell More.
+  canSell Boolean @default(false)
+  canBuy  Boolean @default(false)
 
   @@unique([userId, organisationId])
   @@index([userId])
@@ -2839,4 +2849,106 @@ model OrganisationVerification {
   updatedAt                  DateTime                   @updatedAt @db.Timestamptz(3)
 
   @@map("organisation_verifications")
+}
+
+// ---- modules (foundation 1) ----
+
+enum ModuleScope {
+  SITE
+  ORG
+}
+
+enum ModuleBillingKind {
+  /// MFC, CONNECT: monthly fee per site where on (combined price when both)
+  PER_SITE_MONTHLY
+  /// SAVERS: no monthly fee, commission on completed sales
+  COMMISSION
+  /// SELL_MORE: one monthly fee per organisation
+  ORG_MONTHLY
+}
+
+enum ModulePriceKey {
+  MFC
+  CONNECT
+  MFC_CONNECT
+  SELL_MORE
+}
+
+/// Module registry (R-MOD-01). New modules are rows, not code.
+model ProductModuleDef {
+  key         ModuleKey         @id
+  name        String
+  scope       ModuleScope
+  billingKind ModuleBillingKind
+  isActive    Boolean           @default(true)
+
+  @@map("product_module_defs")
+}
+
+/// Organisation switch (R-MOD-02). For MFC/CONNECT a missing row follows the plan.
+model OrgModule {
+  id              Int          @id @default(autoincrement())
+  organisationId  Int
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  module          ModuleKey
+  enabled         Boolean
+  updatedByUserId Int?
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([organisationId, module])
+  @@map("org_modules")
+}
+
+/// Site switch (R-MOD-02). A missing row means "not off": the org switch decides.
+model SiteModule {
+  id              Int       @id @default(autoincrement())
+  siteId          Int
+  site            Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  module          ModuleKey
+  enabled         Boolean
+  updatedByUserId Int?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([siteId, module])
+  @@map("site_modules")
+}
+
+/// D06 prices per organisation (siteId null = org default). Append-only: a change is a new row.
+model ModulePrice {
+  id              Int            @id @default(autoincrement())
+  organisationId  Int
+  organisation    Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId          Int?
+  site            Site?          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  priceKey        ModulePriceKey
+  amountMinor     Int
+  currency        String         @default("AUD")
+  effectiveFrom   DateTime       @db.Timestamptz(3)
+  reason          String
+  createdByUserId Int?
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, priceKey, effectiveFrom])
+  @@index([siteId])
+  @@map("module_prices")
+}
+
+/// Sell More terms agreed per organisation (D06). Stored and shown only; nothing is charged yet. Append-only.
+model SellMoreAgreement {
+  id                      Int          @id @default(autoincrement())
+  organisationId          Int
+  organisation            Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  monthlyFeeMinor         Int
+  creditAgainstCommission Boolean
+  commissionBps           Int
+  onboardingFeeMinor      Int
+  effectiveFrom           DateTime     @db.Timestamptz(3)
+  reason                  String
+  createdByUserId         Int?
+  createdAt               DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, effectiveFrom])
+  @@map("sell_more_agreements")
 }

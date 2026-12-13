@@ -19,6 +19,11 @@ export const SAVERS_TABLES: readonly string[] = [
   'organisation_verifications',
   'fee_schedules',
   'market_setting_versions',
+  // S2 (product_module_defs is reference data: the migration and seedSavers() keep it filled)
+  'sell_more_agreements',
+  'module_prices',
+  'site_modules',
+  'org_modules',
 ];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
