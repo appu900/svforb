@@ -16,6 +16,7 @@ saveful-india-web (D04).
 ## Files
 | File | Purpose |
 |---|---|
+| `explainer/index.html` | Visual developer guide with diagrams (open in a browser; also at docs/savers/explainer/ in each repo) |
 | `SPEC.md` | Business rules (R-xxx ids), statuses, money, definitions, open decisions D1–D14 |
 | `ARCHITECTURE.md` | System design, data model, HMAC, Stripe Connect, flows, deep links |
 | `CONTRACT.md` | Every API, event, error code: binding for all repos |
