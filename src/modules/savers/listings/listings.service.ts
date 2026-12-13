@@ -35,7 +35,13 @@ import { ProductAccessPolicy, ProductCaller } from '../products/product-access';
 import { ProductsService } from '../products/products.service';
 import { SAVERS_REALTIME, SaversRealtime } from '../realtime/savers-realtime';
 import { SaversClock } from '../savers-clock';
-import { declarationRequired, marketNotLive, qtyBelowCommitted, termsRequired, versionConflict } from '../savers.errors';
+import {
+  declarationRequired,
+  marketNotLive,
+  qtyBelowCommitted,
+  termsRequired,
+  versionConflict,
+} from '../savers.errors';
 import { StockService } from '../stock/stock.service';
 import { allergenOptions } from '../taxonomy.constants';
 import {
@@ -161,7 +167,12 @@ export interface SaversListingDetail extends SaversListingRow {
 
 export interface SaversListingPage {
   rows: SaversListingRow[];
-  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
 }
 
 /** The listing fields validated together (create, draft edit, publish). */
@@ -197,11 +208,19 @@ interface SiteContext {
   settings: MarketSettings;
   currency: string;
   marketCode: string;
-  hours: { collectionDays: string[]; collectionStartTime: string | null; collectionEndTime: string | null };
+  hours: {
+    collectionDays: string[];
+    collectionStartTime: string | null;
+    collectionEndTime: string | null;
+  };
 }
 
 /** Fields a published listing may still change (R-LST-30). */
-const PUBLISHED_EDITABLE = new Set(['saverPriceMinor', 'quantityTotal', 'version']);
+const PUBLISHED_EDITABLE = new Set([
+  'saverPriceMinor',
+  'quantityTotal',
+  'version',
+]);
 
 /**
  * Savers listings (SPEC §5.2–§5.7, CONTRACT B.3). Every stock-changing write locks the listing row
@@ -235,25 +254,42 @@ export class ListingsService {
     const market = await this.markets.liveMarketForSite(dto.siteId);
     const now = this.clock.now();
     const { settings } = await this.markets.resolve(market.code, now);
-    const { commissionBps } = await this.fees.resolveCommissionBps(caller.organisationId, ModuleKey.SAVERS, market.code, now);
+    const { commissionBps } = await this.fees.resolveCommissionBps(
+      caller.organisationId,
+      ModuleKey.SAVERS,
+      market.code,
+      now,
+    );
     return {
       ...saving(dto.referencePriceMinor, dto.saverPriceMinor),
-      estimatedBusinessShareMinor: estimateBusinessShare(dto.saverPriceMinor, settings, commissionBps),
+      estimatedBusinessShareMinor: estimateBusinessShare(
+        dto.saverPriceMinor,
+        settings,
+        commissionBps,
+      ),
       commissionBps,
       estimatedFeeMinor: roundHalfUp(
-        dto.saverPriceMinor * settings.estimatedFeeBps + settings.estimatedFeeFixedMinor * 10_000,
+        dto.saverPriceMinor * settings.estimatedFeeBps +
+          settings.estimatedFeeFixedMinor * 10_000,
         10_000,
       ),
     };
   }
 
-  async get(caller: ProductCaller, publicId: string): Promise<SaversListingDetail> {
+  async get(
+    caller: ProductCaller,
+    publicId: string,
+  ): Promise<SaversListingDetail> {
     const listing = await this.findVisible(caller, publicId);
     return this.detail(listing);
   }
 
-  async list(caller: ProductCaller, query: SaversListingListQueryDto): Promise<SaversListingPage> {
-    if (query.siteId !== undefined) await this.access.assertSiteInReach(caller, query.siteId);
+  async list(
+    caller: ProductCaller,
+    query: SaversListingListQueryDto,
+  ): Promise<SaversListingPage> {
+    if (query.siteId !== undefined)
+      await this.access.assertSiteInReach(caller, query.siteId);
     const tab = query.tab ?? 'ACTIVE';
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 25;
@@ -276,22 +312,44 @@ export class ListingsService {
             : [{ updatedAt: 'desc' }, { id: 'desc' }];
     const [total, rows] = await Promise.all([
       this.prisma.saversListing.count({ where }),
-      this.prisma.saversListing.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
+      this.prisma.saversListing.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
     ]);
     return {
       rows: rows.map(toRow),
-      pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.ceil(total / pageSize),
+      },
     };
   }
 
   // ─── Draft ──────────────────────────────────────────────────────────────────
 
-  async create(caller: ProductCaller, dto: SaversCreateListingDto): Promise<SaversListingDetail> {
+  async create(
+    caller: ProductCaller,
+    dto: SaversCreateListingDto,
+  ): Promise<SaversListingDetail> {
     await this.access.assertCanWriteSite(caller, dto.siteId);
-    const product = dto.productId ? await this.productForSite(caller, dto.productId, dto.siteId) : null;
-    if (product && product.kind !== dto.kind) throw new BadRequestException('kind must match the saved product.');
-    if (dto.saveAsProduct && product?.scope === ProductScope.ORG && !caller.isHeadOffice) {
-      throw new ForbiddenException('Only head office can change shared library products.');
+    const product = dto.productId
+      ? await this.productForSite(caller, dto.productId, dto.siteId)
+      : null;
+    if (product && product.kind !== dto.kind)
+      throw new BadRequestException('kind must match the saved product.');
+    if (
+      dto.saveAsProduct &&
+      product?.scope === ProductScope.ORG &&
+      !caller.isHeadOffice
+    ) {
+      throw new ForbiddenException(
+        'Only head office can change shared library products.',
+      );
     }
 
     const now = this.clock.now();
@@ -312,15 +370,28 @@ export class ListingsService {
           ...snapshot,
         },
       });
-      const withRoot = await tx.saversListing.update({ where: { id: row.id }, data: { rootListingId: row.id } });
-      await this.event(tx, row.id, LISTING_EVENT.CREATED, caller.userId, null, eventView(withRoot));
+      const withRoot = await tx.saversListing.update({
+        where: { id: row.id },
+        data: { rootListingId: row.id },
+      });
+      await this.event(
+        tx,
+        row.id,
+        LISTING_EVENT.CREATED,
+        caller.userId,
+        null,
+        eventView(withRoot),
+      );
       return withRoot;
     });
     return this.detail(created);
   }
 
   /** Duplicate any listing into a new draft (SPEC §5.8). Times are copied; edit them before publishing. */
-  async duplicate(caller: ProductCaller, publicId: string): Promise<SaversListingDetail> {
+  async duplicate(
+    caller: ProductCaller,
+    publicId: string,
+  ): Promise<SaversListingDetail> {
     const source = await this.findVisible(caller, publicId);
     await this.access.assertCanWriteSite(caller, source.siteId);
     const snapshot = await this.enterprise.snapshotForSite(source.siteId);
@@ -336,7 +407,10 @@ export class ListingsService {
           ...snapshot,
         },
       });
-      const withRoot = await tx.saversListing.update({ where: { id: row.id }, data: { rootListingId: row.id } });
+      const withRoot = await tx.saversListing.update({
+        where: { id: row.id },
+        data: { rootListingId: row.id },
+      });
       await this.event(tx, row.id, LISTING_EVENT.CREATED, caller.userId, null, {
         ...eventView(withRoot),
         duplicateOf: source.publicId,
@@ -348,12 +422,18 @@ export class ListingsService {
 
   // ─── Publish ────────────────────────────────────────────────────────────────
 
-  async publish(caller: ProductCaller, publicId: string, dto: SaversPublishListingDto): Promise<SaversListingDetail> {
+  async publish(
+    caller: ProductCaller,
+    publicId: string,
+    dto: SaversPublishListingDto,
+  ): Promise<SaversListingDetail> {
     if (dto.declarationAccepted !== true) throw declarationRequired();
-    if (dto.termsVersion !== SAVERS_TERMS_VERSION) throw termsRequired({ termsVersion: SAVERS_TERMS_VERSION });
+    if (dto.termsVersion !== SAVERS_TERMS_VERSION)
+      throw termsRequired({ termsVersion: SAVERS_TERMS_VERSION });
     const listing = await this.findVisible(caller, publicId);
     await this.access.assertCanWriteSite(caller, listing.siteId);
-    if (listing.status !== SaversListingStatus.DRAFT) throw new ConflictException('Only a draft can be published.');
+    if (listing.status !== SaversListingStatus.DRAFT)
+      throw new ConflictException('Only a draft can be published.');
     await this.activation.assertCanList(listing.organisationId, listing.siteId);
 
     const now = this.clock.now();
@@ -363,12 +443,15 @@ export class ListingsService {
     validateNotOver(draft, now);
 
     // R-PRD-01: saved before the listing goes out; a product saved for a publish that then fails is harmless.
-    const productId = listing.saveAsProduct ? await this.saveAsProduct(caller, listing) : listing.productId;
+    const productId = listing.saveAsProduct
+      ? await this.saveAsProduct(caller, listing)
+      : listing.productId;
 
     const after: AfterCommit = [];
     const published = await this.prisma.$transaction(async (tx) => {
       const locked = await this.lock(tx, listing.id);
-      if (locked.status !== SaversListingStatus.DRAFT) throw new ConflictException('Only a draft can be published.');
+      if (locked.status !== SaversListingStatus.DRAFT)
+        throw new ConflictException('Only a draft can be published.');
       if (productId !== null) {
         await this.stock.allocate(
           {
@@ -381,7 +464,10 @@ export class ListingsService {
           },
           tx,
         );
-        await tx.product.update({ where: { id: productId }, data: { lastListedAt: now } });
+        await tx.product.update({
+          where: { id: productId },
+          data: { lastListedAt: now },
+        });
       }
       const status = statusAtPublish(locked.availableFrom, now);
       const updated = await tx.saversListing.update({
@@ -412,8 +498,16 @@ export class ListingsService {
           acceptedAt: now,
         },
       });
-      await this.event(tx, locked.id, LISTING_EVENT.PUBLISHED, caller.userId, { status: locked.status }, eventView(updated));
-      if (status === SaversListingStatus.LIVE) await this.publishedEvent(tx, updated, now);
+      await this.event(
+        tx,
+        locked.id,
+        LISTING_EVENT.PUBLISHED,
+        caller.userId,
+        { status: locked.status },
+        eventView(updated),
+      );
+      if (status === SaversListingStatus.LIVE)
+        await this.publishedEvent(tx, updated, now);
       after.push(() => this.queue.schedule(updated, now));
       this.emitAfter(after, updated);
       return updated;
@@ -424,17 +518,29 @@ export class ListingsService {
 
   // ─── Edit (B10 Save Changes) ────────────────────────────────────────────────
 
-  async update(caller: ProductCaller, publicId: string, dto: SaversUpdateListingDto): Promise<SaversListingDetail> {
+  async update(
+    caller: ProductCaller,
+    publicId: string,
+    dto: SaversUpdateListingDto,
+  ): Promise<SaversListingDetail> {
     const listing = await this.findVisible(caller, publicId);
     await this.access.assertCanWriteSite(caller, listing.siteId);
-    if (isFinal(listing.status)) throw new ConflictException('This listing has ended and can no longer be changed.');
-    const given = Object.keys(dto).filter((k) => (dto as unknown as Record<string, unknown>)[k] !== undefined);
+    if (isFinal(listing.status))
+      throw new ConflictException(
+        'This listing has ended and can no longer be changed.',
+      );
+    const given = Object.keys(dto).filter(
+      (k) => (dto as unknown as Record<string, unknown>)[k] !== undefined,
+    );
 
-    if (listing.status === SaversListingStatus.DRAFT) return this.updateDraft(caller, listing, dto);
+    if (listing.status === SaversListingStatus.DRAFT)
+      return this.updateDraft(caller, listing, dto);
 
     const notEditable = given.filter((k) => !PUBLISHED_EDITABLE.has(k));
     if (notEditable.length) {
-      throw new BadRequestException(`Only the Saver price and quantity can change once published (${notEditable.join(', ')}).`);
+      throw new BadRequestException(
+        `Only the Saver price and quantity can change once published (${notEditable.join(', ')}).`,
+      );
     }
     await this.activation.assertCanList(listing.organisationId, listing.siteId);
     const now = this.clock.now();
@@ -443,14 +549,28 @@ export class ListingsService {
     const after: AfterCommit = [];
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await this.lock(tx, listing.id);
-      if (locked.version !== dto.version) throw versionConflict({ version: locked.version });
-      if (isFinal(locked.status)) throw new ConflictException('This listing has ended and can no longer be changed.');
+      if (locked.version !== dto.version)
+        throw versionConflict({ version: locked.version });
+      if (isFinal(locked.status))
+        throw new ConflictException(
+          'This listing has ended and can no longer be changed.',
+        );
 
       const saverPriceMinor = dto.saverPriceMinor ?? locked.saverPriceMinor;
       const quantityTotal = dto.quantityTotal ?? locked.quantityTotal;
-      validatePrices({ kind: locked.kind, referencePriceMinor: locked.referencePriceMinor, saverPriceMinor }, ctx.settings);
+      validatePrices(
+        {
+          kind: locked.kind,
+          referencePriceMinor: locked.referencePriceMinor,
+          saverPriceMinor,
+        },
+        ctx.settings,
+      );
       validateQuantity(quantityTotal);
-      const committed = locked.quantitySold + locked.quantityReserved + locked.quantityWithdrawn;
+      const committed =
+        locked.quantitySold +
+        locked.quantityReserved +
+        locked.quantityWithdrawn;
       if (quantityTotal < committed) {
         throw qtyBelowCommitted({
           sold: locked.quantitySold,
@@ -472,10 +592,19 @@ export class ListingsService {
         locked.id,
         LISTING_EVENT.UPDATED,
         caller.userId,
-        { saverPriceMinor: locked.saverPriceMinor, quantityTotal: locked.quantityTotal },
+        {
+          saverPriceMinor: locked.saverPriceMinor,
+          quantityTotal: locked.quantityTotal,
+        },
         { saverPriceMinor, quantityTotal },
       );
-      const final = await this.onRemainingChanged(tx, changed, before, remaining(changed), after);
+      const final = await this.onRemainingChanged(
+        tx,
+        changed,
+        before,
+        remaining(changed),
+        after,
+      );
       if (final === changed) this.emitAfter(after, changed);
       return final;
     });
@@ -483,27 +612,53 @@ export class ListingsService {
     return this.detail(updated);
   }
 
-  private async updateDraft(caller: ProductCaller, listing: SaversListing, dto: SaversUpdateListingDto): Promise<SaversListingDetail> {
+  private async updateDraft(
+    caller: ProductCaller,
+    listing: SaversListing,
+    dto: SaversUpdateListingDto,
+  ): Promise<SaversListingDetail> {
     const now = this.clock.now();
     const { version: _version, ...changes } = dto;
-    const draft: ListingDraft = { ...draftOf(listing), ...definedOnly(changes) } as ListingDraft;
+    const draft: ListingDraft = {
+      ...draftOf(listing),
+      ...definedOnly(changes),
+    } as ListingDraft;
     if (dto.availableFrom === null) draft.availableFrom = now;
-    if (dto.saveAsProduct && listing.productId !== null && !caller.isHeadOffice) {
-      const product = await this.prisma.product.findUnique({ where: { id: listing.productId }, select: { scope: true } });
-      if (product?.scope === ProductScope.ORG) throw new ForbiddenException('Only head office can change shared library products.');
+    if (
+      dto.saveAsProduct &&
+      listing.productId !== null &&
+      !caller.isHeadOffice
+    ) {
+      const product = await this.prisma.product.findUnique({
+        where: { id: listing.productId },
+        select: { scope: true },
+      });
+      if (product?.scope === ProductScope.ORG)
+        throw new ForbiddenException(
+          'Only head office can change shared library products.',
+        );
     }
     const ctx = await this.siteContext(listing.siteId, now);
     this.validateDraft(draft, ctx);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await this.lock(tx, listing.id);
-      if (locked.version !== dto.version) throw versionConflict({ version: locked.version });
-      if (locked.status !== SaversListingStatus.DRAFT) throw versionConflict({ version: locked.version });
+      if (locked.version !== dto.version)
+        throw versionConflict({ version: locked.version });
+      if (locked.status !== SaversListingStatus.DRAFT)
+        throw versionConflict({ version: locked.version });
       const changed = await tx.saversListing.update({
         where: { id: locked.id },
         data: { ...toColumns(draft), version: { increment: 1 } },
       });
-      await this.event(tx, locked.id, LISTING_EVENT.UPDATED, caller.userId, eventView(locked), eventView(changed));
+      await this.event(
+        tx,
+        locked.id,
+        LISTING_EVENT.UPDATED,
+        caller.userId,
+        eventView(locked),
+        eventView(changed),
+      );
       return changed;
     });
     return this.detail(updated);
@@ -511,29 +666,53 @@ export class ListingsService {
 
   // ─── Pause / resume ─────────────────────────────────────────────────────────
 
-  async pauseByCaller(caller: ProductCaller, publicId: string): Promise<SaversListingDetail> {
+  async pauseByCaller(
+    caller: ProductCaller,
+    publicId: string,
+  ): Promise<SaversListingDetail> {
     const listing = await this.findVisible(caller, publicId);
     await this.access.assertCanWriteSite(caller, listing.siteId);
-    if (!PAUSABLE.includes(listing.status) && listing.status !== SaversListingStatus.PAUSED) {
-      throw new ConflictException('Only a live, scheduled or sold-out listing can be paused.');
+    if (
+      !PAUSABLE.includes(listing.status) &&
+      listing.status !== SaversListingStatus.PAUSED
+    ) {
+      throw new ConflictException(
+        'Only a live, scheduled or sold-out listing can be paused.',
+      );
     }
-    return this.detail(await this.pause(listing.id, PauseReason.BUSINESS, { type: 'USER', userId: caller.userId }));
+    return this.detail(
+      await this.pause(listing.id, PauseReason.BUSINESS, {
+        type: 'USER',
+        userId: caller.userId,
+      }),
+    );
   }
 
-  async resumeByCaller(caller: ProductCaller, publicId: string): Promise<SaversListingDetail> {
+  async resumeByCaller(
+    caller: ProductCaller,
+    publicId: string,
+  ): Promise<SaversListingDetail> {
     const listing = await this.findVisible(caller, publicId);
     await this.access.assertCanWriteSite(caller, listing.siteId);
     if (listing.pausedReason === PauseReason.ADMIN_SUSPENDED) {
-      throw new ForbiddenException('Saveful paused this listing. Contact Saveful to resume it.');
+      throw new ForbiddenException(
+        'Saveful paused this listing. Contact Saveful to resume it.',
+      );
     }
-    return this.detail(await this.resume(listing.id, { type: 'USER', userId: caller.userId }));
+    return this.detail(
+      await this.resume(listing.id, { type: 'USER', userId: caller.userId }),
+    );
   }
 
   /**
    * Pause (R-LST-31; portal PB2/PB3, module off R-MOD-04, store closure B10.1). Hides the listing from consumers;
    * paid orders stay. Already paused: the stronger reason wins. Returns the listing unchanged when it cannot be paused.
    */
-  async pause(listingId: number, reason: PauseReason, actor: ListingActor): Promise<SaversListing> {
+  async pause(
+    listingId: number,
+    reason: PauseReason,
+    actor: ListingActor,
+  ): Promise<SaversListing> {
     const after: AfterCommit = [];
     const result = await this.prisma.$transaction(async (tx) => {
       const locked = await this.lock(tx, listingId);
@@ -544,7 +723,11 @@ export class ListingsService {
       if (!PAUSABLE.includes(locked.status) && !repause) return locked;
       const updated = await tx.saversListing.update({
         where: { id: locked.id },
-        data: { status: SaversListingStatus.PAUSED, pausedReason: reason, version: { increment: 1 } },
+        data: {
+          status: SaversListingStatus.PAUSED,
+          pausedReason: reason,
+          version: { increment: 1 },
+        },
       });
       await this.event(
         tx,
@@ -566,15 +749,22 @@ export class ListingsService {
    * goes back to SCHEDULED, LIVE or SOLD_OUT. The business routes refuse ADMIN_SUSPENDED pauses before calling this.
    */
   async resume(listingId: number, actor: ListingActor): Promise<SaversListing> {
-    const current = await this.prisma.saversListing.findUnique({ where: { id: listingId } });
+    const current = await this.prisma.saversListing.findUnique({
+      where: { id: listingId },
+    });
     if (!current) throw new NotFoundException();
-    if (current.status !== SaversListingStatus.PAUSED) throw new ConflictException('Only a paused listing can be resumed.');
+    if (current.status !== SaversListingStatus.PAUSED)
+      throw new ConflictException('Only a paused listing can be resumed.');
     await this.activation.assertCanList(current.organisationId, current.siteId);
     const now = this.clock.now();
     const ctx = await this.siteContext(current.siteId, now);
     validateNotOver(current, now);
     validateFoodDate(
-      { foodDateType: current.foodDateType, foodDate: dateOnly(current.foodDate), foodDateTime: current.foodDateTime },
+      {
+        foodDateType: current.foodDateType,
+        foodDate: dateOnly(current.foodDate),
+        foodDateTime: current.foodDateTime,
+      },
       current,
       ctx.timezone,
       ctx.settings.dateRules,
@@ -583,12 +773,19 @@ export class ListingsService {
     const after: AfterCommit = [];
     const result = await this.prisma.$transaction(async (tx) => {
       const locked = await this.lock(tx, listingId);
-      if (locked.status !== SaversListingStatus.PAUSED) throw new ConflictException('Only a paused listing can be resumed.');
+      if (locked.status !== SaversListingStatus.PAUSED)
+        throw new ConflictException('Only a paused listing can be resumed.');
       const status = statusAtResume(locked, now);
-      const firstLive = status === SaversListingStatus.LIVE && locked.firstLiveAt === null;
+      const firstLive =
+        status === SaversListingStatus.LIVE && locked.firstLiveAt === null;
       const updated = await tx.saversListing.update({
         where: { id: locked.id },
-        data: { status, pausedReason: null, ...(firstLive ? { firstLiveAt: now } : {}), version: { increment: 1 } },
+        data: {
+          status,
+          pausedReason: null,
+          ...(firstLive ? { firstLiveAt: now } : {}),
+          version: { increment: 1 },
+        },
       });
       await this.event(
         tx,
@@ -614,20 +811,34 @@ export class ListingsService {
    * listed, decided in S5), reservations are still honoured. WITHDRAWN when nothing was sold or reserved, else
    * ENDED. Writes a WITHDRAWN StockMovement.
    */
-  async withdrawUnsold(caller: ProductCaller, publicId: string): Promise<SaversListingDetail> {
+  async withdrawUnsold(
+    caller: ProductCaller,
+    publicId: string,
+  ): Promise<SaversListingDetail> {
     const listing = await this.findVisible(caller, publicId);
     await this.access.assertCanWriteSite(caller, listing.siteId);
-    if (isFinal(listing.status)) throw new ConflictException('This listing has already ended.');
+    if (isFinal(listing.status))
+      throw new ConflictException('This listing has already ended.');
     const now = this.clock.now();
 
     const after: AfterCommit = [];
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await this.lock(tx, listing.id);
-      if (isFinal(locked.status)) throw new ConflictException('This listing has already ended.');
+      if (isFinal(locked.status))
+        throw new ConflictException('This listing has already ended.');
       const units = remaining(locked);
       const anySold = locked.quantitySold + locked.quantityReserved > 0;
-      const status = anySold ? SaversListingStatus.ENDED : SaversListingStatus.WITHDRAWN;
-      if (units > 0) await this.releaseStock(tx, locked, units, StockMovementType.WITHDRAWN, caller.userId);
+      const status = anySold
+        ? SaversListingStatus.ENDED
+        : SaversListingStatus.WITHDRAWN;
+      if (units > 0)
+        await this.releaseStock(
+          tx,
+          locked,
+          units,
+          StockMovementType.WITHDRAWN,
+          caller.userId,
+        );
       const changed = await tx.saversListing.update({
         where: { id: locked.id },
         data: {
@@ -671,11 +882,35 @@ export class ListingsService {
     let current = listing;
     const now = this.clock.now();
     if (listing.status === SaversListingStatus.LIVE && after === 0) {
-      current = await tx.saversListing.update({ where: { id: listing.id }, data: { status: SaversListingStatus.SOLD_OUT } });
-      await this.event(tx, listing.id, LISTING_EVENT.SOLD_OUT, null, { status: listing.status }, { status: current.status });
-    } else if (listing.status === SaversListingStatus.SOLD_OUT && before === 0 && after > 0) {
-      current = await tx.saversListing.update({ where: { id: listing.id }, data: { status: SaversListingStatus.LIVE } });
-      await this.event(tx, listing.id, LISTING_EVENT.RESTOCKED, null, { status: listing.status, remaining: before }, { status: current.status, remaining: after });
+      current = await tx.saversListing.update({
+        where: { id: listing.id },
+        data: { status: SaversListingStatus.SOLD_OUT },
+      });
+      await this.event(
+        tx,
+        listing.id,
+        LISTING_EVENT.SOLD_OUT,
+        null,
+        { status: listing.status },
+        { status: current.status },
+      );
+    } else if (
+      listing.status === SaversListingStatus.SOLD_OUT &&
+      before === 0 &&
+      after > 0
+    ) {
+      current = await tx.saversListing.update({
+        where: { id: listing.id },
+        data: { status: SaversListingStatus.LIVE },
+      });
+      await this.event(
+        tx,
+        listing.id,
+        LISTING_EVENT.RESTOCKED,
+        null,
+        { status: listing.status, remaining: before },
+        { status: current.status, remaining: after },
+      );
       await this.outbox.add(tx, {
         type: 'savers.listing.restocked',
         aggregateType: 'SaversListing',
@@ -684,19 +919,26 @@ export class ListingsService {
         occurredAt: now,
       });
     }
-    if (before !== after || current !== listing) this.emitAfter(effects, current);
+    if (before !== after || current !== listing)
+      this.emitAfter(effects, current);
     return current;
   }
 
   /** Locks the listing row for this transaction (R-INV-03) and returns it fresh. */
   async lock(tx: Tx, listingId: number): Promise<SaversListing> {
-    const rows = await tx.$queryRaw<{ id: number }[]>`SELECT "id" FROM "savers_listings" WHERE "id" = ${listingId} FOR UPDATE`;
+    const rows = await tx.$queryRaw<
+      { id: number }[]
+    >`SELECT "id" FROM "savers_listings" WHERE "id" = ${listingId} FOR UPDATE`;
     if (!rows.length) throw new NotFoundException();
     return tx.saversListing.findUniqueOrThrow({ where: { id: listingId } });
   }
 
   /** `savers.listing.published`, once per listing, when it first goes LIVE. */
-  async publishedEvent(tx: Tx, listing: SaversListing, now: Date): Promise<void> {
+  async publishedEvent(
+    tx: Tx,
+    listing: SaversListing,
+    now: Date,
+  ): Promise<void> {
     await this.outbox.add(tx, {
       type: 'savers.listing.published',
       aggregateType: 'SaversListing',
@@ -707,7 +949,13 @@ export class ListingsService {
   }
 
   /** Releases units still allocated to the listing back to "not listed" (withdraw, end). */
-  async releaseStock(tx: Tx, listing: SaversListing, units: number, type: StockMovementType, actorUserId: number | null): Promise<void> {
+  async releaseStock(
+    tx: Tx,
+    listing: SaversListing,
+    units: number,
+    type: StockMovementType,
+    actorUserId: number | null,
+  ): Promise<void> {
     if (units <= 0) return;
     if (listing.productId === null) {
       await tx.stockMovement.create({
@@ -732,21 +980,37 @@ export class ListingsService {
     }
   }
 
-  async event(tx: Tx, listingId: number, type: string, actorUserId: number | null, before: unknown, after: unknown): Promise<void> {
+  async event(
+    tx: Tx,
+    listingId: number,
+    type: string,
+    actorUserId: number | null,
+    before: unknown,
+    after: unknown,
+  ): Promise<void> {
     await tx.listingEvent.create({
       data: {
         listingId,
         type,
         actorUserId,
-        before: before === null ? Prisma.JsonNull : (before as Prisma.InputJsonValue),
-        after: after === null ? Prisma.JsonNull : (after as Prisma.InputJsonValue),
+        before:
+          before === null ? Prisma.JsonNull : (before as Prisma.InputJsonValue),
+        after:
+          after === null ? Prisma.JsonNull : (after as Prisma.InputJsonValue),
       },
     });
   }
 
   emitAfter(effects: AfterCommit, l: SaversListing): void {
     effects.push(() =>
-      this.realtime.listingUpdated({ listingId: l.publicId, siteId: l.siteId, status: l.status, remaining: remaining(l) }),
+      this.realtime.listingUpdated({
+        siteId: l.siteId,
+        listingId: l.publicId,
+        sold: l.quantitySold,
+        reserved: l.quantityReserved,
+        remaining: remaining(l),
+        status: l.status,
+      }),
     );
   }
 
@@ -756,11 +1020,25 @@ export class ListingsService {
     const [site, product] = await Promise.all([
       this.prisma.site.findUnique({
         where: { id: l.siteId },
-        select: { timezone: true, collectionDays: true, collectionStartTime: true, collectionEndTime: true },
+        select: {
+          timezone: true,
+          collectionDays: true,
+          collectionStartTime: true,
+          collectionEndTime: true,
+        },
       }),
-      l.productId === null ? null : this.prisma.product.findUnique({ where: { id: l.productId }, select: { publicId: true } }),
+      l.productId === null
+        ? null
+        : this.prisma.product.findUnique({
+            where: { id: l.productId },
+            select: { publicId: true },
+          }),
     ]);
-    const timezone = site?.timezone ?? (await this.markets.marketForSite(l.siteId).catch(() => null))?.timezoneDefault ?? 'UTC';
+    const timezone =
+      site?.timezone ??
+      (await this.markets.marketForSite(l.siteId).catch(() => null))
+        ?.timezoneDefault ??
+      'UTC';
     const warnings = site ? collectionHoursWarnings(l, site, timezone) : [];
     return {
       ...toRow(l),
@@ -789,16 +1067,29 @@ export class ListingsService {
   }
 
   /** In the caller's organisation and reach, else 404 (R-PERM-01). */
-  private async findVisible(caller: ProductCaller, publicId: string): Promise<SaversListing> {
-    const listing = await this.prisma.saversListing.findUnique({ where: { publicId } });
-    if (!listing || listing.organisationId !== caller.organisationId) throw new NotFoundException();
-    if (!(await this.access.isSiteInReach(caller, listing.siteId))) throw new NotFoundException();
+  private async findVisible(
+    caller: ProductCaller,
+    publicId: string,
+  ): Promise<SaversListing> {
+    const listing = await this.prisma.saversListing.findUnique({
+      where: { publicId },
+    });
+    if (!listing || listing.organisationId !== caller.organisationId)
+      throw new NotFoundException();
+    if (!(await this.access.isSiteInReach(caller, listing.siteId)))
+      throw new NotFoundException();
     return listing;
   }
 
   /** A saved product usable at the site: shared library of this organisation, or this site's own. */
-  private async productForSite(caller: ProductCaller, publicId: string, siteId: number): Promise<Product> {
-    const product = await this.prisma.product.findUnique({ where: { publicId } });
+  private async productForSite(
+    caller: ProductCaller,
+    publicId: string,
+    siteId: number,
+  ): Promise<Product> {
+    const product = await this.prisma.product.findUnique({
+      where: { publicId },
+    });
     const usable =
       product &&
       product.archivedAt === null &&
@@ -815,7 +1106,12 @@ export class ListingsService {
       this.markets.resolve(market.code, now),
       this.prisma.site.findUniqueOrThrow({
         where: { id: siteId },
-        select: { timezone: true, collectionDays: true, collectionStartTime: true, collectionEndTime: true },
+        select: {
+          timezone: true,
+          collectionDays: true,
+          collectionStartTime: true,
+          collectionEndTime: true,
+        },
       }),
     ]);
     return {
@@ -833,15 +1129,24 @@ export class ListingsService {
       throw new BadRequestException('Mixed contents is only for Saver Bags.');
     }
     if (d.kind === ProductKind.ITEM && d.typicalContents.length) {
-      throw new BadRequestException('Typical contents are only for Saver Bags.');
+      throw new BadRequestException(
+        'Typical contents are only for Saver Bags.',
+      );
     }
     if (d.allergens.length) {
-      const known = new Set(allergenOptions(ctx.settings.allergenLabels).map((a) => a.key));
+      const known = new Set(
+        allergenOptions(ctx.settings.allergenLabels).map((a) => a.key),
+      );
       const unknown = d.allergens.filter((a) => !known.has(a));
-      if (unknown.length) throw new BadRequestException(`Unknown allergens: ${unknown.join(', ')}`);
+      if (unknown.length)
+        throw new BadRequestException(
+          `Unknown allergens: ${unknown.join(', ')}`,
+        );
     }
     if (d.maxPerCustomer !== null && d.maxPerCustomer > d.quantityTotal) {
-      throw new BadRequestException('The limit per customer cannot be more than the quantity.');
+      throw new BadRequestException(
+        'The limit per customer cannot be more than the quantity.',
+      );
     }
     validatePrices(d, ctx.settings);
     validateQuantity(d.quantityTotal);
@@ -850,7 +1155,10 @@ export class ListingsService {
   }
 
   /** R-PRD-01 "Save for future listings": creates a SITE product, or updates the listed one. */
-  private async saveAsProduct(caller: ProductCaller, l: SaversListing): Promise<number> {
+  private async saveAsProduct(
+    caller: ProductCaller,
+    l: SaversListing,
+  ): Promise<number> {
     const fields = {
       name: l.name,
       description: l.description,
@@ -866,24 +1174,44 @@ export class ListingsService {
       saverPriceMinor: l.saverPriceMinor,
     };
     if (l.productId !== null) {
-      const existing = await this.prisma.product.findUniqueOrThrow({ where: { id: l.productId }, select: { publicId: true } });
+      const existing = await this.prisma.product.findUniqueOrThrow({
+        where: { id: l.productId },
+        select: { publicId: true },
+      });
       await this.products.update(caller, existing.publicId, fields);
       return l.productId;
     }
-    const created = await this.products.create(caller, { ...fields, kind: l.kind, scope: ProductScope.SITE, siteId: l.siteId });
-    const row = await this.prisma.product.findUniqueOrThrow({ where: { publicId: created.id }, select: { id: true } });
+    const created = await this.products.create(caller, {
+      ...fields,
+      kind: l.kind,
+      scope: ProductScope.SITE,
+      siteId: l.siteId,
+    });
+    const row = await this.prisma.product.findUniqueOrThrow({
+      where: { publicId: created.id },
+      select: { id: true },
+    });
     return row.id;
   }
 
   private async allocations(tx: Tx, l: SaversListing) {
     return tx.stockAllocation.findMany({
-      where: { sourceType: LISTING_STOCK_SOURCE, sourceId: l.publicId, status: StockAllocationStatus.ACTIVE },
+      where: {
+        sourceType: LISTING_STOCK_SOURCE,
+        sourceId: l.publicId,
+        status: StockAllocationStatus.ACTIVE,
+      },
       orderBy: { id: 'desc' },
     });
   }
 
   /** Quantity edit on a published listing: allocate more, or release what is no longer listed. */
-  private async adjustStock(tx: Tx, l: SaversListing, delta: number, actorUserId: number): Promise<void> {
+  private async adjustStock(
+    tx: Tx,
+    l: SaversListing,
+    delta: number,
+    actorUserId: number,
+  ): Promise<void> {
     if (delta === 0 || l.productId === null) return;
     if (delta > 0) {
       await this.stock.allocate(
@@ -899,15 +1227,31 @@ export class ListingsService {
       );
       return;
     }
-    await this.releaseStock(tx, l, -delta, StockMovementType.ADJUSTED, actorUserId);
+    await this.releaseStock(
+      tx,
+      l,
+      -delta,
+      StockMovementType.ADJUSTED,
+      actorUserId,
+    );
   }
 
   /** CONTRACT §F `savers.listing.published` / `restocked` data. */
-  private async listingEventData(tx: Tx, l: SaversListing): Promise<Record<string, unknown>> {
+  private async listingEventData(
+    tx: Tx,
+    l: SaversListing,
+  ): Promise<Record<string, unknown>> {
     const [site, earlier] = await Promise.all([
-      tx.site.findUniqueOrThrow({ where: { id: l.siteId }, select: { latitude: true, longitude: true, timezone: true } }),
+      tx.site.findUniqueOrThrow({
+        where: { id: l.siteId },
+        select: { latitude: true, longitude: true, timezone: true },
+      }),
       tx.saversListing.count({
-        where: { organisationId: l.organisationId, firstLiveAt: { not: null }, id: { not: l.id } },
+        where: {
+          organisationId: l.organisationId,
+          firstLiveAt: { not: null },
+          id: { not: l.id },
+        },
       }),
     ]);
     return {
@@ -930,7 +1274,10 @@ export class ListingsService {
   }
 }
 
-export async function runAfter(effects: AfterCommit, logger: Logger): Promise<void> {
+export async function runAfter(
+  effects: AfterCommit,
+  logger: Logger,
+): Promise<void> {
   for (const effect of effects) {
     try {
       await effect();
@@ -967,14 +1314,24 @@ function toRow(l: SaversListing): SaversListingRow {
 }
 
 /** The create body, with product details filling anything left out. */
-function draftFrom(dto: SaversCreateListingDto, p: Product | null, now: Date): ListingDraft {
-  const need = <T>(value: T | undefined, fallback: T | undefined | null, field: string): T => {
+function draftFrom(
+  dto: SaversCreateListingDto,
+  p: Product | null,
+  now: Date,
+): ListingDraft {
+  const need = <T>(
+    value: T | undefined,
+    fallback: T | undefined | null,
+    field: string,
+  ): T => {
     const v = value !== undefined ? value : (fallback ?? undefined);
     if (v === undefined) throw new BadRequestException(`${field} is required`);
     return v;
   };
   if (dto.kind === ProductKind.ITEM && dto.allergens === undefined && !p) {
-    throw new BadRequestException('allergens is required for items: list them, or send [] for none.');
+    throw new BadRequestException(
+      'allergens is required for items: list them, or send [] for none.',
+    );
   }
   return {
     kind: dto.kind,
@@ -984,13 +1341,22 @@ function draftFrom(dto: SaversCreateListingDto, p: Product | null, now: Date): L
     foodType: need(dto.foodType, p?.foodType, 'foodType'),
     imageUrl: dto.imageUrl !== undefined ? dto.imageUrl : (p?.imageUrl ?? null),
     allergens: [...new Set(dto.allergens ?? p?.allergens ?? [])],
-    mayContainAllergens: dto.mayContainAllergens ?? p?.mayContainAllergens ?? false,
+    mayContainAllergens:
+      dto.mayContainAllergens ?? p?.mayContainAllergens ?? false,
     dietary: [...new Set(dto.dietary ?? p?.dietary ?? [])],
     typicalContents: dto.typicalContents ?? p?.typicalContents ?? [],
     storage: need(dto.storage, p?.storage, 'storage'),
     instructions: dto.instructions ?? null,
-    referencePriceMinor: need(dto.referencePriceMinor, p?.defaultReferencePriceMinor, 'referencePriceMinor'),
-    saverPriceMinor: need(dto.saverPriceMinor, p?.defaultSaverPriceMinor, 'saverPriceMinor'),
+    referencePriceMinor: need(
+      dto.referencePriceMinor,
+      p?.defaultReferencePriceMinor,
+      'referencePriceMinor',
+    ),
+    saverPriceMinor: need(
+      dto.saverPriceMinor,
+      p?.defaultSaverPriceMinor,
+      'saverPriceMinor',
+    ),
     quantityTotal: need(dto.quantityTotal, undefined, 'quantityTotal'),
     maxPerCustomer: dto.maxPerCustomer ?? null,
     availableFrom: dto.availableFrom ?? now,
@@ -1041,7 +1407,9 @@ function toColumns(d: ListingDraft) {
 }
 
 function definedOnly<T extends object>(o: T): Partial<T> {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+  return Object.fromEntries(
+    Object.entries(o).filter(([, v]) => v !== undefined),
+  ) as Partial<T>;
 }
 
 /** What ListingEvent keeps of a listing (no derived values). */

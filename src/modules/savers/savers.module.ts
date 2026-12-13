@@ -7,6 +7,7 @@ import { OrderPaymentService } from './orders/order-payment.service';
 import { SAVERS_ORDERS_QUEUE } from './orders/orders.constants';
 import { OrdersQueue } from './orders/orders.queue';
 import { NoShowService } from './collections/no-show.service';
+import { WindowStartingService } from './collections/window-starting.service';
 import { PayoutService } from './payouts/payout.service';
 import { SAVERS_PAYOUTS_QUEUE } from './payouts/payouts.constants';
 import { PayoutsQueue } from './payouts/payouts.queue';
@@ -32,7 +33,10 @@ import { StockService } from './stock/stock.service';
 import { PaymentsModule } from '../payments/payments.module';
 import { SaversActivationController } from './activation/activation.controller';
 import { ActivationService } from './activation/activation.service';
-import { SaversStripeReturnController, StripeReturnRateLimitGuard } from './activation/stripe-return.controller';
+import {
+  SaversStripeReturnController,
+  StripeReturnRateLimitGuard,
+} from './activation/stripe-return.controller';
 import { SaversBusinessPaymentMethodController } from './business-payment-method/business-payment-method.controller';
 import { BullModule } from '@nestjs/bullmq';
 import { OutboxModule } from '../outbox/outbox.module';
@@ -42,7 +46,11 @@ import { SaversListingsController } from './listings/listings.controller';
 import { ListingsQueue } from './listings/listings.queue';
 import { ListingsService } from './listings/listings.service';
 import { ListingsWorker } from './listings/listings.worker';
-import { NoopSaversRealtime, SAVERS_REALTIME } from './realtime/savers-realtime';
+import { SAVERS_REALTIME } from './realtime/savers-realtime';
+import { RedisSaversRealtime } from './realtime/redis-savers-realtime';
+import { SaversGateway } from './realtime/savers.gateway';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
 import { DiscoveryService } from './discovery/discovery.service';
 import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
 
@@ -56,7 +64,25 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
  * EnterpriseModule, which would pull in its queues and controllers.
  */
 @Module({
-  imports: [MarketplaceCoreModule, S3Module, PaymentsModule, OutboxModule, BullModule.registerQueue({ name: SAVERS_LISTINGS_QUEUE }, { name: SAVERS_ORDERS_QUEUE }, { name: SAVERS_PAYOUTS_QUEUE })],
+  imports: [
+    MarketplaceCoreModule,
+    S3Module,
+    PaymentsModule,
+    OutboxModule,
+    // S8c socket handshake: same secret AuthModule signs tokens with.
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get<string>('JWT_SECRET'),
+      }),
+    }),
+    BullModule.registerQueue(
+      { name: SAVERS_LISTINGS_QUEUE },
+      { name: SAVERS_ORDERS_QUEUE },
+      { name: SAVERS_PAYOUTS_QUEUE },
+    ),
+  ],
   controllers: [
     SaversModulesController,
     AdminOrgModulesController,
@@ -81,7 +107,9 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     StockService,
     ActivationService,
     StripeReturnRateLimitGuard,
-    { provide: SAVERS_REALTIME, useClass: NoopSaversRealtime },
+    SaversGateway,
+    RedisSaversRealtime,
+    { provide: SAVERS_REALTIME, useExisting: RedisSaversRealtime },
     ListingsQueue,
     ListingsService,
     ListingLifecycleService,
@@ -93,6 +121,7 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     OrdersQueue,
     OrdersWorker,
     NoShowService,
+    WindowStartingService,
     PayoutsQueue,
     PayoutsWorker,
     PayoutService,
@@ -100,6 +129,15 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     RedemptionService,
     CollectionsService,
   ],
-  exports: [StockService, ListingsService, SaversClock, DiscoveryService, CheckoutService, OrderPaymentService, ConsumerCardsService, RedemptionService],
+  exports: [
+    StockService,
+    ListingsService,
+    SaversClock,
+    DiscoveryService,
+    CheckoutService,
+    OrderPaymentService,
+    ConsumerCardsService,
+    RedemptionService,
+  ],
 })
 export class SaversModule {}

@@ -18,13 +18,15 @@ export const SAVERS_BUSINESS_NOTIFICATION_TYPES = [
   'SAVERS_VERIFICATION_CHANGED',
   'SAVERS_RECURRING_CONFIRM',
 ] as const;
-export type SaversBusinessNotificationType = (typeof SAVERS_BUSINESS_NOTIFICATION_TYPES)[number];
+export type SaversBusinessNotificationType =
+  (typeof SAVERS_BUSINESS_NOTIFICATION_TYPES)[number];
 
 /** Channel per type (CONTRACT B.9). Email is not sent yet. */
 export type SaversNotificationChannel = 'PUSH' | 'EMAIL' | 'BOTH' | 'OFF';
 
 /** Until S14 stores preferences (B.9) every type goes by push. */
-export const DEFAULT_SAVERS_NOTIFICATION_CHANNEL: SaversNotificationChannel = 'PUSH';
+export const DEFAULT_SAVERS_NOTIFICATION_CHANNEL: SaversNotificationChannel =
+  'PUSH';
 
 export interface ListingExpiringNotice {
   organisationId: number;
@@ -43,6 +45,15 @@ export interface NewOrderNotice {
   reference: string;
   units: number;
   collectionStart: Date;
+  timezone: string;
+}
+
+export interface WindowStartingNotice {
+  organisationId: number;
+  siteId: number;
+  windowStart: Date;
+  orders: number;
+  items: number;
   timezone: string;
 }
 
@@ -65,6 +76,8 @@ export interface SaversBusinessNotifier {
   newOrder(notice: NewOrderNotice): Promise<void>;
   /** R-LST-21: 30 minutes before collection ends with food left. */
   listingExpiring(notice: ListingExpiringNotice): Promise<void>;
+  /** S8c: 15 min before a window with paid orders (SPEC §9 SAVERS_WINDOW_STARTING). */
+  windowStarting(notice: WindowStartingNotice): Promise<void>;
   /** S8b: R-ORD-30 (SPEC §9 SAVERS_NO_SHOW). */
   noShow(notice: NoShowNotice): Promise<void>;
   /** S8b: R-PAY-06 (SPEC §9 SAVERS_PAYOUT_FAILED). */
@@ -80,8 +93,16 @@ export const VERIFICATION_CHANGED_COPY = {
 } as const;
 
 /** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_LISTING_EXPIRING; no design yet). */
-export function listingExpiringCopy(n: ListingExpiringNotice): { title: string; body: string } {
-  const time = new Intl.DateTimeFormat('en-AU', { timeZone: n.timezone, hour: 'numeric', minute: '2-digit', hour12: true })
+export function listingExpiringCopy(n: ListingExpiringNotice): {
+  title: string;
+  body: string;
+} {
+  const time = new Intl.DateTimeFormat('en-AU', {
+    timeZone: n.timezone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
     .format(n.collectionEnd)
     .replace(/\s/g, '');
   return {
@@ -91,12 +112,45 @@ export function listingExpiringCopy(n: ListingExpiringNotice): { title: string; 
 }
 
 /** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_NEW_ORDER; no design yet). Staff see `#` + last 4 (R-ORD-11). */
-export function newOrderCopy(n: NewOrderNotice): { title: string; body: string } {
-  const time = new Intl.DateTimeFormat('en-AU', { timeZone: n.timezone, weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+export function newOrderCopy(n: NewOrderNotice): {
+  title: string;
+  body: string;
+} {
+  const time = new Intl.DateTimeFormat('en-AU', {
+    timeZone: n.timezone,
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
     .format(n.collectionStart)
     .replace(/\s(?=[ap]m$)/, '');
   const items = n.units === 1 ? '1 item' : `${n.units} items`;
-  return { title: 'New Saveful Savers order', body: `#${n.reference.slice(-4)}: ${items}, collection from ${time}.` };
+  return {
+    title: 'New Saveful Savers order',
+    body: `#${n.reference.slice(-4)}: ${items}, collection from ${time}.`,
+  };
+}
+
+/** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_WINDOW_STARTING; no design yet). */
+export function windowStartingCopy(n: WindowStartingNotice): {
+  title: string;
+  body: string;
+} {
+  const time = new Intl.DateTimeFormat('en-AU', {
+    timeZone: n.timezone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+    .format(n.windowStart)
+    .replace(/\s/g, '');
+  const orders = n.orders === 1 ? '1 order' : `${n.orders} orders`;
+  const items = n.items === 1 ? '1 item' : `${n.items} items`;
+  return {
+    title: 'Collection starting soon',
+    body: `${orders} (${items}) to be collected from ${time}.`,
+  };
 }
 
 /** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_NO_SHOW; no design yet). */
@@ -108,7 +162,10 @@ export function noShowCopy(n: NoShowNotice): { title: string; body: string } {
 }
 
 /** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_PAYOUT_FAILED; no design yet). */
-export function payoutFailedCopy(n: PayoutFailedNotice): { title: string; body: string } {
+export function payoutFailedCopy(n: PayoutFailedNotice): {
+  title: string;
+  body: string;
+} {
   return {
     title: 'Payout failed',
     body: n.reference
@@ -131,32 +188,82 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
   ) {}
 
   async verificationChanged(organisationId: number): Promise<void> {
-    await this.send(organisationId, null, 'SAVERS_VERIFICATION_CHANGED', VERIFICATION_CHANGED_COPY, 'savefulbusiness://savers/activation', {});
+    await this.send(
+      organisationId,
+      null,
+      'SAVERS_VERIFICATION_CHANGED',
+      VERIFICATION_CHANGED_COPY,
+      'savefulbusiness://savers/activation',
+      {},
+    );
   }
 
   async newOrder(n: NewOrderNotice): Promise<void> {
-    await this.send(n.organisationId, n.siteId, 'SAVERS_NEW_ORDER', newOrderCopy(n), `savefulbusiness://savers/orders/${n.orderId}`, {
-      orderId: n.orderId,
-      siteId: String(n.siteId),
-    });
+    await this.send(
+      n.organisationId,
+      n.siteId,
+      'SAVERS_NEW_ORDER',
+      newOrderCopy(n),
+      `savefulbusiness://savers/orders/${n.orderId}`,
+      {
+        orderId: n.orderId,
+        siteId: String(n.siteId),
+      },
+    );
   }
 
   async listingExpiring(n: ListingExpiringNotice): Promise<void> {
-    await this.send(n.organisationId, n.siteId, 'SAVERS_LISTING_EXPIRING', listingExpiringCopy(n), `savefulbusiness://savers/listings/${n.listingId}`, {
-      listingId: n.listingId,
-      siteId: String(n.siteId),
-    });
+    await this.send(
+      n.organisationId,
+      n.siteId,
+      'SAVERS_LISTING_EXPIRING',
+      listingExpiringCopy(n),
+      `savefulbusiness://savers/listings/${n.listingId}`,
+      {
+        listingId: n.listingId,
+        siteId: String(n.siteId),
+      },
+    );
+  }
+
+  /** No deep link: the business app has none for the Collections screen yet; it routes on `data.type`. */
+  async windowStarting(n: WindowStartingNotice): Promise<void> {
+    await this.send(
+      n.organisationId,
+      n.siteId,
+      'SAVERS_WINDOW_STARTING',
+      windowStartingCopy(n),
+      undefined,
+      {
+        siteId: String(n.siteId),
+        windowStart: n.windowStart.toISOString(),
+      },
+    );
   }
 
   async noShow(n: NoShowNotice): Promise<void> {
-    await this.send(n.organisationId, n.siteId, 'SAVERS_NO_SHOW', noShowCopy(n), `savefulbusiness://savers/orders/${n.orderId}`, {
-      orderId: n.orderId,
-      siteId: String(n.siteId),
-    });
+    await this.send(
+      n.organisationId,
+      n.siteId,
+      'SAVERS_NO_SHOW',
+      noShowCopy(n),
+      `savefulbusiness://savers/orders/${n.orderId}`,
+      {
+        orderId: n.orderId,
+        siteId: String(n.siteId),
+      },
+    );
   }
 
   async payoutFailed(n: PayoutFailedNotice): Promise<void> {
-    await this.send(n.organisationId, null, 'SAVERS_PAYOUT_FAILED', payoutFailedCopy(n), 'savefulbusiness://savers/activation', {});
+    await this.send(
+      n.organisationId,
+      null,
+      'SAVERS_PAYOUT_FAILED',
+      payoutFailedCopy(n),
+      'savefulbusiness://savers/activation',
+      {},
+    );
   }
 
   /** Org admins, plus (for a site event) the non-driver users with access to that site. */
@@ -165,15 +272,22 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
     siteId: number | null,
     type: SaversBusinessNotificationType,
     copy: { title: string; body: string },
-    deepLink: string,
+    deepLink: string | undefined,
     data: Record<string, string>,
   ): Promise<void> {
     try {
-      if (DEFAULT_SAVERS_NOTIFICATION_CHANNEL === 'OFF' || DEFAULT_SAVERS_NOTIFICATION_CHANNEL === 'EMAIL') return;
+      if (
+        DEFAULT_SAVERS_NOTIFICATION_CHANNEL === 'OFF' ||
+        DEFAULT_SAVERS_NOTIFICATION_CHANNEL === 'EMAIL'
+      )
+        return;
       const admins = await this.prisma.orgMemeberShip.findMany({
         where: {
           organisationId,
-          OR: [{ orgRole: { in: [OrgRole.SUPER_ADMIN, OrgRole.ORG_ADMIN] } }, { enterpriseRole: EnterpriseRole.SUPER_ADMIN }],
+          OR: [
+            { orgRole: { in: [OrgRole.SUPER_ADMIN, OrgRole.ORG_ADMIN] } },
+            { enterpriseRole: EnterpriseRole.SUPER_ADMIN },
+          ],
         },
         select: { userId: true },
       });
@@ -181,10 +295,16 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
         siteId === null
           ? []
           : await this.prisma.siteAccess.findMany({
-              where: { siteId, organisationId, siteRole: { not: SiteRole.DRIVER } },
+              where: {
+                siteId,
+                organisationId,
+                siteRole: { not: SiteRole.DRIVER },
+              },
               select: { userId: true },
             });
-      const userIds = [...new Set([...admins, ...siteUsers].map((u) => String(u.userId)))];
+      const userIds = [
+        ...new Set([...admins, ...siteUsers].map((u) => String(u.userId))),
+      ];
       if (!userIds.length) return;
       await this.notifications.send({
         title: copy.title,
@@ -195,7 +315,9 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
         targetApp: 'business',
       });
     } catch (err) {
-      this.logger.error(`Savers ${type} notification failed for org ${organisationId}: ${(err as Error).message}`);
+      this.logger.error(
+        `Savers ${type} notification failed for org ${organisationId}: ${(err as Error).message}`,
+      );
     }
   }
 }

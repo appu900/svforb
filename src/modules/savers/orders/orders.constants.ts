@@ -9,7 +9,12 @@ export const SAVERS_ORDER_JOBS = {
   NO_SHOW: 'order.no_show',
   /** S8b: repeatable safety net for missed no-show jobs. */
   NO_SHOW_SWEEP: 'order.no_show_sweep',
+  /** S8c: one delayed job per site and window start, 15 min before (SPEC §9 SAVERS_WINDOW_STARTING). */
+  WINDOW_STARTING: 'order.window_starting',
 } as const;
+
+/** SAVERS_WINDOW_STARTING lead time (SPEC §9 "15 min before"). */
+export const WINDOW_STARTING_LEAD_MS = 15 * 60 * 1000;
 
 export const ORDER_EXPIRY_SWEEP_EVERY_MS = 60 * 1000;
 export const ORDER_EXPIRY_SWEEP_BATCH = 100;

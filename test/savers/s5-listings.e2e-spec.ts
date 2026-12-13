@@ -302,7 +302,7 @@ describe('S5 listings over HTTP (local test DB)', () => {
         },
       });
       expect(t.listingsQueue.scheduled).toEqual([{ id: row.id, availableFrom: NOW.toISOString(), collectionEnd: '2026-11-30T06:00:00.000Z' }]);
-      expect(t.realtime.events).toEqual([{ listingId: d.id, siteId: mel, status: 'LIVE', remaining: 10 }]);
+      expect(t.realtime.events).toEqual([{ siteId: mel, listingId: d.id, sold: 0, reserved: 0, remaining: 10, status: 'LIVE' }]);
 
       await publish(d.id).expect(409); // not a draft any more
       const second = await live();

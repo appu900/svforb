@@ -11,6 +11,7 @@ import { fakeFeeMinor } from '../../src/modules/payments/fake-payment.provider';
 import { CheckoutService } from '../../src/modules/savers/checkout/checkout.service';
 import { NoShowService } from '../../src/modules/savers/collections/no-show.service';
 import { RedemptionService } from '../../src/modules/savers/collections/redemption.service';
+import { WindowStartingService } from '../../src/modules/savers/collections/window-starting.service';
 import { OrderPaymentService } from '../../src/modules/savers/orders/order-payment.service';
 import { PayoutService } from '../../src/modules/savers/payouts/payout.service';
 import { createOrganisation, createSite, truncateSavers, truncateTables } from '../utils/db';
@@ -154,6 +155,40 @@ describe('S8b no-show and payouts (local test DB)', () => {
       await noShows().markNoShow(orders[5].id);
       flags = await t.prisma.consumerFlag.findMany({ orderBy: { id: 'asc' } });
       expect(flags.map((f) => [f.status, f.count])).toEqual([['REVIEWED', 4]]);
+    });
+  });
+
+  describe('SAVERS_WINDOW_STARTING (S8c)', () => {
+    const START = new Date('2026-11-30T04:00:00Z');
+    const windowStarting = () => t.app.get(WindowStartingService);
+
+    it('paid → notice scheduled 15 min before the window; sent with the orders still awaiting then', async () => {
+      t.ordersQueue.windows = [];
+      const a = await paidOrder(1);
+      await paidOrder(2);
+      expect(t.ordersQueue.windows[0]).toEqual({ siteId, windowStart: START.toISOString(), noticeAt: minutes(START, -15).toISOString() });
+
+      t.clock.at = minutes(START, -15);
+      expect(await windowStarting().notify(siteId, START.toISOString())).toBe(true);
+      expect(t.notifier.sent.filter((n) => n.type === 'SAVERS_WINDOW_STARTING')).toEqual([
+        { type: 'SAVERS_WINDOW_STARTING', organisationId: orgId, orders: 2, items: 2, windowStart: START.toISOString() },
+      ]);
+
+      t.notifier.sent = [];
+      t.clock.at = OPEN;
+      await t.app.get(RedemptionService).redeem(a.publicId, { type: 'CONSUMER', consumer: buyer }, key(90));
+      expect(await windowStarting().notify(siteId, START.toISOString())).toBe(true);
+      expect(t.notifier.sent.find((n) => n.type === 'SAVERS_WINDOW_STARTING')).toMatchObject({ orders: 1, items: 1 });
+      expect(await windowStarting().notify(siteId, minutes(START, 60).toISOString())).toBe(false);
+    });
+
+    it('an order paid after the notice time schedules nothing', async () => {
+      t.ordersQueue.windows = [];
+      const order = await paidOrder(1);
+      t.ordersQueue.windows = [];
+      t.clock.at = minutes(START, -10);
+      await windowStarting().schedule(order);
+      expect(t.ordersQueue.windows).toEqual([]);
     });
   });
 

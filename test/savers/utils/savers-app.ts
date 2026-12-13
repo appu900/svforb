@@ -6,13 +6,24 @@
  * (specs drive OutboxDispatcher themselves). Skips the rest of AppModule (firebase, queues, Stripe), which Savers routes do not need.
  * Only ever run under test/setup-env.ts, which refuses any non-test DATABASE_URL.
  */
-import { Global, INestApplication, Module, ValidationPipe } from '@nestjs/common';
+import {
+  Global,
+  INestApplication,
+  Module,
+  ValidationPipe,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
-import { EnterpriseRole, OrgRole, OrgType, PlatformRole, SiteRole } from '@prisma/client';
+import {
+  EnterpriseRole,
+  OrgRole,
+  OrgType,
+  PlatformRole,
+  SiteRole,
+} from '@prisma/client';
 import { JwtStrategy } from '../../../src/common/strategies/jwt.strategy';
 import { HttpCacheModule } from '../../../src/infra/http-cache/http-cache.module';
 import { PrismaModule } from '../../../src/infra/prisma/prisma.module';
@@ -31,17 +42,24 @@ import { PAYMENT_PROVIDER } from '../../../src/modules/payments/payment-provider
 import { OrdersQueue } from '../../../src/modules/savers/orders/orders.queue';
 import { OrdersWorker } from '../../../src/modules/savers/orders/orders.worker';
 import { PaymentsEventProcessor } from '../../../src/modules/payments/webhooks/payments-event.processor';
-import { PaymentsQueue, StripeEventJob } from '../../../src/modules/payments/webhooks/payments-queue';
+import {
+  PaymentsQueue,
+  StripeEventJob,
+} from '../../../src/modules/payments/webhooks/payments-queue';
 import {
   SAVERS_BUSINESS_NOTIFIER,
   ListingExpiringNotice,
   NewOrderNotice,
   NoShowNotice,
   PayoutFailedNotice,
+  WindowStartingNotice,
   SaversBusinessNotifier,
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
-import { ListingsQueue, ScheduleInput } from '../../../src/modules/savers/listings/listings.queue';
+import {
+  ListingsQueue,
+  ScheduleInput,
+} from '../../../src/modules/savers/listings/listings.queue';
 import {
   ListingUpdatedEvent,
   OrderCollectedEvent,
@@ -59,7 +77,10 @@ import { OutboxWorker } from '../../../src/modules/outbox/outbox.worker';
 /** SubscriptionsModule without its controller, notification and auth dependencies. */
 @Global()
 @Module({
-  providers: [SubscriptionAccessService, { provide: APP_INTERCEPTOR, useClass: SubscriptionInterceptor }],
+  providers: [
+    SubscriptionAccessService,
+    { provide: APP_INTERCEPTOR, useClass: SubscriptionInterceptor },
+  ],
   exports: [SubscriptionAccessService],
 })
 class TestSubscriptionsModule {}
@@ -76,7 +97,11 @@ export class FixedClock extends SaversClock {
 /** Stands in for S3: no AWS credentials in tests. Records presign calls. */
 export class FakeS3Service {
   presigned: { folder: string; contentType: string; ext: string }[] = [];
-  createPresignedPut(folder: string, contentType: string, ext: string): Promise<{ uploadUrl: string; url: string }> {
+  createPresignedPut(
+    folder: string,
+    contentType: string,
+    ext: string,
+  ): Promise<{ uploadUrl: string; url: string }> {
     this.presigned.push({ folder, contentType, ext });
     const key = `${folder}/test-${this.presigned.length}.${ext}`;
     return Promise.resolve({
@@ -88,25 +113,62 @@ export class FakeS3Service {
 
 /** Records Savers business notifications instead of pushing them. */
 export class RecordingNotifier implements SaversBusinessNotifier {
-  sent: { type: string; organisationId: number; listingId?: string; remaining?: number; orderId?: string; reference?: string | null }[] = [];
+  sent: {
+    type: string;
+    organisationId: number;
+    listingId?: string;
+    remaining?: number;
+    orderId?: string;
+    reference?: string | null;
+    orders?: number;
+    items?: number;
+    windowStart?: string;
+  }[] = [];
   verificationChanged(organisationId: number): Promise<void> {
     this.sent.push({ type: 'SAVERS_VERIFICATION_CHANGED', organisationId });
     return Promise.resolve();
   }
   newOrder(n: NewOrderNotice): Promise<void> {
-    this.sent.push({ type: 'SAVERS_NEW_ORDER', organisationId: n.organisationId, orderId: n.orderId });
+    this.sent.push({
+      type: 'SAVERS_NEW_ORDER',
+      organisationId: n.organisationId,
+      orderId: n.orderId,
+    });
     return Promise.resolve();
   }
   listingExpiring(n: ListingExpiringNotice): Promise<void> {
-    this.sent.push({ type: 'SAVERS_LISTING_EXPIRING', organisationId: n.organisationId, listingId: n.listingId, remaining: n.remaining });
+    this.sent.push({
+      type: 'SAVERS_LISTING_EXPIRING',
+      organisationId: n.organisationId,
+      listingId: n.listingId,
+      remaining: n.remaining,
+    });
+    return Promise.resolve();
+  }
+  windowStarting(n: WindowStartingNotice): Promise<void> {
+    this.sent.push({
+      type: 'SAVERS_WINDOW_STARTING',
+      organisationId: n.organisationId,
+      orders: n.orders,
+      items: n.items,
+      windowStart: n.windowStart.toISOString(),
+    });
     return Promise.resolve();
   }
   noShow(n: NoShowNotice): Promise<void> {
-    this.sent.push({ type: 'SAVERS_NO_SHOW', organisationId: n.organisationId, orderId: n.orderId });
+    this.sent.push({
+      type: 'SAVERS_NO_SHOW',
+      organisationId: n.organisationId,
+      orderId: n.orderId,
+    });
     return Promise.resolve();
   }
   payoutFailed(n: PayoutFailedNotice): Promise<void> {
-    this.sent.push({ type: 'SAVERS_PAYOUT_FAILED', organisationId: n.organisationId, reference: n.reference });
+    this.sent.push({
+      type: 'SAVERS_PAYOUT_FAILED',
+      organisationId: n.organisationId,
+      reference: n.reference,
+    });
     return Promise.resolve();
   }
 }
@@ -128,9 +190,14 @@ export class InlinePaymentsQueue {
 
 /** Records lifecycle scheduling instead of adding BullMQ jobs; specs run the lifecycle steps themselves. */
 export class RecordingListingsQueue {
-  scheduled: { id: number; availableFrom: string; collectionEnd: string }[] = [];
+  scheduled: { id: number; availableFrom: string; collectionEnd: string }[] =
+    [];
   schedule(l: ScheduleInput): Promise<void> {
-    this.scheduled.push({ id: l.id, availableFrom: l.availableFrom.toISOString(), collectionEnd: l.collectionEnd.toISOString() });
+    this.scheduled.push({
+      id: l.id,
+      availableFrom: l.availableFrom.toISOString(),
+      collectionEnd: l.collectionEnd.toISOString(),
+    });
     return Promise.resolve();
   }
 }
@@ -139,8 +206,23 @@ export class RecordingListingsQueue {
 export class RecordingOrdersQueue {
   scheduled: { orderId: number; expiresAt: string }[] = [];
   noShows: { orderId: number; dueAt: string }[] = [];
+  windows: { siteId: number; windowStart: string; noticeAt: string }[] = [];
   scheduleExpiry(orderId: number, expiresAt: Date): Promise<void> {
     this.scheduled.push({ orderId, expiresAt: expiresAt.toISOString() });
+    return Promise.resolve();
+  }
+  scheduleWindowStarting(
+    siteId: number,
+    windowStart: Date,
+    noticeAt: Date,
+    now: Date,
+  ): Promise<void> {
+    if (noticeAt > now)
+      this.windows.push({
+        siteId,
+        windowStart: windowStart.toISOString(),
+        noticeAt: noticeAt.toISOString(),
+      });
     return Promise.resolve();
   }
   scheduleNoShow(orderId: number, dueAt: Date): Promise<void> {
@@ -203,7 +285,15 @@ export interface SaversTestApp {
   close(): Promise<void>;
 }
 
-export async function createSaversApp(now: Date): Promise<SaversTestApp> {
+export interface SaversAppOptions {
+  /** S8c socket specs: the real `/savers` gateway and Redis fan-out instead of RecordingRealtime. */
+  realSocket?: boolean;
+}
+
+export async function createSaversApp(
+  now: Date,
+  options: SaversAppOptions = {},
+): Promise<SaversTestApp> {
   assertTestDatabaseUrl(process.env.DATABASE_URL);
   const clock = new FixedClock(now);
   const s3 = new FakeS3Service();
@@ -215,11 +305,14 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
   const outboxQueue = new RecordingOutboxQueue();
   const ordersQueue = new RecordingOrdersQueue();
   const payoutsQueue = new RecordingPayoutsQueue();
-  const moduleRef = await Test.createTestingModule({
+  const builder = Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
       // PaymentsModule registers a queue; jobs never reach Redis in specs (InlinePaymentsQueue).
-      BullModule.forRoot({ prefix: '{svforb-test}', connection: { url: process.env.REDIS_URL, maxRetriesPerRequest: null } }),
+      BullModule.forRoot({
+        prefix: '{svforb-test}',
+        connection: { url: process.env.REDIS_URL, maxRetriesPerRequest: null },
+      }),
       PrismaModule,
       RedisModule,
       HttpCacheModule,
@@ -244,8 +337,6 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     .useValue(queue)
     .overrideProvider(ListingsQueue)
     .useValue(listingsQueue)
-    .overrideProvider(SAVERS_REALTIME)
-    .useValue(realtime)
     .overrideProvider(OutboxQueue)
     .useValue(outboxQueue)
     .overrideProvider(OrdersQueue)
@@ -259,12 +350,21 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     .useValue({})
     // No BullMQ worker: a 5 s tick must not race the specs that run the dispatcher.
     .overrideProvider(OutboxWorker)
-    .useValue({})
-    .compile();
+    .useValue({});
+  // Socket specs keep the real gateway + Redis fan-out; every other spec records emits.
+  if (!options.realSocket)
+    builder.overrideProvider(SAVERS_REALTIME).useValue(realtime);
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
   app.setGlobalPrefix('api/v1');
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: true,
+    }),
+  );
   // Listen once, on 127.0.0.1. Left unbound, supertest binds a new random port on every interface per request,
   // and on a developer machine that port can already be held on 127.0.0.1 by another local app, which then
   // answers instead (random 404s / hangs). Binding to 127.0.0.1 lets the OS skip ports in use there.
@@ -286,7 +386,14 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     ordersQueue,
     payoutsQueue,
     token: (payload) =>
-      jwt.sign({ email: 'e2e@example.test', platformRole: PlatformRole.ORG_USER, ...payload }, { expiresIn: '1h' }),
+      jwt.sign(
+        {
+          email: 'e2e@example.test',
+          platformRole: PlatformRole.ORG_USER,
+          ...payload,
+        },
+        { expiresIn: '1h' },
+      ),
     close: async () => {
       // Wait for Redis to finish closing so its "closed" log lands before Jest tears down.
       const redis = app.get(RedisService).getClient();
