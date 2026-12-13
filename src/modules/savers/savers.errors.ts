@@ -43,6 +43,7 @@ export const SAVERS_ERROR = {
   INVITE_INVALID: 'SAVERS_INVITE_INVALID',
   INVITE_EXPIRED: 'SAVERS_INVITE_EXPIRED',
   INVITE_ALREADY_CLAIMED: 'SAVERS_INVITE_ALREADY_CLAIMED',
+  RATING_NOT_ALLOWED: 'SAVERS_RATING_NOT_ALLOWED',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -300,4 +301,9 @@ export function inviteExpired(): SaversException {
 /** R-GFT-03 (409): someone else already accepted it (claim once). */
 export function inviteAlreadyClaimed(): SaversException {
   return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.INVITE_ALREADY_CLAIMED, 'This invitation has already been claimed.');
+}
+
+/** R-PST-02 (403): only the food recipient of a collected order may rate (not a nominee, not a gift's purchaser). */
+export function ratingNotAllowed(): SaversException {
+  return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.RATING_NOT_ALLOWED, 'You can rate this food once you have collected it.');
 }

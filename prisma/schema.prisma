@@ -3681,6 +3681,8 @@ model SaversOrder {
   @@index([snapshotTerritoryId])
   /// S10 gift reminder sweep (R-GFT-06): GIFT orders awaiting collection by window start
   @@index([fulfilmentType, status, collectionStart])
+  /// S10b My Orders ACTIVE / PAST / GIFTS for the purchaser
+  @@index([purchaserId, status, collectionStart])
   @@map("savers_orders")
 }
 

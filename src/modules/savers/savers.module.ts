@@ -17,6 +17,9 @@ import { DisputeService } from './disputes/dispute.service';
 import { ReconciliationService } from './payouts/reconciliation.service';
 import { OrderCancellationService } from './orders/order-cancellation.service';
 import { InviteService } from './orders/invite.service';
+import { ConsumerOrdersService } from './orders/consumer-orders.service';
+import { RatingService } from './orders/rating.service';
+import { AnonymiseService } from './orders/anonymise.service';
 import { SAVERS_PAYOUTS_QUEUE } from './payouts/payouts.constants';
 import { PayoutsQueue } from './payouts/payouts.queue';
 import { PayoutsWorker } from './payouts/payouts.worker';
@@ -137,6 +140,9 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     RefundService,
     OrderCancellationService,
     InviteService,
+    ConsumerOrdersService,
+    RatingService,
+    AnonymiseService,
     BusinessChargesService,
     StoreClosureService,
     DisputeService,
@@ -154,6 +160,9 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     OrderPaymentService,
     OrderCancellationService,
     InviteService,
+    ConsumerOrdersService,
+    RatingService,
+    AnonymiseService,
     RefundService,
     ConsumerCardsService,
     RedemptionService,

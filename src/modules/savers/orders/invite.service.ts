@@ -343,6 +343,69 @@ export class InviteService {
     });
   }
 
+  /**
+   * Account deletion (R-SEC-02, S10b): revokes every open invite on the consumer's own orders (as {@link revoke}; an
+   * order no longer collectable is skipped), then clears the names and messages they typed on all their invites.
+   */
+  async revokeAllForPurchaser(consumer: Consumer): Promise<void> {
+    const open = await this.prisma.collectionInvite.findMany({
+      where: { order: { purchaserId: consumer.id }, status: { in: [...LIVE] } },
+      select: { publicId: true },
+    });
+    for (const { publicId } of open) {
+      try {
+        await this.revoke(consumer, publicId);
+      } catch (err) {
+        // Collected, no-show or cancelled meanwhile: nothing left to revoke.
+        this.logger.warn(`Anonymise: invite ${publicId} not revoked: ${(err as Error).message}`);
+      }
+    }
+    await this.prisma.collectionInvite.updateMany({ where: { order: { purchaserId: consumer.id } }, data: { recipientName: null, message: null } });
+  }
+
+  /**
+   * Account deletion (R-SEC-02, S10b): ends the consumer's active nominee / gift-recipient access on other people's
+   * orders. A gift they accepted goes back to its purchaser (self-collect, `giftState` CANCELLED). No event.
+   */
+  async dropHeldAccess(consumer: Consumer): Promise<void> {
+    const held = await this.prisma.collectionAuthorisation.findMany({
+      where: { consumerId: consumer.id, holderType: { in: [CollectionHolderType.NOMINEE, CollectionHolderType.GIFT_RECIPIENT] }, status: CollectionAuthorisationStatus.ACTIVE },
+      select: { orderId: true },
+      distinct: ['orderId'],
+    });
+    const now = this.clock.now();
+    for (const { orderId } of held) {
+      await this.prisma.$transaction(async (tx) => {
+        const order = await lockOrder(tx, orderId);
+        if (!order || order.purchaserId === consumer.id) return;
+        const auths = await tx.collectionAuthorisation.findMany({
+          where: { orderId, consumerId: consumer.id, holderType: { in: [CollectionHolderType.NOMINEE, CollectionHolderType.GIFT_RECIPIENT] }, status: CollectionAuthorisationStatus.ACTIVE },
+        });
+        if (!auths.length) return;
+        await tx.collectionAuthorisation.updateMany({
+          where: { id: { in: auths.map((a) => a.id) } },
+          data: { status: CollectionAuthorisationStatus.REVOKED, revokedAt: now },
+        });
+        const invite = await tx.collectionInvite.findFirst({ where: { orderId, acceptedByConsumerId: consumer.id, status: CollectionInviteStatus.ACCEPTED } });
+        if (invite) await tx.collectionInvite.update({ where: { id: invite.id }, data: { status: CollectionInviteStatus.REVOKED, revokedAt: now } });
+        const wasRecipient = auths.some((a) => a.holderType === CollectionHolderType.GIFT_RECIPIENT);
+        if (wasRecipient && collectable(order)) {
+          await this.ensurePurchaserAuthorisation(tx, order);
+          await tx.saversOrder.update({ where: { id: order.id }, data: { fulfilmentType: FulfilmentType.SELF_COLLECT, giftState: GiftState.CANCELLED } });
+        }
+        await tx.orderEvent.create({
+          data: {
+            orderId,
+            type: ORDER_EVENT.INVITE_REVOKED,
+            actorType: OrderActorType.SYSTEM,
+            actorRef: 'account-deletion',
+            data: { inviteId: invite?.publicId ?? null, holderAnonymised: true },
+          },
+        });
+      });
+    }
+  }
+
   /** Repeatable (1 min): expire READY invites past `expiresAt`, then send due unclaimed-gift reminders. */
   async sweep(): Promise<{ expired: number; reminded: number }> {
     const now = this.clock.now();

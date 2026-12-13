@@ -1,5 +1,7 @@
 import {
   CollectionInviteKind,
+  OrderIssueState,
+  OrderRefundState,
   CollectionInviteStatus,
   FoodDateType,
   GiftState,
@@ -427,6 +429,83 @@ export const InviteResolvedSchema = z
     ),
   })
   .strict();
+
+const consumerStatusLabel = z.enum([
+  'ISSUE_REPORTED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'CANCELLED', 'NO_SHOW', 'COLLECTED',
+  'GIFT_AWAITING_ACCEPTANCE', 'GIFT_DECLINED', 'GIFT_EXPIRED', 'GIFT_ACCEPTED', 'READY_TO_COLLECT', 'COLLECTION_NOT_OPEN',
+]);
+const orderRole = z.enum(['PURCHASER', 'NOMINEE', 'GIFT_RECIPIENT']);
+
+/** §C C.7 My Orders row (S10b). `totalMinor` / `currency` absent for a gift recipient. */
+export const ConsumerOrderRowSchema = z
+  .object({
+    orderId: z.string().min(1),
+    reference: z.string().regex(/^SV-[0-9A-Z]{6}$/),
+    status: z.nativeEnum(SaversOrderStatus),
+    consumerStatusLabel,
+    role: orderRole,
+    fulfilmentType: z.nativeEnum(FulfilmentType),
+    siteName: z.string(),
+    siteTimezone: z.string(),
+    collectionStart: isoDateTime,
+    collectionEnd: isoDateTime,
+    lines: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() }).strict()),
+    totalMinor: minor.optional(),
+    currency: z.string().length(3).optional(),
+    gift: z.object({ state: z.nativeEnum(GiftState), recipientName: z.string().nullable() }).strict().nullable(),
+    receiptAckState: z.nativeEnum(ReceiptAckState),
+  })
+  .strict();
+
+export const ConsumerOrdersPageSchema = z.object({ rows: z.array(ConsumerOrderRowSchema), pagination: PaginationSchema }).strict();
+
+/** §C C.7 order detail (S10b). */
+export const ConsumerOrderDetailSchema = z
+  .object({
+    orderId: z.string().min(1),
+    reference: z.string().regex(/^SV-[0-9A-Z]{6}$/),
+    status: z.nativeEnum(SaversOrderStatus),
+    consumerStatusLabel,
+    fulfilmentType: z.nativeEnum(FulfilmentType),
+    role: orderRole,
+    site: z.object({ name: z.string(), address: z.string().nullable(), lat: z.number().nullable(), lng: z.number().nullable(), siteTimezone: z.string() }).strict(),
+    lines: z.array(
+      z
+        .object({
+          lineId: z.string().min(1),
+          name: z.string(),
+          quantity: z.number().int().positive(),
+          kind: z.nativeEnum(ProductKind),
+          foodType: z.nativeEnum(FoodType),
+          categoryKey: z.string(),
+          unitPriceMinor: minor.optional(),
+          rating: z.number().int().min(1).max(5).nullable(),
+        })
+        .strict(),
+    ),
+    totalMinor: minor.optional(),
+    currency: z.string().length(3).optional(),
+    savingMinor: minor.optional(),
+    collectionStart: isoDateTime,
+    collectionEnd: isoDateTime,
+    canSwipeNow: z.boolean(),
+    canCancel: z.boolean(),
+    cancelCutoffAt: isoDateTime.nullable(),
+    code: z.string().regex(/^\d{6}$/).nullable(),
+    gift: z.object({ state: z.nativeEnum(GiftState), recipientName: z.string().nullable(), message: z.string().nullable() }).strict().nullable(),
+    refund: z.object({ state: z.nativeEnum(OrderRefundState), refundedMinor: minor }).strict().nullable(),
+    issue: z.object({ state: z.nativeEnum(OrderIssueState) }).strict(),
+    receiptAckState: z.nativeEnum(ReceiptAckState),
+    rating: z.object({ allowed: z.boolean() }).strict(),
+    receiptUrl: z.string().nullable(),
+  })
+  .strict();
+
+/** §C C.8 rating (S10b). */
+export const RatingResultSchema = z.object({ lineId: z.string().min(1), score: z.number().int().min(1).max(5) }).strict();
+
+/** §C C.9 anonymise (S10b). */
+export const AnonymiseResultSchema = z.object({ anonymisedAt: isoDateTime, cancelledOrders: z.number().int().nonnegative() }).strict();
 
 /** §B B.4 close-preview (S9b, business JWT). */
 export const ClosePreviewSchema = z
