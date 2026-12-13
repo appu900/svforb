@@ -67,7 +67,7 @@ Unchanged existing variables (DB, Redis, Firebase, SMTP, AWS, Stripe secret key,
 ## Stripe dashboard (test first, then live)
 - Connect enabled (Express, AU), branding, platform terms; payout schedule set per account by API (daily).
 - Webhook endpoints: `https://s4b.saveful.app/api/v1/payments/webhook/stripe` (platform events:
-  `setup_intent.succeeded` (S4, backup card), `payment_intent.succeeded` / `payment_intent.payment_failed` / `payment_intent.canceled` (S7b, consumer orders), `charge.refunded`, `charge.dispute.*`) and `/payments/webhook/stripe-connect` (Connect events:
+  `setup_intent.succeeded` (S4, backup card), `payment_intent.succeeded` / `payment_intent.payment_failed` / `payment_intent.canceled` (S7b, consumer orders), `refund.updated` / `refund.failed` (S9, Savers refunds), `charge.refunded`, `charge.dispute.*`) and `/payments/webhook/stripe-connect` (Connect events:
   `account.updated`, `payout.paid`, `payout.failed`, `transfer.reversed`).
 - Apple Pay: merchant id + certificate; Google Pay enabled.
 
@@ -107,6 +107,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S9a | `20261223090000_savers_refunds`: `refunds` (unique `providerRefundId`, `idempotencyKey`; indexes `(orderId, createdAt)`, `(status, updatedAt)`; CHECK amount > 0), `business_charges` (unique `refundId`; indexes `(organisationId, status, createdAt)`, `(orderId)`; CHECK amount ≥ 0); 3 enum types | see below |
 | S8b | `20261222090000_savers_no_show_payouts`: `savers_orders.noShowConsumerId` + indexes `(status, collectionEnd)`, `(payoutState, updatedAt)`, `(noShowConsumerId, noShowAt)`; partial unique `consumer_flags_open_key` on `(consumerId, reason)` where `OPEN` | see below |
 | S8a | `20261221090000_savers_collections`: `food_outcomes` (unique `(sourceType, sourceId, pathway)`; CHECK units ≥ 1, weight ≥ 0), `payouts` (unique `idempotencyKey`, `providerTransferId`; partial unique `payouts_order_payout_key` on `orderId` where `kind = PAYOUT`; CHECK amount ≥ 0, attempts ≥ 0), `ledger_entries`, `consumer_flags` (CHECK count ≥ 1); `savers_orders.redemptionIdempotencyKey` + index `(siteId, collectedAt)`; 6 enum types | see below |
 | S7b | `20261220090000_savers_payments`: `savers_orders.paymentFailureReason` (new enum `PaymentFailureReason`), partial unique index `collection_codes_site_active_key` on `(siteId, codeHash)` where `ACTIVE` | see below |
@@ -176,6 +177,26 @@ S8c: no migration and no new environment variables. Deploy notes:
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
 
+S9a rollback (run before S8b's; deploy the S8c build first):
+```sql
+DROP TABLE business_charges, refunds;
+DROP TYPE "RefundReason", "RefundStatus", "BusinessChargeStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261223090000_savers_refunds';
+```
+S9a moves money back to consumers: deploy it only with the platform webhook endpoint receiving `refund.updated` and
+`refund.failed` (listed above). No new environment variables.
+- New routes: `GET /internal/savers/orders/:publicId/cancel-preview`, `POST /internal/savers/orders/:publicId/cancel`
+  (HMAC, sv1; 404 while `SAVERS_ENABLED=false`). Socket `/savers` gains `order.cancelled`; push
+  `SAVERS_ORDER_CANCELLED` (consumer and admin cancels).
+- `savers-payouts` queue gains a `refund.execute` job (a refund the provider could not be asked for, 8 attempts, same
+  idempotency key `savers-refund:{refundId}`); the 5-minute payout sweep also sends refunds never sent (> 1 min),
+  re-reads refunds still pending at Stripe (> 1 h) and retries transfer reversals (`reversal:{refundId}`).
+- A refund after the business was paid reverses the difference from the order's transfer (Stripe transfer reversal,
+  metadata `reversalKey`); ledger rows `REFUND`, `COMMISSION_ADJUSTMENT`, `DONATION_ADJUSTMENT`, `REVERSAL`.
+  A business-caused refund records a `business_charges` row (`OPEN`; netting from payouts comes with S9b).
+- Logs to alert on: `{"alert":"SAVERS_REFUND_FAILED",…}` (error: Stripe failed a refund; the consumer was not refunded
+  and needs follow-up), `savers transfer reversal failed` (error).
+
 S8b rollback (run before S8a's; deploy the S8a build first):
 ```sql
 DROP INDEX "consumer_flags_open_key";
@@ -230,4 +251,5 @@ PaymentIntents use separate charges and transfers (`transfer_group` = order refe
 
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
-expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job).
+expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and
+`savers transfer reversal failed` logs (S9a).

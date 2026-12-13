@@ -397,9 +397,9 @@ Tasks
    `BusinessCharge` for business-caused fee share (R-PAY-04), ledger entries, outbox `savers.order.refunded`.
 3. `OrderCancellationService.cancel(orderId, { by: CONSUMER|BUSINESS|ADMIN, reason, actor, idempotencyKey })`
    (shared by consumer, closure, and admin in portal PB2). It emits socket `order.cancelled` and calls
-   `onRemainingChanged` when stock is released. Also add `ListingsService.remove(id, reason, actor)` (→ WITHDRAWN;
+   `onRemainingChanged` when stock is released. Also add `ListingsService.remove(id, reason, actor)` (→ REMOVED per SPEC;
    open paid orders cancelled with `by: ADMIN`), used by portal PB2. Consumer cancel (internal): preview (eligibility + exact cutoff time in site tz) and cancel (R-ORD-20/21) → status
-   CANCELLED_BY_CONSUMER, release stock back to listing **only if listing still LIVE/PAUSED and before window end**,
+   CANCELLED_BY_CONSUMER, release stock back to listing **only if listing still LIVE/PAUSED/SOLD_OUT (SOLD_OUT becomes LIVE again) and before window end**,
    full refund, Saveful absorbs fee, outbox `savers.order.cancelled`, business push `SAVERS_ORDER_CANCELLED`.
 4. Store closure (CONTRACT B.4): preview + close-today (R-CLS-01) in one transaction, refunds after commit via queue
    (idempotent per order), fees → BusinessCharge, purchasers notified, R-PERM-04, reasons required.

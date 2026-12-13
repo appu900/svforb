@@ -375,6 +375,20 @@ authorisation for → 404.
   idempotent. Others related to the order → 403 `SAVERS_NOT_AUTHORISED_COLLECTOR`; nothing to acknowledge (not a
   staff handover) → 409 `SAVERS_RECEIPT_ACK_NOT_REQUIRED { status, redemptionMethod }`.
 
+**C.5 Consumer cancel (S9, C12.1; R-ORD-20/21).** HMAC + `X-Saveful-Consumer`. Only the purchaser; anyone else → 404.
+- **`GET /internal/savers/orders/:publicId/cancel-preview`** → 200 `{ orderId, canCancel, cancelCutoffAt, refundMinor,
+  currency, siteTimezone, blockedReason: TOO_LATE|NOT_CANCELLABLE|null }`. `cancelCutoffAt` = `collectionStart −`
+  the market's cancellation cut-off (show it in `siteTimezone`). `canCancel`: awaiting collection, not fully refunded,
+  and now ≤ `cancelCutoffAt` (the cut-off instant itself is allowed). `refundMinor`: what a cancel now refunds (all that
+  is not yet refunded; Saveful absorbs the fee), 0 when it cannot be cancelled. `blockedReason` TOO_LATE: past the
+  cut-off; NOT_CANCELLABLE: any other status (collected, no-show, cancelled, fully refunded).
+- **`POST /internal/savers/orders/:publicId/cancel`** `{ reason? (≤ 500 chars) }` + `Idempotency-Key` (uuid, required)
+  → 200 `{ orderId, status: "CANCELLED_BY_CONSUMER", refundMinor, currency }`; a repeat (any key) returns the same 200.
+  Past the cut-off → 409 `SAVERS_CANCEL_TOO_LATE { cancelCutoffAt }`; other states → the C.4 state errors (409
+  `SAVERS_ALREADY_COLLECTED`, `SAVERS_NO_SHOW_FINAL`, `SAVERS_ORDER_CANCELLED`, `SAVERS_ORDER_REFUNDED`). The refund is
+  sent after the cancel commits; `savers.order.refunded` follows when the provider confirms it (usually at once,
+  otherwise by webhook). Units go back on sale while the listing still sells and its window has not ended.
+
 **C.1 Discovery details (S6).** Every `/internal/savers/*` route: HMAC headers (ARCHITECTURE §4), `@InternalClient('SV1')`,
 404 while `SAVERS_ENABLED` is off; any auth failure is 401 `INTERNAL_AUTH_INVALID`. Never cached by svforb.
 - **Buyable now** (the only offers ever returned, R-DSC-04): status `LIVE`, `availableFrom` passed, `collectionEnd` not
@@ -472,8 +486,8 @@ Envelope: `{ "eventId": "uuid", "type": "…", "occurredAt": "…", "version": 1
 | `savers.order.collected` | orderId, purchaserRef, foodRecipientRef, collectorRef (null for a staff handover), method: CONSUMER_SWIPE\|RETAILER_CODE, collectedAt, currency, totalMinor, savingMinor, lines[same fields as `paid`], receiptAckRequired (true only for RETAILER_CODE) | Savings record; My Kitchen auto-add (if not receiptAckRequired); C11 state; notify purchaser if gift |
 | `savers.order.receipt_acknowledged` | orderId, foodRecipientRef | My Kitchen auto-add (after fallback) |
 | `savers.order.no_show` | orderId, purchaserRef | Push "No-show" |
-| `savers.order.cancelled` | orderId, purchaserRef, by: CONSUMER\|BUSINESS\|ADMIN, reason, refundMinor | Push (store closed and refunded / cancelled) |
-| `savers.order.refunded` | orderId, purchaserRef, refundMinor, totalRefundedMinor, partial | Push "Refund processed"; adjust savings |
+| `savers.order.cancelled` | orderId, purchaserRef, by: CONSUMER\|BUSINESS\|ADMIN, reason (null when none given), refundMinor | Push (store closed and refunded / cancelled) |
+| `savers.order.refunded` | orderId, purchaserRef, refundMinor, totalRefundedMinor, partial (sent when the provider confirms the refund; a failed refund sends nothing) | Push "Refund processed"; adjust savings |
 | `savers.issue.updated` | issueId, orderId, purchaserRef, status, resolution?, refundMinor? | Push "Problem report outcome" |
 | `savers.gift.updated` | orderId, purchaserRef, recipientRef?, state | Push to purchaser (accepted/declined/collected/expired) |
 | `savers.gift.reminder_due` | orderId, purchaserRef | Push unclaimed reminder |
@@ -547,6 +561,7 @@ via `ListingsService.onRemainingChanged`).
   - `order.created { siteId, orderId, shortRef }`: an order was paid.
   - `order.collected { siteId, orderId, shortRef, lines: [{ name, quantity }], collectedAt, method }`.
   - `order.no_show { siteId, orderId, shortRef, lines: [{ name, quantity }] }`.
+  - `order.cancelled { siteId, orderId, shortRef, by: CONSUMER|BUSINESS|ADMIN }` (S9): remove it from Collections.
   - `listing.updated { siteId, listingId, sold, reserved, remaining, status }`.
 - Delivery is best effort: keep the 15 s poll while Collections is open (ARCHITECTURE §7). Fixture
   `business/socket-events.json`.
