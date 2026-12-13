@@ -16,31 +16,51 @@ dashboard steps, rollback. Values are **never** written in this file: only names
 5. saveful-india-web: deploy W-milestones → `SAVERS_ANALYTICS_ENABLED=true`.
 Rollback: flip the flags off (no data loss); payments in flight continue to be processed by webhooks.
 
-## Shared secrets (pairs must match)
-| Pair | svforb | Other side |
-|---|---|---|
-| sv1 → svforb requests | `INTERNAL_HMAC_KEYS` (JSON `{ "SV1_2026A": { "client": "SV1", "secret": "<secret>" }, "INDIA_WEB_2026A": { "client": "INDIA_WEB", "secret": "<secret>" } }`; rotation adds a second key id per client) | sv1 `SVFORB_KEY_ID=SV1_2026A`, `SVFORB_HMAC_SECRET` |
-| india-web → svforb | same JSON, key id `INDIA_WEB_2026A` | india-web `SVFORB_ANALYTICS_KEY_ID=INDIA_WEB_2026A`, `SVFORB_ANALYTICS_HMAC_SECRET` |
-| svforb → sv1 events | `SV1_EVENTS_URL`, `SV1_HMAC_KEY_ID`, `SV1_HMAC_SECRET` | sv1 `SVFORB_EVENTS_KEY_ID`, `SVFORB_EVENTS_HMAC_SECRET` |
+## Environment variables
+Every repo has a `.env.example` at its root listing every variable its code reads, with a **Saveful Savers (new)**
+section at the end. Copy it to `.env` (Next.js: `.env.local`; Expo builds: EAS environment variables on expo.dev) and
+fill in. Values are never written in this file or in `.env.example`. Generate secrets with `openssl rand -base64 48`
+(`SAVERS_CODE_ENC_KEY`: `openssl rand -base64 32`). Use different secrets for staging and production.
 
-## Environment variables by repo
-**svforb:** `SAVERS_ENABLED`, `PAYMENTS_PROVIDER` (`stripe`|`fake`), `STRIPE_PAYMENTS_WEBHOOK_SECRET`,
-`STRIPE_CONNECT_WEBHOOK_SECRET`, `INTERNAL_HMAC_KEYS`, `SV1_EVENTS_URL`, `SV1_HMAC_KEY_ID`, `SV1_HMAC_SECRET`,
-`SAVERS_CODE_ENC_KEY`, `SAVERS_CODE_HMAC_PEPPER`, `PLATFORM_ADMIN_BOOTSTRAP_SECRET`, `PORTAL_ORIGIN`,
-`SAVERS_PUBLIC_API_URL` (S4: public base URL incl. `/api/v1`, e.g. `https://s4b.saveful.app/api/v1`; Stripe Account
-Link return/refresh URLs are built from it; payout-link returns 503 without it)
-(existing Stripe secret key, DB, Redis, Firebase vars unchanged). Dev only: `SAVERS_MASTER_DIR` (path to the master
-milestone folder, used by `savers:contract:write`; never set in deployed environments).
-**sv1:** `SAVERS_ENABLED`, `SVFORB_INTERNAL_BASE_URL`, `SVFORB_KEY_ID`, `SVFORB_HMAC_SECRET`, `SVFORB_EVENTS_KEY_ID`,
-`SVFORB_EVENTS_HMAC_SECRET`, `SAVERS_DISCOVERY_NOTIFICATIONS_ENABLED`.
-**Saveful-Business:** `EXPO_PUBLIC_API_BASE_URL` (non-prod only), `EXPO_PUBLIC_SAVERS_ENABLED` (dev only),
-`EXPO_PUBLIC_PORTAL_ORIGIN` (backup-card link to the portal); launch via
-`SAVERS_LAUNCHED` + OTA update.
-**saveful-app:** `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`; Apple merchant id in
-`app.config.ts`.
-**Saveful-enterPrise:** `NEXT_PUBLIC_SAVERS_ENABLED`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (backup card, PF2).
-**saveful-india-web:** `SVFORB_INTERNAL_BASE_URL`, `SVFORB_ANALYTICS_KEY_ID`, `SVFORB_ANALYTICS_HMAC_SECRET`,
-`SAVERS_ANALYTICS_ENABLED`.
+### Values that must match between repos
+| What | Set in | Must equal | Breaks if not |
+|---|---|---|---|
+| sv1 → svforb key | svforb `INTERNAL_HMAC_KEYS` entry `"SV1_2026A": { "client": "SV1", "secret": S }` | sv1 `SVFORB_KEY_ID=SV1_2026A`, `SVFORB_HMAC_SECRET=S` | sv1 Savers calls → 401 `INTERNAL_AUTH_INVALID` |
+| india-web → svforb key | svforb `INTERNAL_HMAC_KEYS` entry `"INDIA_WEB_2026A": { "client": "INDIA_WEB", "secret": S }` | india-web `SVFORB_ANALYTICS_KEY_ID=INDIA_WEB_2026A`, `SVFORB_ANALYTICS_HMAC_SECRET=S` | Savers analytics → 502 |
+| svforb → sv1 events | svforb `SV1_HMAC_KEY_ID`, `SV1_HMAC_SECRET` | sv1 `SVFORB_EVENTS_KEY_ID`, `SVFORB_EVENTS_HMAC_SECRET` | events pile up as `FAILED`/`DEAD` in `outbox_events` |
+| sv1 events URL | svforb `SV1_EVENTS_URL` | sv1 public base + `/internal/savers/events` (prod `https://backend.saveful.app/api/internal/savers/events`) | same as above |
+| svforb public URL | svforb `SAVERS_PUBLIC_API_URL` (prod `https://s4b.saveful.app/api/v1`) | sv1 and india-web `SVFORB_INTERNAL_BASE_URL`; Saveful-enterPrise `NEXT_PUBLIC_API_BASE_URL`; Saveful-Business `EXPO_PUBLIC_API_BASE_URL` (non-prod builds) | Stripe return links and clients hit the wrong server |
+| Portal origin | svforb `PORTAL_ORIGIN` = the deployed Saveful-enterPrise origin, no trailing slash | Saveful-Business `EXPO_PUBLIC_PORTAL_ORIGIN` | Stripe onboarding returns to the wrong site; backup-card link broken |
+| Stripe account | svforb `STRIPE_SECRET_KEY` (`sk_…`) | saveful-app `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, Saveful-enterPrise `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_…` of the **same account and mode**: test with test, live with live) | card setup / payments fail ("No such setupintent") |
+| sv1 admin key (existing) | sv1 `ADMIN_SERVICE_KEY` | india-web `SV1_ADMIN_SERVICE_KEY` | existing admin features |
+Key rotation: add a second key id for the same client in `INTERNAL_HMAC_KEYS` (e.g. `SV1_2026B`), switch the caller,
+then remove the old entry.
+
+### Where each new value comes from
+| Variable | Repo | From | Where to get it |
+|---|---|---|---|
+| `SAVERS_ENABLED` | svforb, sv1 | S0 / V0 | You choose: `false` on deploy, `true` per the rollout order |
+| `PAYMENTS_PROVIDER` | svforb | S4 | `stripe` when deployed (`fake` is refused in production; tests only) |
+| `STRIPE_PAYMENTS_WEBHOOK_SECRET` | svforb | S4 | Stripe dashboard → Developers → Webhooks → endpoint `…/api/v1/payments/webhook/stripe` → Signing secret |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | svforb | S4 | Same, endpoint `…/payments/webhook/stripe-connect` created with "Events on connected accounts" (its own secret) |
+| `SAVERS_PUBLIC_API_URL` | svforb | S4 | svforb's public URL incl. `/api/v1` |
+| `PORTAL_ORIGIN` | svforb | S4 | The deployed Saveful-enterPrise URL (origin only) |
+| `PLATFORM_ADMIN_BOOTSTRAP_SECRET` | svforb | S0 | Generate; use once to create the first platform admin, then unset |
+| `INTERNAL_HMAC_KEYS` | svforb | S6 | Generate one secret per client (≥ 16 characters; entries with a shorter secret or an unknown `client` are ignored and logged by key id); give each to the other repo (table above). Unset → every `/internal/*` call is 401 |
+| `SV1_EVENTS_URL`, `SV1_HMAC_KEY_ID`, `SV1_HMAC_SECRET` | svforb | S6 | URL from sv1's deployment (full `https://…/api/internal/savers/events`; the signature covers its path); key id you choose (e.g. `SVFORB_2026A`); secret generated, shared with sv1. Any of the three unset → outbox rows stay `PENDING` (one warning logged) and go out once set |
+| `SAVERS_CODE_ENC_KEY` | svforb | S7 | Generate 32 bytes base64. **Never change** once orders exist (collection codes become unreadable) |
+| `SAVERS_CODE_HMAC_PEPPER` | svforb | S7 | Generate. **Never change** once orders exist |
+| `SAVERS_MASTER_DIR` | svforb | S6 | Dev machine only (path to this folder), read only by `npm run savers:contract:write` from the shell; never set when deployed |
+| `SVFORB_INTERNAL_BASE_URL`, `SVFORB_KEY_ID`, `SVFORB_HMAC_SECRET` | sv1 | V1 | From svforb (table above) |
+| `SVFORB_EVENTS_KEY_ID`, `SVFORB_EVENTS_HMAC_SECRET` | sv1 | V3 | From svforb `SV1_HMAC_KEY_ID` / `SV1_HMAC_SECRET` |
+| `SAVERS_DISCOVERY_NOTIFICATIONS_ENABLED` | sv1 | V6 | You choose |
+| `SVFORB_INTERNAL_BASE_URL`, `SVFORB_ANALYTICS_KEY_ID`, `SVFORB_ANALYTICS_HMAC_SECRET`, `SAVERS_ANALYTICS_ENABLED` | saveful-india-web | W0 | From svforb (table above); flag you choose |
+| `EXPO_PUBLIC_API_BASE_URL` | Saveful-Business | BA0 | Non-prod builds only (staging svforb URL) |
+| `EXPO_PUBLIC_SAVERS_ENABLED` | Saveful-Business | BA0 | Dev only; launch is `SAVERS_LAUNCHED` + OTA update |
+| `EXPO_PUBLIC_PORTAL_ORIGIN` | Saveful-Business | BA0 | = svforb `PORTAL_ORIGIN` |
+| `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` | saveful-app | A0 | Stripe dashboard → Developers → API keys → Publishable key; Apple merchant id in `app.config.ts` |
+| `NEXT_PUBLIC_SAVERS_ENABLED`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Saveful-enterPrise | PF0 / PF2 | Flag you choose; publishable key as above |
+Unchanged existing variables (DB, Redis, Firebase, SMTP, AWS, Stripe secret key, …) keep their current values.
 
 ## Stripe dashboard (test first, then live)
 - Connect enabled (Express, AU), branding, platform terms; payout schedule set per account by API (daily).
@@ -66,6 +86,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 
 | Milestone | Migration | Rollback |
 |---|---|---|
+| S6 | `20261218090000_savers_internal_api`: `consumers` (unique `consumerRef`) | see below |
 | S5 | `20261217090000_savers_listings`: `savers_listings` (GIST index on `location`, partial index on LIVE rows, CHECKs on quantities, prices and window), `listing_declarations`, `listing_events`, `outbox_events` | see below |
 | S4 | `20261216090000_savers_activation_payments`: `savers_activations`, `savers_sites`, `payout_accounts`, `payment_records`, `business_payment_methods`; `stripe_webhook_events.source` (default `BILLING`), unique key moved from `(stripeEventId)` to `(source, stripeEventId)` | see below |
 
@@ -90,6 +111,19 @@ DELETE FROM _prisma_migrations WHERE migration_name = '20261217090000_savers_lis
 S5 adds the BullMQ queue `savers-listings` (prefix `{svforb}`): delayed go-live / end / expiring-notice jobs and a
 repeatable 5-minute sweep (`savers-listing-sweep`). No new environment variables. Outbox rows accumulate as
 `PENDING` until S6's dispatcher is deployed.
+
+S6 rollback (run before S5's; deploy the S5 build first):
+```sql
+DROP TABLE consumers;
+DELETE FROM _prisma_migrations WHERE migration_name = '20261218090000_savers_internal_api';
+```
+S6 adds the BullMQ queue `savers-outbox` (prefix `{svforb}`): a repeatable 5-second tick (`savers-outbox-tick`) plus a
+nudge after each outbox insert. The dispatcher sends `PENDING`/`FAILED` rows to `SV1_EVENTS_URL` in signed batches of
+≤ 50; failures back off 1 m → 6 h and the 12th failure makes the row `DEAD` with the error log
+`{"alert":"SAVERS_OUTBOX_DEAD",…}` (alert on it). Rows written before S6 (S5's `PENDING` listing events) are sent on
+first deploy once the three `SV1_*` variables are set; sv1 must be able to receive them (V3) or they will go `DEAD` and
+need a replay (`POST /admin/savers/outbox/:eventId/replay`). New routes: `/internal/savers/*` (HMAC, sv1) and
+`/admin/savers/outbox/:id/replay` (platform admin), both 404 while `SAVERS_ENABLED=false`.
 
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation

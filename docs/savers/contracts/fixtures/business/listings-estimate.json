@@ -1,0 +1,15 @@
+{
+  "request": {
+    "siteId": "<siteId>",
+    "kind": "ITEM",
+    "referencePriceMinor": 900,
+    "saverPriceMinor": 450
+  },
+  "response200": {
+    "savingMinor": 450,
+    "savingPct": 50,
+    "estimatedBusinessShareMinor": 330,
+    "commissionBps": 2000,
+    "estimatedFeeMinor": 38
+  }
+}

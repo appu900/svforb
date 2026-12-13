@@ -304,6 +304,31 @@ Checkout request/response:
 ```
 `expectedTotalMinor` ≠ server total → 409 `SAVERS_PRICE_CHANGED` with the new total (R-ORD-06).
 
+**C.1 Discovery details (S6).** Every `/internal/savers/*` route: HMAC headers (ARCHITECTURE §4), `@InternalClient('SV1')`,
+404 while `SAVERS_ENABLED` is off; any auth failure is 401 `INTERNAL_AUTH_INVALID`. Never cached by svforb.
+- **Buyable now** (the only offers ever returned, R-DSC-04): status `LIVE`, `availableFrom` passed, `collectionEnd` not
+  passed, `remaining > 0`, site active, site's market `LIVE`. "Today"/"tomorrow" are each **site's local day**.
+- **Card** (discover rows, shop offers; R-DSC-02): `{ id (listing publicId), siteRef, siteName, businessName,
+  businessType (organisation venue type, e.g. BAKERY, or null), kind, name, imageUrl, categoryKey, foodType,
+  referencePriceMinor (BAG: minimum value; ITEM: normal price), saverPriceMinor, savingMinor, savingPct, currency,
+  remaining, collectionStart, collectionEnd, siteTimezone, lat, lng, distanceMeters (integer; null without lat/lng) }`.
+- **Discover query**: `lat`, `lng` required; `radiusKm` 1–25 (default 5); lists are comma-separated.
+  `kind` BAG|ITEM · `categories` categoryKey list · `foodType` · `businessTypes` venue-type list · `collection` NOW
+  (window open now) | TODAY | TOMORROW (window starts that local day) | ANY (default) · `maxPriceMinor` (saver price ≤) ·
+  `minSavingPct` (≥) · `useBy` ANY (default) | TODAY (use-by date is today) | TOMORROW ("Tomorrow+": no use-by today;
+  best-before and undated offers included) · `dietary` (every tag on the listing) · `siteRefs` (favourites only, ≤ 100) ·
+  `q` (≥ 2 chars) · `sort` NEAREST (default) | ENDING_SOON | BIGGEST_SAVING (largest `savingMinor`) | LOWEST_PRICE ·
+  `page`, `pageSize` (≤ 100). Response `{ rows: [Card], pagination }`. Bad values → 400 (validation).
+- **`GET /internal/savers/listings/:publicId?lat&lng`** → Card + `{ description, allergens, mayContainAllergens, dietary,
+  typicalContents, storage, instructions, foodDateType, foodDate, foodDateTime, maxPerCustomer, site: { siteRef, name,
+  businessName, businessType, address, postcode, lat, lng, siteTimezone, collectionInstructions } }`. Not buyable now
+  (or unknown) → 404 `SAVERS_LISTING_NOT_AVAILABLE` ("This offer is no longer available").
+- **`GET /internal/savers/sites/:siteRef?lat&lng&page&pageSize`** → `{ siteRef, name, businessName, businessType, address,
+  postcode, lat, lng, siteTimezone, distanceMeters, offers: { rows: [Card], pagination } }` (offers ending soonest first).
+  Unknown shop, not selling on Savers, or market not live → 404.
+- **`POST /internal/savers/sites/batch`** `{ siteRefs (1–100), lat?, lng? }` → `{ rows: [{ siteRef, name, businessName,
+  businessType, distanceMeters, liveOfferCount }] }`: one row per known shop in request order; unknown refs left out.
+
 Order detail (consumer) includes: `reference, status, consumerStatusLabel, fulfilmentType, role: "PURCHASER"|
 "NOMINEE"|"GIFT_RECIPIENT", site {name, address, lat, lng, siteTimezone}, lines, totalMinor (omitted for
 GIFT_RECIPIENT), savingMinor (purchaser only), collectionStart/End, canSwipeNow, canCancel, cancelCutoffAt,
@@ -337,7 +362,7 @@ Multi-currency: totals are returned **per currency**; never summed across curren
   `POST /admin/savers/businesses/:orgId/suspend|unsuspend` `{ reason }`
 - `GET /admin/savers/listings?q=&status=` · `POST /admin/savers/listings/:id/remove` `{ reason }`
 - `GET /admin/savers/orders?q=<reference>` · `GET /admin/savers/orders/:id` (timeline from OrderEvent +
-  `outbox: [{ id, type, status: PENDING|DELIVERED|DEAD, attempts, lastError }]`) ·
+  `outbox: [{ id, type, status: PENDING|FAILED|DELIVERED|DEAD, attempts, lastError }]`; `id` = eventId, FAILED = being retried) ·
   `POST /admin/savers/orders/:id/cancel` `{ reason }` · `POST /admin/savers/orders/:id/refund` `{ amountMinor, businessCaused, reason }`
 - `GET /admin/savers/issues?status=` · `POST /admin/savers/issues/:id/propose` `{ refundMinor }` ·
   `POST /admin/savers/issues/:id/resolve` `{ resolution, refundMinor?, businessCaused }`
@@ -360,7 +385,8 @@ Multi-currency: totals are returned **per currency**; never summed across curren
     changeMinor }`, `Lines = { pricesAsOf, sites[] (as B.8), sellMore, totalMinor, complete }`; same switches,
     `current` priced at `asOf`, `next` at `monthlyFeeFrom`.
 - `POST /admin/savers/recalls` (Saveful-initiated recall)
-- `POST /admin/savers/outbox/:id/replay` (re-send a DEAD outbox event to sv1; reason required)
+- `POST /admin/savers/outbox/:id/replay` `{ reason }` (re-send a DEAD outbox event to sv1; `:id` = eventId) → 200 the outbox
+  item `{ id, type, status: PENDING, attempts: 0, lastError: null }`; 400 `SAVERS_REASON_REQUIRED`; 404 unknown; 409 not DEAD
 
 ---
 
@@ -380,7 +406,7 @@ Envelope: `{ "eventId": "uuid", "type": "…", "occurredAt": "…", "version": 1
 | `savers.issue.updated` | issueId, orderId, purchaserRef, status, resolution?, refundMinor? | Push "Problem report outcome" |
 | `savers.gift.updated` | orderId, purchaserRef, recipientRef?, state | Push to purchaser (accepted/declined/collected/expired) |
 | `savers.gift.reminder_due` | orderId, purchaserRef | Push unclaimed reminder |
-| `savers.listing.published` | listingId (listing public id), siteRef (svforb site id as a string), orgId, lat, lng, categoryKey, foodType, kind, saverPriceMinor, referencePriceMinor, collectionStart, collectionEnd, siteTimezone, isRelist, isNewRetailer | Discovery notification matcher |
+| `savers.listing.published` | listingId (listing public id), siteRef (`"site_" + id`, §A), orgId, lat, lng, categoryKey, foodType, kind, saverPriceMinor, referencePriceMinor, collectionStart, collectionEnd, siteTimezone, isRelist, isNewRetailer | Discovery notification matcher |
 | `savers.listing.restocked` | same fields as `savers.listing.published` (emitted when remaining goes 0 → >0 on a LIVE listing) | "Back in stock" matcher |
 | `savers.recall.issued` | recallId, orderIds[], purchaserRefs[], productName, reason, instructions, businessName | Push + email recall alert |
 

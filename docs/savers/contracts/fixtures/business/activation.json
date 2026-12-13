@@ -1,0 +1,88 @@
+{
+  "response200NotStarted": {
+    "status": "NOT_STARTED",
+    "market": {
+      "code": "AU",
+      "currency": "AUD",
+      "commissionBps": 2000,
+      "donationEnabled": true,
+      "donationShareBps": 1000,
+      "donationRecipientName": "Thankful for Farmers (Thankful Foundation)"
+    },
+    "example": {
+      "saleMinor": 1000,
+      "businessGetsMinor": 760
+    },
+    "steps": {
+      "businessDetails": {
+        "state": "DONE",
+        "missing": []
+      },
+      "payoutAccount": {
+        "state": "TODO",
+        "requirementsDue": []
+      },
+      "foodSafety": {
+        "state": "TODO",
+        "statesRequiringRegistration": []
+      },
+      "sites": {
+        "state": "TODO",
+        "selected": []
+      }
+    },
+    "termsVersion": "savers-business-2026-12",
+    "acceptedTermsVersion": null,
+    "canActivate": false
+  },
+  "response200Active": {
+    "status": "ACTIVE",
+    "market": {
+      "code": "AU",
+      "currency": "AUD",
+      "commissionBps": 2000,
+      "donationEnabled": true,
+      "donationShareBps": 1000,
+      "donationRecipientName": "Thankful for Farmers (Thankful Foundation)"
+    },
+    "example": {
+      "saleMinor": 1000,
+      "businessGetsMinor": 760
+    },
+    "steps": {
+      "businessDetails": {
+        "state": "DONE",
+        "missing": []
+      },
+      "payoutAccount": {
+        "state": "DONE",
+        "requirementsDue": []
+      },
+      "foodSafety": {
+        "state": "DONE",
+        "statesRequiringRegistration": [
+          "NSW",
+          "VIC"
+        ]
+      },
+      "sites": {
+        "state": "DONE",
+        "selected": [
+          {
+            "siteId": 1,
+            "name": "Melbourne",
+            "missing": []
+          },
+          {
+            "siteId": 2,
+            "name": "Sydney",
+            "missing": []
+          }
+        ]
+      }
+    },
+    "termsVersion": "savers-business-2026-12",
+    "acceptedTermsVersion": "savers-business-2026-12",
+    "canActivate": false
+  }
+}

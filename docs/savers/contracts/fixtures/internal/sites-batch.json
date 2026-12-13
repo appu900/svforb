@@ -1,0 +1,22 @@
+{
+  "request": {
+    "siteRefs": [
+      "site_999999",
+      "site_1"
+    ],
+    "lat": -37.8396,
+    "lng": 144.9924
+  },
+  "response200": {
+    "rows": [
+      {
+        "siteRef": "site_1",
+        "name": "South Yarra",
+        "businessName": "Local Bakery",
+        "businessType": "BAKERY",
+        "distanceMeters": 0,
+        "liveOfferCount": 1
+      }
+    ]
+  }
+}
