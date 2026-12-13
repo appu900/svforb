@@ -5,12 +5,16 @@ export const SAVERS_LISTING_JOBS = {
   END: 'listing.end',
   EXPIRING_NOTICE: 'listing.expiring_notice',
   SWEEP: 'listing.sweep',
+  /** S11 (R-CON-02): DONATED outcomes for collected claims the claims hook did not see (driver pickups, heal) */
+  DONATION_OUTCOME_SWEEP: 'listing.donation_outcome_sweep',
 } as const;
 
 /** R-LST-21 */
 export const EXPIRING_NOTICE_BEFORE_MS = 30 * 60 * 1000;
 /** R-LST-20 */
 export const LISTING_SWEEP_EVERY_MS = 5 * 60 * 1000;
+/** S11: the donation outcome repair sweep */
+export const DONATION_OUTCOME_SWEEP_EVERY_MS = 60 * 60 * 1000;
 /** Rows handled per sweep run and transition; the next run picks up the rest. */
 export const LISTING_SWEEP_BATCH = 200;
 

@@ -25,6 +25,7 @@
     "test:savers:e2e": "jest -c test/jest-e2e-savers.json --runInBand --passWithNoTests",
     "savers:dev-fixtures": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/savers-dev-fixtures.ts",
     "savers:seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-savers.ts",
+    "migrations:check": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/check-migrations-safe.ts",
     "savers:contract:write": "npm run test:db:assert && ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/savers-contract-write.ts",
     "test:db:seed-savers": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-savers.ts",
     "dev:fixtures": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/dev-fixtures.ts",

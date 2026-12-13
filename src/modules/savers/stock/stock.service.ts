@@ -27,7 +27,7 @@ export interface StockChangeOptions {
 }
 
 export interface ConsumeOptions extends StockChangeOptions {
-  /** Defaults to DONATED for CONNECT/MFC, SOLD otherwise. */
+  /** consume: defaults to DONATED for CONNECT/MFC, SOLD otherwise. release: defaults to WITHDRAWN (S11 relist: RELISTED). */
   movementType?: StockMovementType;
 }
 
@@ -97,7 +97,7 @@ export class StockService {
   }
 
   /** Units go back to "not listed"; stock on hand is unchanged. */
-  release(allocationId: number, options: StockChangeOptions = {}, tx?: Tx): Promise<StockAllocation> {
+  release(allocationId: number, options: ConsumeOptions = {}, tx?: Tx): Promise<StockAllocation> {
     return this.change(allocationId, 'release', options, tx);
   }
 
@@ -221,7 +221,7 @@ export class StockService {
 
       const type =
         kind === 'release'
-          ? StockMovementType.WITHDRAWN
+          ? (options.movementType ?? StockMovementType.WITHDRAWN)
           : (options.movementType ??
             (allocation.pathway === Pathway.CONNECT || allocation.pathway === Pathway.MFC
               ? StockMovementType.DONATED

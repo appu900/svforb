@@ -1,6 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
+import { DonationOutcomeService } from '../../marketplace-core/outcomes/donation-outcome.service';
 import { ListingLifecycleService } from './listing-lifecycle.service';
 import { SAVERS_LISTING_JOBS, SAVERS_LISTINGS_QUEUE } from './listings.constants';
 import { ListingJob } from './listings.queue';
@@ -9,7 +10,10 @@ import { ListingJob } from './listings.queue';
 export class ListingsWorker extends WorkerHost {
   private readonly logger = new Logger(ListingsWorker.name);
 
-  constructor(private readonly lifecycle: ListingLifecycleService) {
+  constructor(
+    private readonly lifecycle: ListingLifecycleService,
+    private readonly donations: DonationOutcomeService,
+  ) {
     super();
   }
 
@@ -26,6 +30,9 @@ export class ListingsWorker extends WorkerHost {
         return;
       case SAVERS_LISTING_JOBS.SWEEP:
         await this.lifecycle.sweep();
+        return;
+      case SAVERS_LISTING_JOBS.DONATION_OUTCOME_SWEEP:
+        await this.donations.sweep();
         return;
       default:
         this.logger.warn(`Unhandled Savers listing job: ${job.name}`);

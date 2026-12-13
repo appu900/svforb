@@ -75,6 +75,12 @@ import { PayoutsWorker } from '../../../src/modules/savers/payouts/payouts.worke
 import { InternalApiModule } from '../../../src/modules/internal-api/internal-api.module';
 import { OutboxQueue } from '../../../src/modules/outbox/outbox.queue';
 import { OutboxWorker } from '../../../src/modules/outbox/outbox.worker';
+import { ListingQueueService } from '../../../src/modules/foodlisting/queues/listing.queue.service';
+import { ListingWorker } from '../../../src/modules/foodlisting/workers/listing.worker';
+import { EnterpriseWorker } from '../../../src/modules/enterprise/workers/enterprise.worker';
+import { EmailWorker } from '../../../src/modules/notifications/workers/email.worker';
+import { NotificationWorker } from '../../../src/modules/notifications/workers/notification.worker';
+import { BillingWorker } from '../../../src/modules/billing/workers/billing.worker';
 
 /** SubscriptionsModule without its controller, notification and auth dependencies. */
 @Global()
@@ -301,8 +307,23 @@ export interface SaversTestApp {
   outboxQueue: RecordingOutboxQueue;
   ordersQueue: RecordingOrdersQueue;
   payoutsQueue: RecordingPayoutsQueue;
+  connectQueue: RecordingConnectListingQueue;
   token(payload: Partial<Jwtpayload> & { sub: number }): string;
   close(): Promise<void>;
+}
+
+/** S11 Donate now: the Connect listing queue (new-listing fan-out, expiry) records instead of reaching Redis. */
+export class RecordingConnectListingQueue {
+  newListings: { listingId: number }[] = [];
+  expiries: number[] = [];
+  async onModuleInit(): Promise<void> {}
+  async enqueueNewListing(payload: { listingId: number }): Promise<void> {
+    this.newListings.push(payload);
+  }
+  async enqueueListingExpiry(listingId: number): Promise<void> {
+    this.expiries.push(listingId);
+  }
+  async enqueueExpireSiteNotifications(): Promise<void> {}
 }
 
 export interface SaversAppOptions {
@@ -325,6 +346,7 @@ export async function createSaversApp(
   const outboxQueue = new RecordingOutboxQueue();
   const ordersQueue = new RecordingOrdersQueue();
   const payoutsQueue = new RecordingPayoutsQueue();
+  const connectQueue = new RecordingConnectListingQueue();
   const builder = Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
@@ -370,6 +392,19 @@ export async function createSaversApp(
     .useValue({})
     // No BullMQ worker: a 5 s tick must not race the specs that run the dispatcher.
     .overrideProvider(OutboxWorker)
+    .useValue({})
+    // S11: SaversModule imports the Connect listing module (Donate now); its workers never run in specs.
+    .overrideProvider(ListingQueueService)
+    .useValue(connectQueue)
+    .overrideProvider(ListingWorker)
+    .useValue({})
+    .overrideProvider(EnterpriseWorker)
+    .useValue({})
+    .overrideProvider(EmailWorker)
+    .useValue({})
+    .overrideProvider(NotificationWorker)
+    .useValue({})
+    .overrideProvider(BillingWorker)
     .useValue({});
   // Socket specs keep the real gateway + Redis fan-out; every other spec records emits.
   if (!options.realSocket)
@@ -405,6 +440,7 @@ export async function createSaversApp(
     outboxQueue,
     ordersQueue,
     payoutsQueue,
+    connectQueue,
     token: (payload) =>
       jwt.sign(
         {

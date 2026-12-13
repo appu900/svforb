@@ -10,6 +10,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   IsUrl,
@@ -234,4 +235,87 @@ export class SaversListingListQueryDto {
   @Min(1)
   @Max(100)
   pageSize?: number;
+}
+
+const NO_SHOW_CONFIRMED =
+  'SPEC §10.1: true when the retailer has checked that no-show food is still available and safe. Only then are ' +
+  'no-show units used (after the remaining units). Left out or false: remaining units only.';
+
+/** POST /savers/listings/:id/relist (B16, R-LST-22): a new listing for the remaining food, published at once. */
+export class SaversRelistListingDto {
+  @ApiProperty({ description: 'Bag: minimum retail value; item: normal price (minor units)' })
+  @IsInt()
+  @Min(1)
+  @Max(MAX_PRODUCT_PRICE_MINOR)
+  referencePriceMinor!: number;
+
+  @ApiProperty({ description: 'Minor units, above 0 and below the reference price' })
+  @IsInt()
+  @Max(MAX_PRODUCT_PRICE_MINOR)
+  saverPriceMinor!: number;
+
+  /** Range checked by the rules so the error carries SAVERS_INVALID_QUANTITY (R-LST-02). */
+  @ApiProperty({ minimum: 1, description: 'Units moved from the ended listing: at most what GET …/remaining allows' })
+  @IsInt()
+  quantityTotal!: number;
+
+  @ApiPropertyOptional({ description: 'UTC instant; defaults to now (LIVE at once), later → SCHEDULED' })
+  @IsOptional()
+  @Type(() => Date)
+  @IsDate()
+  availableFrom?: Date | null;
+
+  @ApiProperty({ description: 'UTC instant' }) @Type(() => Date) @IsDate() collectionStart!: Date;
+  @ApiProperty({ description: 'UTC instant; at most 24 h after collectionStart' }) @Type(() => Date) @IsDate() collectionEnd!: Date;
+  @ApiProperty({ enum: FoodDateType }) @IsEnum(FoodDateType) foodDateType!: FoodDateType;
+
+  @ApiPropertyOptional({ nullable: true, example: '2026-12-01', description: 'Site-local date; null for NOT_APPLICABLE' })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'foodDate must be YYYY-MM-DD' })
+  foodDate?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: '14:00', description: 'Use-by time, site-local HH:mm; null = end of day rule (AU 23:59)' })
+  @IsOptional()
+  @Matches(LOCAL_TIME, { message: 'foodDateTime must be HH:mm' })
+  foodDateTime?: string | null;
+
+  @ApiProperty({ description: 'The fresh safety declaration (R-LST-07), unticked by default' }) @IsBoolean() declarationAccepted!: boolean;
+  @ApiProperty({ example: 'savers-business-2026-12' }) @IsString() @IsNotEmpty() @MaxLength(64) termsVersion!: string;
+  @ApiPropertyOptional({ description: NO_SHOW_CONFIRMED }) @IsOptional() @IsBoolean() noShowUnitsConfirmed?: boolean;
+}
+
+/** POST /savers/listings/:id/donate (B16/B10, R-CON-01): offer the remaining food on Saveful Connect. */
+export class SaversDonateListingDto {
+  @ApiProperty({ minimum: 1 }) @IsInt() @Min(1) @Max(MAX_LISTING_QUANTITY) units!: number;
+
+  @ApiPropertyOptional({
+    description: 'kg, up to 3 decimals. Defaults to units × the product net weight; required when that is not known',
+    example: 2.4,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  @Max(100000)
+  weightKg?: number;
+
+  @ApiProperty({ description: 'UTC instant the charity can collect from' }) @Type(() => Date) @IsDate() pickupFrom!: Date;
+  @ApiProperty({ description: 'UTC instant; after pickupFrom and in the future, not after the use-by' }) @Type(() => Date) @IsDate() pickupBy!: Date;
+  @ApiProperty({ description: 'R-CON-01: the retailer confirms the food, quantity/weight, collection and fresh food safety' })
+  @IsBoolean()
+  declarationAccepted!: boolean;
+  @ApiPropertyOptional({ description: NO_SHOW_CONFIRMED }) @IsOptional() @IsBoolean() noShowUnitsConfirmed?: boolean;
+}
+
+export const CLOSE_OUTCOMES = ['DISCARDED', 'WITHDRAWN_TO_RETAIL', 'OTHER'] as const;
+export type SaversCloseOutcome = (typeof CLOSE_OUTCOMES)[number];
+
+/** POST /savers/listings/:id/close (B16 "No Longer Available"). */
+export class SaversCloseListingDto {
+  @ApiProperty({ enum: CLOSE_OUTCOMES, description: 'OTHER is recorded as OTHER_UNCONFIRMED' })
+  @IsIn(CLOSE_OUTCOMES)
+  outcome!: SaversCloseOutcome;
+
+  @ApiPropertyOptional({ maxLength: 500, nullable: true }) @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string | null;
+  @ApiPropertyOptional({ description: NO_SHOW_CONFIRMED }) @IsOptional() @IsBoolean() noShowUnitsConfirmed?: boolean;
 }

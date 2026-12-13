@@ -24,12 +24,15 @@ npm run lint                         # NOTE: runs eslint --fix — review the di
 npm test                             # unit specs
 npm run test:savers:int              # integration specs against the local test DB (after S0)
 npm run test:savers:e2e              # e2e (after S0)
+npm run migrations:check             # every migration since Savers is additive (no data loss; old build keeps working)
 ```
 
 ## Rules
 - **Never** run `prisma migrate`, seeds or scripts against a database other than local Docker / test. `.env` may point
   at production. Never print `.env` values or secrets.
 - Additive migrations only (no destructive changes to existing tables); every new query path gets an index.
+  `npm run migrations:check` enforces it: no DROP / RENAME / type change / SET NOT NULL / UPDATE / DELETE on existing
+  tables, no NOT NULL column without a DEFAULT. A hand-reviewed exception goes into its REVIEWED list with the reason.
 - Money in integer minor units; times stored UTC, shown in the site timezone.
 - New Savers modules under `src/modules/savers/`, `src/modules/marketplace-core/`, `src/modules/payments/`,
   `src/modules/internal-api/`, `src/modules/outbox/` (ARCHITECTURE §2). Follow existing feature patterns

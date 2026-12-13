@@ -6,9 +6,10 @@ import { ClaimsService } from './services/claims.service';
 import { ClaimsCacheManager } from './cache/claims.cachemanager';
 import { EnterpriseModule } from '../enterprise/enterprise.module';
 import { MfcModule } from '../make-food-count/mfc.module';
+import { OutcomesModule } from '../marketplace-core/outcomes/outcomes.module';
 
 @Module({
-  imports: [EnterpriseModule, GatewayModule, DriversModule, MfcModule],
+  imports: [EnterpriseModule, GatewayModule, DriversModule, MfcModule, OutcomesModule],
   controllers: [ClaimsController],
   providers: [ClaimsService, ClaimsCacheManager],
   exports: [ClaimsService, ClaimsCacheManager],

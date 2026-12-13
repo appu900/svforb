@@ -2,6 +2,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import {
+  DONATION_OUTCOME_SWEEP_EVERY_MS,
   EXPIRING_NOTICE_BEFORE_MS,
   LISTING_SWEEP_EVERY_MS,
   SAVERS_LISTING_JOB_OPTIONS,
@@ -39,6 +40,19 @@ export class ListingsQueue implements OnModuleInit {
       );
     } catch (err) {
       this.logger.warn(`Could not schedule the Savers listing sweep: ${(err as Error).message}`);
+    }
+    try {
+      await this.queue.add(
+        SAVERS_LISTING_JOBS.DONATION_OUTCOME_SWEEP,
+        {},
+        {
+          ...SAVERS_LISTING_JOB_OPTIONS,
+          jobId: 'savers-donation-outcome-sweep',
+          repeat: { every: DONATION_OUTCOME_SWEEP_EVERY_MS },
+        },
+      );
+    } catch (err) {
+      this.logger.warn(`Could not schedule the Savers donation outcome sweep: ${(err as Error).message}`);
     }
   }
 

@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { NoCache } from '../../../infra/http-cache/http-cache.decorators';
 import { SkipSubscriptionCheck } from '../../subscriptions/decorators/skip-subscription-check.decorator';
@@ -7,14 +7,20 @@ import { SaversRequest } from '../modules-admin/modules-caller';
 import { ProductAccessPolicy } from '../products/product-access';
 import { SaversEnabledGuard } from '../savers-enabled.guard';
 import {
+  SaversCloseListingDto,
   SaversCreateListingDto,
+  SaversDonateListingDto,
+  SaversRelistListingDto,
   SaversListingEstimateDto,
   SaversListingListQueryDto,
   SaversPublishListingDto,
   SaversUpdateListingDto,
 } from './listings.dto';
 import { ListingsService } from './listings.service';
+import { RemainingService } from './remaining.service';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_SHOW_NOTE = 'No-show units join only with noShowUnitsConfirmed: true, after the remaining units.';
 const NOT_FOUND = 'Not found, other organisation, out of reach; charity/farmer/driver callers';
 const GATE =
   'R-LST-10: SAVERS_NOT_ACTIVATED, SAVERS_TERMS_REQUIRED (400), SAVERS_MODULE_OFF, SAVERS_MARKET_NOT_LIVE (409), SAVERS_PAYOUT_NOT_READY (409)';
@@ -35,6 +41,7 @@ export class SaversListingsController {
   constructor(
     private readonly policy: ProductAccessPolicy,
     private readonly listings: ListingsService,
+    private readonly remainingFood: RemainingService,
   ) {}
 
   @Post('estimate')
@@ -138,5 +145,67 @@ export class SaversListingsController {
   @ApiResponse({ status: 404, description: NOT_FOUND })
   async duplicate(@Req() req: SaversRequest, @Param('id') id: string) {
     return this.listings.duplicate(await this.policy.resolve(req.user), id);
+  }
+  // ─── B16 remaining food (S11) ───────────────────────────────────────────────
+
+  @Get(':id/remaining')
+  @ApiOperation({ summary: 'B16: what is left and what can be done with it (SPEC §10.1)' })
+  @ApiResponse({
+    status: 200,
+    description:
+      '{ remaining, eligibleForRelist (window ended and remaining + noShowUnits > 0), eligibleForDonate (food left and Connect on), noShowUnits (not yet moved on) }',
+  })
+  @ApiResponse({ status: 404, description: NOT_FOUND })
+  async remaining(@Req() req: SaversRequest, @Param('id') id: string) {
+    return this.remainingFood.remaining(await this.policy.resolve(req.user), id);
+  }
+
+  @Post(':id/relist')
+  @ApiOperation({ summary: `B16 List again on Savers (R-LST-22): new listing, published at once with a fresh declaration. ${NO_SHOW_NOTE}` })
+  @ApiResponse({ status: 201, description: 'The new listing, as GET /savers/listings/:id (LIVE or SCHEDULED)' })
+  @ApiResponse({ status: 400, description: `SAVERS_DECLARATION_REQUIRED, SAVERS_TERMS_REQUIRED, rule codes as create, window already over. ${GATE}` })
+  @ApiResponse({ status: 403, description: 'SAVERS_VIEW_ONLY, SAVERS_NOT_ACTIVATED, SAVERS_MODULE_OFF' })
+  @ApiResponse({ status: 404, description: NOT_FOUND })
+  @ApiResponse({
+    status: 409,
+    description:
+      'SAVERS_REMAINING_NOT_ELIGIBLE (window not ended; draft or removed listing); SAVERS_INSUFFICIENT_STOCK { listingId, available }; SAVERS_MARKET_NOT_LIVE; SAVERS_PAYOUT_NOT_READY',
+  })
+  async relist(@Req() req: SaversRequest, @Param('id') id: string, @Body() dto: SaversRelistListingDto) {
+    return this.remainingFood.relist(await this.policy.resolve(req.user), id, dto);
+  }
+
+  @Post(':id/donate')
+  @HttpCode(201)
+  @ApiOperation({ summary: `B16 Donate now (R-CON-01): creates a Saveful Connect listing for charities. ${NO_SHOW_NOTE}` })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'uuid; a retry with the same key returns the same Connect listing' })
+  @ApiResponse({ status: 201, description: '{ foodListingId } (the Connect listing id)' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Validation; Idempotency-Key missing; SAVERS_DECLARATION_REQUIRED; weightKg required (no known net weight); SAVERS_INVALID_WINDOW; SAVERS_WINDOW_AFTER_USE_BY; site has no location',
+  })
+  @ApiResponse({ status: 403, description: 'SAVERS_VIEW_ONLY; SAVERS_MODULE_OFF { module: "CONNECT" }' })
+  @ApiResponse({ status: 404, description: NOT_FOUND })
+  @ApiResponse({ status: 409, description: 'SAVERS_INSUFFICIENT_STOCK { listingId, available }; SAVERS_REMAINING_NOT_ELIGIBLE (draft or removed)' })
+  async donate(
+    @Req() req: SaversRequest,
+    @Param('id') id: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() dto: SaversDonateListingDto,
+  ) {
+    if (!idempotencyKey || !UUID.test(idempotencyKey)) throw new BadRequestException('Idempotency-Key header (uuid) is required.');
+    return this.remainingFood.donate(await this.policy.resolve(req.user), req.user, id, dto, idempotencyKey.toLowerCase());
+  }
+
+  @Post(':id/close')
+  @HttpCode(200)
+  @ApiOperation({ summary: `B16 No Longer Available: takes the food off, ends the listing, records the outcome. ${NO_SHOW_NOTE}` })
+  @ApiResponse({ status: 200, description: 'The listing, as GET /savers/listings/:id' })
+  @ApiResponse({ status: 403, description: 'SAVERS_VIEW_ONLY' })
+  @ApiResponse({ status: 404, description: NOT_FOUND })
+  @ApiResponse({ status: 409, description: 'SAVERS_INSUFFICIENT_STOCK { listingId, available: 0 } (nothing left); SAVERS_REMAINING_NOT_ELIGIBLE (draft or removed)' })
+  async close(@Req() req: SaversRequest, @Param('id') id: string, @Body() dto: SaversCloseListingDto) {
+    return this.remainingFood.close(await this.policy.resolve(req.user), id, dto);
   }
 }

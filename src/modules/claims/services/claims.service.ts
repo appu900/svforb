@@ -33,6 +33,7 @@ import { assertCanClaim } from '../../connections/connection.rules';
 import { isDeclinerOf } from '../../connections/decliner.rules';
 import { siteAudienceUserIds } from '../../../common/site-audience';
 import { OPERATIONAL_CLAIM } from '../../consolidated/consolidated.filters';
+import { DonationOutcomeService } from '../../marketplace-core/outcomes/donation-outcome.service';
 
 const DEFAULT_LIMIT = 20;
 
@@ -54,6 +55,7 @@ export class ClaimsService {
     private readonly gateway: ListingGateway,
     private readonly driverService: DriverLocationService,
     private readonly mfcClaimHook: MfcClaimHookService,
+    private readonly saversDonations: DonationOutcomeService,
   ) {}
 
   async claimListing(caller: Jwtpayload, dto: CreateClaimDto) {
@@ -852,6 +854,8 @@ export class ClaimsService {
     // Observed after the fact — Make Food Count records what happened to the
     // food a kitchen logged, and must never be able to fail a collection.
     await this.mfcClaimHook.onClaimResolved(this.prisma, claimId, ClaimStatus.COLLECTED);
+    // S11 (R-CON-02): a Savers donation counts as DONATED once collected; logs, never throws.
+    await this.saversDonations.onClaimCollected(claimId);
 
     return { message: 'Marked as collected' };
   }

@@ -112,6 +112,10 @@ export const LISTING_EVENT = {
   WITHDRAWN: 'WITHDRAWN',
   ENDED: 'ENDED',
   REMOVED: 'REMOVED',
+  // S11 B16
+  RELISTED: 'RELISTED',
+  DONATED: 'DONATED',
+  CLOSED: 'CLOSED',
 } as const;
 
 /** CONTRACT B.3 B09 row. */
@@ -177,7 +181,7 @@ export interface SaversListingPage {
 }
 
 /** The listing fields validated together (create, draft edit, publish). */
-interface ListingDraft {
+export interface ListingDraft {
   kind: ProductKind;
   name: string;
   description: string;
@@ -204,7 +208,7 @@ interface ListingDraft {
   saveAsProduct: boolean;
 }
 
-interface SiteContext {
+export interface SiteContext {
   timezone: string;
   settings: MarketSettings;
   currency: string;
@@ -1077,7 +1081,8 @@ export class ListingsService {
 
   // ─── Internals ──────────────────────────────────────────────────────────────
 
-  private async detail(l: SaversListing): Promise<SaversListingDetail> {
+  /** Public for RemainingService (S11). */
+  async detail(l: SaversListing): Promise<SaversListingDetail> {
     const [site, product] = await Promise.all([
       this.prisma.site.findUnique({
         where: { id: l.siteId },
@@ -1128,7 +1133,8 @@ export class ListingsService {
   }
 
   /** In the caller's organisation and reach, else 404 (R-PERM-01). */
-  private async findVisible(
+  /** Public for RemainingService (S11). */
+  async findVisible(
     caller: ProductCaller,
     publicId: string,
   ): Promise<SaversListing> {
@@ -1160,7 +1166,8 @@ export class ListingsService {
     return product;
   }
 
-  private async siteContext(siteId: number, now: Date): Promise<SiteContext> {
+  /** Public for RemainingService (S11). */
+  async siteContext(siteId: number, now: Date): Promise<SiteContext> {
     const market = await this.markets.marketForSite(siteId).catch(() => null);
     if (!market) throw marketNotLive({ siteId });
     const [{ settings }, site] = await Promise.all([
@@ -1185,7 +1192,8 @@ export class ListingsService {
   }
 
   /** Everything that does not depend on "now" (create, draft edit, publish). */
-  private validateDraft(d: ListingDraft, ctx: SiteContext): void {
+  /** Public for RemainingService (S11). */
+  validateDraft(d: ListingDraft, ctx: SiteContext): void {
     if (d.foodType === FoodType.MIXED && d.kind !== ProductKind.BAG) {
       throw new BadRequestException('Mixed contents is only for Saver Bags.');
     }
@@ -1255,7 +1263,8 @@ export class ListingsService {
     return row.id;
   }
 
-  private async allocations(tx: Tx, l: SaversListing) {
+  /** The listing's ACTIVE stock allocations, newest first. Public for RemainingService (S11). */
+  async allocations(tx: Tx, l: SaversListing) {
     return tx.stockAllocation.findMany({
       where: {
         sourceType: LISTING_STOCK_SOURCE,
@@ -1430,7 +1439,7 @@ function draftFrom(
   };
 }
 
-function draftOf(l: SaversListing): ListingDraft {
+export function draftOf(l: SaversListing): ListingDraft {
   return {
     kind: l.kind,
     name: l.name,
@@ -1459,7 +1468,7 @@ function draftOf(l: SaversListing): ListingDraft {
   };
 }
 
-function toColumns(d: ListingDraft) {
+export function toColumns(d: ListingDraft) {
   return {
     ...d,
     foodDate: d.foodDate ? new Date(`${d.foodDate}T00:00:00Z`) : null,
@@ -1473,7 +1482,7 @@ function definedOnly<T extends object>(o: T): Partial<T> {
 }
 
 /** What ListingEvent keeps of a listing (no derived values). */
-function eventView(l: SaversListing): Record<string, unknown> {
+export function eventView(l: SaversListing): Record<string, unknown> {
   return {
     status: l.status,
     name: l.name,

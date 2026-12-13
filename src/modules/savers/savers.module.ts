@@ -51,6 +51,9 @@ import {
 import { SaversBusinessPaymentMethodController } from './business-payment-method/business-payment-method.controller';
 import { BullModule } from '@nestjs/bullmq';
 import { OutboxModule } from '../outbox/outbox.module';
+import { FoodListingModule } from '../foodlisting/foodlisting.module';
+import { OutcomesModule } from '../marketplace-core/outcomes/outcomes.module';
+import { RemainingService } from './listings/remaining.service';
 import { ListingLifecycleService } from './listings/listing-lifecycle.service';
 import { SAVERS_LISTINGS_QUEUE } from './listings/listings.constants';
 import { SaversListingsController } from './listings/listings.controller';
@@ -80,6 +83,9 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     S3Module,
     PaymentsModule,
     OutboxModule,
+    // S11: outcome ledger; Donate now creates the Connect listing through FoodListingService (R-CON-01)
+    OutcomesModule,
+    FoodListingModule,
     // S8c socket handshake: same secret AuthModule signs tokens with.
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -125,6 +131,7 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     ListingsQueue,
     ListingsService,
     ListingLifecycleService,
+    RemainingService,
     ListingsWorker,
     DiscoveryService,
     CheckoutService,

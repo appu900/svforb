@@ -44,6 +44,7 @@ export const SAVERS_ERROR = {
   INVITE_EXPIRED: 'SAVERS_INVITE_EXPIRED',
   INVITE_ALREADY_CLAIMED: 'SAVERS_INVITE_ALREADY_CLAIMED',
   RATING_NOT_ALLOWED: 'SAVERS_RATING_NOT_ALLOWED',
+  REMAINING_NOT_ELIGIBLE: 'SAVERS_REMAINING_NOT_ELIGIBLE',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -306,4 +307,14 @@ export function inviteAlreadyClaimed(): SaversException {
 /** R-PST-02 (403): only the food recipient of a collected order may rate (not a nominee, not a gift's purchaser). */
 export function ratingNotAllowed(): SaversException {
   return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.RATING_NOT_ALLOWED, 'You can rate this food once you have collected it.');
+}
+
+/** B16 (409): the listing's remaining food cannot take this action now, e.g. relist before the window has ended. */
+export function remainingNotEligible(message: string, details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.REMAINING_NOT_ELIGIBLE, message, details);
+}
+
+/** R-CON-01 (403): Donate now needs Saveful Connect switched on for the listing's site. */
+export function connectModuleOff(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.MODULE_OFF, 'Saveful Connect is switched off for this site.', details);
 }

@@ -775,6 +775,8 @@ model FoodListing {
   listingActivities ListingActivity[]
   driverPickups     DriverPickup[]
   siteNotifications SiteNotification[]
+  /// S11: set when this listing is a Savers donation (R-CON-02)
+  saversConnectLink SaversConnectLink?
 
   /// Enterprise classification stamped at creation. Reassigning a site later
   /// must never rewrite past reporting, so these carry no foreign keys.
@@ -3310,73 +3312,76 @@ enum OutboxStatus {
 /// Exposed only by publicId. Raw SQL (migration): GIST index on location, partial index on LIVE rows, and
 /// CHECK quantitySold + quantityReserved + quantityWithdrawn <= quantityTotal (R-INV-02).
 model SaversListing {
-  id                  Int                                    @id @default(autoincrement())
-  publicId            String                                 @unique @default(cuid())
-  organisationId      Int
-  organisation        Organisation                           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  siteId              Int
-  site                Site                                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  productId           Int?
-  product             Product?                               @relation(fields: [productId], references: [id], onDelete: SetNull)
+  id                     Int                                    @id @default(autoincrement())
+  publicId               String                                 @unique @default(cuid())
+  organisationId         Int
+  organisation           Organisation                           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId                 Int
+  site                   Site                                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId              Int?
+  product                Product?                               @relation(fields: [productId], references: [id], onDelete: SetNull)
   /// Relisting (S11): the listing this one relists, and the first listing of the chain (R-LST-22)
-  relistOfId          Int?
-  rootListingId       Int?
+  relistOfId             Int?
+  rootListingId          Int?
   /// Stamped at create from EnterpriseScopeService.snapshotForSite (R-RPT-14); no FKs on purpose
-  snapshotGroupId     Int?
-  snapshotClusterId   Int?
-  snapshotTerritoryId Int?
-  kind                ProductKind
-  name                String
-  description         String
-  imageUrl            String?
-  categoryKey         String
-  foodType            FoodType
-  allergens           String[]                               @default([])
-  mayContainAllergens Boolean                                @default(false)
-  dietary             String[]                               @default([])
-  typicalContents     String[]                               @default([])
-  storage             StorageKind
-  instructions        String?
+  snapshotGroupId        Int?
+  snapshotClusterId      Int?
+  snapshotTerritoryId    Int?
+  kind                   ProductKind
+  name                   String
+  description            String
+  imageUrl               String?
+  categoryKey            String
+  foodType               FoodType
+  allergens              String[]                               @default([])
+  mayContainAllergens    Boolean                                @default(false)
+  dietary                String[]                               @default([])
+  typicalContents        String[]                               @default([])
+  storage                StorageKind
+  instructions           String?
   /// Bag: minimum retail value; item: normal price
-  referencePriceMinor Int
-  saverPriceMinor     Int
-  currency            String
-  quantityTotal       Int
-  quantitySold        Int                                    @default(0)
-  quantityReserved    Int                                    @default(0)
-  quantityWithdrawn   Int                                    @default(0)
-  maxPerCustomer      Int?
-  batchNumber         String?
-  availableFrom       DateTime                               @db.Timestamptz(3)
-  collectionStart     DateTime                               @db.Timestamptz(3)
-  collectionEnd       DateTime                               @db.Timestamptz(3)
-  foodDateType        FoodDateType
-  foodDate            DateTime?                              @db.Date
+  referencePriceMinor    Int
+  saverPriceMinor        Int
+  currency               String
+  quantityTotal          Int
+  quantitySold           Int                                    @default(0)
+  quantityReserved       Int                                    @default(0)
+  quantityWithdrawn      Int                                    @default(0)
+  /// S11 (B16): no-show units the retailer confirmed and moved on (relist, donate, close); never counted twice
+  quantityNoShowReleased Int                                    @default(0)
+  maxPerCustomer         Int?
+  batchNumber            String?
+  availableFrom          DateTime                               @db.Timestamptz(3)
+  collectionStart        DateTime                               @db.Timestamptz(3)
+  collectionEnd          DateTime                               @db.Timestamptz(3)
+  foodDateType           FoodDateType
+  foodDate               DateTime?                              @db.Date
   /// Site-local "HH:mm"; null = the market's no-time rule (AU 23:59)
-  foodDateTime        String?
-  status              SaversListingStatus                    @default(DRAFT)
-  pausedReason        PauseReason?
+  foodDateTime           String?
+  status                 SaversListingStatus                    @default(DRAFT)
+  pausedReason           PauseReason?
   /// Draft option: at publish, create/update the Product from this listing (R-PRD-01)
-  saveAsProduct       Boolean                                @default(false)
-  publishedAt         DateTime?                              @db.Timestamptz(3)
+  saveAsProduct          Boolean                                @default(false)
+  publishedAt            DateTime?                              @db.Timestamptz(3)
   /// First time it went LIVE: `savers.listing.published` is sent once, not on every resume
-  firstLiveAt         DateTime?                              @db.Timestamptz(3)
+  firstLiveAt            DateTime?                              @db.Timestamptz(3)
   /// R-LST-21 notice sent (the job and the sweep must not both send it)
-  expiringNotifiedAt  DateTime?                              @db.Timestamptz(3)
-  endedAt             DateTime?                              @db.Timestamptz(3)
+  expiringNotifiedAt     DateTime?                              @db.Timestamptz(3)
+  endedAt                DateTime?                              @db.Timestamptz(3)
   /// Copied from the site at publish (discovery, S6)
-  location            Unsupported("geography(Point, 4326)")?
-  recurringRuleId     Int?
-  createdByUserId     Int
+  location               Unsupported("geography(Point, 4326)")?
+  recurringRuleId        Int?
+  createdByUserId        Int
   /// Optimistic lock for B10 Save Changes (R-LST-30)
-  version             Int                                    @default(0)
-  createdAt           DateTime                               @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime                               @updatedAt @db.Timestamptz(3)
+  version                Int                                    @default(0)
+  createdAt              DateTime                               @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                               @updatedAt @db.Timestamptz(3)
 
   declarations ListingDeclaration[]
   events       ListingEvent[]
   orderLines   SaversOrderLine[]
   reservations StockReservation[]
+  connectLinks SaversConnectLink[]
 
   @@index([status, collectionEnd])
   @@index([status, availableFrom])
@@ -3916,27 +3921,45 @@ enum BusinessChargeStatus {
 /// Make Food Count outcome ledger (foundation #6): each unit of Savers food counted once, by final pathway.
 /// Relisted food attaches to its root listing (R-MFC-02).
 model FoodOutcome {
-  id             Int            @id @default(autoincrement())
-  module         ModuleKey
-  pathway        OutcomePathway
-  siteId         Int
-  organisationId Int
+  id                      Int            @id @default(autoincrement())
+  module                  ModuleKey
+  pathway                 OutcomePathway
+  siteId                  Int
+  organisationId          Int
   /// e.g. SAVERS_ORDER_LINE; with sourceId (that row's public id) the unit of "counted once"
-  sourceType     String
-  sourceId       String
-  rootListingId  Int?
-  units          Int
-  weightKg       Decimal?       @db.Decimal(10, 3)
-  weightBasis    WeightBasis
-  valueMinor     Int?
-  occurredAt     DateTime       @db.Timestamptz(3)
-  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  sourceType              String
+  sourceId                String
+  rootListingId           Int?
+  units                   Int
+  weightKg                Decimal?       @db.Decimal(10, 3)
+  weightBasis             WeightBasis
+  valueMinor              Int?
+  /// S11: the charity that collected a DONATED outcome (R-CON-03); no FK, like siteId/organisationId
+  recipientOrganisationId Int?
+  occurredAt              DateTime       @db.Timestamptz(3)
+  createdAt               DateTime       @default(now()) @db.Timestamptz(3)
 
   @@unique([sourceType, sourceId, pathway])
   @@index([organisationId, occurredAt])
   @@index([siteId, occurredAt])
   @@index([rootListingId])
   @@map("food_outcomes")
+}
+
+/// R-CON-02: a Savers listing's remaining food handed to Saveful Connect as a donation (S11). One per Connect listing.
+model SaversConnectLink {
+  id              Int           @id @default(autoincrement())
+  saversListingId Int
+  saversListing   SaversListing @relation(fields: [saversListingId], references: [id], onDelete: Restrict)
+  foodListingId   Int           @unique
+  foodListing     FoodListing   @relation(fields: [foodListingId], references: [id], onDelete: Restrict)
+  units           Int
+  weightKg        Decimal       @db.Decimal(10, 3)
+  createdByUserId Int
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([saversListingId])
+  @@map("savers_connect_links")
 }
 
 /// Transfer of the business share to the connected account (R-PAY-01), or a reversal of one (S9, R-PAY-03).
