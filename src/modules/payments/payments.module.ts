@@ -52,6 +52,6 @@ export function paymentProviderFactory(config: ConfigService): PaymentProvider {
     PayoutAccountsService,
     BusinessPaymentMethodService,
   ],
-  exports: [PAYMENT_PROVIDER, PayoutAccountsService, BusinessPaymentMethodService],
+  exports: [PAYMENT_PROVIDER, SAVERS_BUSINESS_NOTIFIER, PayoutAccountsService, BusinessPaymentMethodService],
 })
 export class PaymentsModule {}

@@ -1,7 +1,8 @@
 /**
  * Boots a small Nest app around the real Savers HTTP layer for *.e2e-spec.ts:
  * real JWT strategy, ValidationPipe (as main.ts), subscription write gate, HTTP cache, Prisma on the test DB,
- * Redis DB 5, a fake S3 presigner, the fake payment provider with webhook jobs run inline, a recording notifier. Skips the rest of AppModule (firebase, queues, Stripe), which Savers routes do not need.
+ * Redis DB 5, a fake S3 presigner, the fake payment provider with webhook jobs run inline, a recording notifier, recording
+ * listing scheduler and socket emitter. Skips the rest of AppModule (firebase, queues, Stripe), which Savers routes do not need.
  * Only ever run under test/setup-env.ts, which refuses any non-test DATABASE_URL.
  */
 import { Global, INestApplication, Module, ValidationPipe } from '@nestjs/common';
@@ -30,9 +31,12 @@ import { PaymentsEventProcessor } from '../../../src/modules/payments/webhooks/p
 import { PaymentsQueue, StripeEventJob } from '../../../src/modules/payments/webhooks/payments-queue';
 import {
   SAVERS_BUSINESS_NOTIFIER,
+  ListingExpiringNotice,
   SaversBusinessNotifier,
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
+import { ListingsQueue, ScheduleInput } from '../../../src/modules/savers/listings/listings.queue';
+import { ListingUpdatedEvent, SAVERS_REALTIME, SaversRealtime } from '../../../src/modules/savers/realtime/savers-realtime';
 
 /** SubscriptionsModule without its controller, notification and auth dependencies. */
 @Global()
@@ -66,9 +70,13 @@ export class FakeS3Service {
 
 /** Records Savers business notifications instead of pushing them. */
 export class RecordingNotifier implements SaversBusinessNotifier {
-  sent: { type: string; organisationId: number }[] = [];
+  sent: { type: string; organisationId: number; listingId?: string; remaining?: number }[] = [];
   verificationChanged(organisationId: number): Promise<void> {
     this.sent.push({ type: 'SAVERS_VERIFICATION_CHANGED', organisationId });
+    return Promise.resolve();
+  }
+  listingExpiring(n: ListingExpiringNotice): Promise<void> {
+    this.sent.push({ type: 'SAVERS_LISTING_EXPIRING', organisationId: n.organisationId, listingId: n.listingId, remaining: n.remaining });
     return Promise.resolve();
   }
 }
@@ -88,6 +96,23 @@ export class InlinePaymentsQueue {
   }
 }
 
+/** Records lifecycle scheduling instead of adding BullMQ jobs; specs run the lifecycle steps themselves. */
+export class RecordingListingsQueue {
+  scheduled: { id: number; availableFrom: string; collectionEnd: string }[] = [];
+  schedule(l: ScheduleInput): Promise<void> {
+    this.scheduled.push({ id: l.id, availableFrom: l.availableFrom.toISOString(), collectionEnd: l.collectionEnd.toISOString() });
+    return Promise.resolve();
+  }
+}
+
+/** Records socket emits (S8 will send them). */
+export class RecordingRealtime implements SaversRealtime {
+  events: ListingUpdatedEvent[] = [];
+  listingUpdated(event: ListingUpdatedEvent): void {
+    this.events.push(event);
+  }
+}
+
 export interface SaversTestApp {
   app: INestApplication;
   prisma: PrismaService;
@@ -96,6 +121,8 @@ export interface SaversTestApp {
   payments: FakePaymentProvider;
   notifier: RecordingNotifier;
   queue: InlinePaymentsQueue;
+  listingsQueue: RecordingListingsQueue;
+  realtime: RecordingRealtime;
   token(payload: Partial<Jwtpayload> & { sub: number }): string;
   close(): Promise<void>;
 }
@@ -107,6 +134,8 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
   const payments = new FakePaymentProvider();
   const notifier = new RecordingNotifier();
   const queue = new InlinePaymentsQueue();
+  const listingsQueue = new RecordingListingsQueue();
+  const realtime = new RecordingRealtime();
   const moduleRef = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
@@ -133,12 +162,19 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     .useValue(notifier)
     .overrideProvider(PaymentsQueue)
     .useValue(queue)
+    .overrideProvider(ListingsQueue)
+    .useValue(listingsQueue)
+    .overrideProvider(SAVERS_REALTIME)
+    .useValue(realtime)
     .compile();
 
   const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
-  await app.init();
+  // Listen once, on 127.0.0.1. Left unbound, supertest binds a new random port on every interface per request,
+  // and on a developer machine that port can already be held on 127.0.0.1 by another local app, which then
+  // answers instead (random 404s / hangs). Binding to 127.0.0.1 lets the OS skip ports in use there.
+  await app.listen(0, '127.0.0.1');
   queue.processor = app.get(PaymentsEventProcessor);
 
   const jwt = new JwtService({ secret: process.env.JWT_SECRET });
@@ -150,6 +186,8 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     payments,
     notifier,
     queue,
+    listingsQueue,
+    realtime,
     token: (payload) =>
       jwt.sign({ email: 'e2e@example.test', platformRole: PlatformRole.ORG_USER, ...payload }, { expiresIn: '1h' }),
     close: async () => {

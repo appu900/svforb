@@ -19,17 +19,27 @@ import { SaversActivationController } from './activation/activation.controller';
 import { ActivationService } from './activation/activation.service';
 import { SaversStripeReturnController, StripeReturnRateLimitGuard } from './activation/stripe-return.controller';
 import { SaversBusinessPaymentMethodController } from './business-payment-method/business-payment-method.controller';
+import { BullModule } from '@nestjs/bullmq';
+import { OutboxModule } from '../outbox/outbox.module';
+import { ListingLifecycleService } from './listings/listing-lifecycle.service';
+import { SAVERS_LISTINGS_QUEUE } from './listings/listings.constants';
+import { SaversListingsController } from './listings/listings.controller';
+import { ListingsQueue } from './listings/listings.queue';
+import { ListingsService } from './listings/listings.service';
+import { ListingsWorker } from './listings/listings.worker';
+import { NoopSaversRealtime, SAVERS_REALTIME } from './realtime/savers-realtime';
 
 /**
  * Saveful Savers HTTP layer. Every route sits behind SaversEnabledGuard (404 while SAVERS_ENABLED is off).
  * PB3: modules & prices (D06/D07). S3: My Products, taxonomy, StockService. S4: activation (B00), saved business
- * payment method; payments (provider, webhooks) live in PaymentsModule. Later: listings, orders, collections…
+ * payment method; payments (provider, webhooks) live in PaymentsModule. S5: listings, lifecycle queue
+ * (`savers-listings`), outbox writer. Later: orders, collections…
  *
  * EnterpriseScopeService is provided here directly (it only needs Prisma) rather than importing
  * EnterpriseModule, which would pull in its queues and controllers.
  */
 @Module({
-  imports: [MarketplaceCoreModule, S3Module, PaymentsModule],
+  imports: [MarketplaceCoreModule, S3Module, PaymentsModule, OutboxModule, BullModule.registerQueue({ name: SAVERS_LISTINGS_QUEUE })],
   controllers: [
     SaversModulesController,
     AdminOrgModulesController,
@@ -38,6 +48,7 @@ import { SaversBusinessPaymentMethodController } from './business-payment-method
     SaversActivationController,
     SaversStripeReturnController,
     SaversBusinessPaymentMethodController,
+    SaversListingsController,
   ],
   providers: [
     SaversClock,
@@ -51,7 +62,12 @@ import { SaversBusinessPaymentMethodController } from './business-payment-method
     StockService,
     ActivationService,
     StripeReturnRateLimitGuard,
+    { provide: SAVERS_REALTIME, useClass: NoopSaversRealtime },
+    ListingsQueue,
+    ListingsService,
+    ListingLifecycleService,
+    ListingsWorker,
   ],
-  exports: [StockService],
+  exports: [StockService, ListingsService],
 })
 export class SaversModule {}

@@ -35,6 +35,11 @@ export const SAVERS_TABLES: readonly string[] = [
   'payout_accounts',
   'savers_sites',
   'savers_activations',
+  // S5 (children before parents)
+  'listing_events',
+  'listing_declarations',
+  'savers_listings',
+  'outbox_events',
 ];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;

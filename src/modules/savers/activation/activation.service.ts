@@ -14,7 +14,7 @@ import { PAYMENT_PROVIDER, PaymentProvider } from '../../payments/payment-provid
 import { ProductCaller } from '../products/product-access';
 import { ProductsService } from '../products/products.service';
 import { SaversClock } from '../savers-clock';
-import { forbiddenSite, marketNotLive, moduleOff, payoutNotReady, termsRequired, viewOnly } from '../savers.errors';
+import { forbiddenSite, marketNotLive, moduleOff, notActivated, payoutNotReady, termsRequired, viewOnly } from '../savers.errors';
 import {
   ACTIVATION_EXAMPLE,
   SAVERS_TERMS_VERSION,
@@ -322,6 +322,31 @@ export class ActivationService {
       },
     });
     return this.view(caller);
+  }
+
+  /**
+   * R-LST-10 gate for publishing, resuming and editing a listing at a site (decided in S5): the organisation is
+   * ACTIVE and not suspended (SAVERS_NOT_ACTIVATED), on the current terms (SAVERS_TERMS_REQUIRED), the site was
+   * selected in B00 (SAVERS_NOT_ACTIVATED), Savers is switched on there (SAVERS_MODULE_OFF), its market is LIVE
+   * (SAVERS_MARKET_NOT_LIVE) and payouts are verified (SAVERS_PAYOUT_NOT_READY, R-ACT-04).
+   */
+  async assertCanList(organisationId: number, siteId: number): Promise<void> {
+    const [activation, saversSite, payout] = await Promise.all([
+      this.prisma.saversActivation.findUnique({
+        where: { organisationId },
+        select: { status: true, termsVersion: true, saversSuspendedAt: true },
+      }),
+      this.prisma.saversSite.findUnique({ where: { siteId }, select: { organisationId: true } }),
+      this.prisma.payoutAccount.findUnique({ where: { organisationId } }),
+    ]);
+    if (!activation || activation.status !== SaversActivationStatus.ACTIVE || activation.saversSuspendedAt) {
+      throw notActivated();
+    }
+    if (activation.termsVersion !== SAVERS_TERMS_VERSION) throw termsRequired({ termsVersion: SAVERS_TERMS_VERSION });
+    if (saversSite?.organisationId !== organisationId) throw notActivated({ siteId });
+    if (!(await this.modules.isEffective(siteId, ModuleKey.SAVERS))) throw moduleOff({ siteId });
+    await this.markets.liveMarketForSite(siteId);
+    if (!payout || !payoutAccountReady(payout)) throw payoutNotReady({ requirementsDue: payout ? requirementsOf(payout) : [] });
   }
 
   /** Stripe needs https return/refresh URLs: they point at our public redirect, which forwards to app or portal. */

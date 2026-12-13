@@ -12,6 +12,13 @@ export const SAVERS_ERROR = {
   INSUFFICIENT_STOCK: 'SAVERS_INSUFFICIENT_STOCK',
   TERMS_REQUIRED: 'SAVERS_TERMS_REQUIRED',
   PAYOUT_NOT_READY: 'SAVERS_PAYOUT_NOT_READY',
+  NOT_ACTIVATED: 'SAVERS_NOT_ACTIVATED',
+  DISCOUNT_TOO_LOW: 'SAVERS_DISCOUNT_TOO_LOW',
+  INVALID_WINDOW: 'SAVERS_INVALID_WINDOW',
+  WINDOW_AFTER_USE_BY: 'SAVERS_WINDOW_AFTER_USE_BY',
+  DECLARATION_REQUIRED: 'SAVERS_DECLARATION_REQUIRED',
+  QTY_BELOW_COMMITTED: 'SAVERS_QTY_BELOW_COMMITTED',
+  VERSION_CONFLICT: 'SAVERS_VERSION_CONFLICT',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -88,6 +95,66 @@ export function payoutNotReady(details?: Record<string, unknown>): SaversExcepti
     HttpStatus.CONFLICT,
     SAVERS_ERROR.PAYOUT_NOT_READY,
     'Your payout account is not verified yet.',
+    details,
+  );
+}
+
+/** R-LST-10: the organisation has not activated Savers, or the site was not selected in B00. */
+export function notActivated(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.FORBIDDEN,
+    SAVERS_ERROR.NOT_ACTIVATED,
+    'Saveful Savers is not activated for this site yet.',
+    details,
+  );
+}
+
+/** R-LST-06: the market's minimum discount for bags or items is not met. */
+export function discountTooLow(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.DISCOUNT_TOO_LOW, 'The discount is too small.', details);
+}
+
+/** R-LST-03: the availability or collection window is not valid. */
+export function invalidWindow(message: string, details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.INVALID_WINDOW, message, details);
+}
+
+/** R-LST-04: the collection window runs past the use-by. */
+export function windowAfterUseBy(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.BAD_REQUEST,
+    SAVERS_ERROR.WINDOW_AFTER_USE_BY,
+    "The collection window can't run past the use-by.",
+    details,
+  );
+}
+
+/** R-LST-07: the food safety declaration was not ticked. */
+export function declarationRequired(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.BAD_REQUEST,
+    SAVERS_ERROR.DECLARATION_REQUIRED,
+    'Please confirm the food safety declaration.',
+    details,
+  );
+}
+
+/** R-LST-30: the new quantity is below what is already sold, reserved or withdrawn. */
+export function qtyBelowCommitted(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.BAD_REQUEST,
+    SAVERS_ERROR.QTY_BELOW_COMMITTED,
+    'The quantity cannot be lower than what is already sold or reserved.',
+    details,
+  );
+}
+
+/** Optimistic lock (B10 Save Changes): someone else changed the listing first. */
+export function versionConflict(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.CONFLICT,
+    SAVERS_ERROR.VERSION_CONFLICT,
+    'This listing was changed by someone else. Reload and try again.',
     details,
   );
 }

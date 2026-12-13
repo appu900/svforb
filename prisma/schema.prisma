@@ -430,6 +430,7 @@ model Organisation {
   saversSites           SaversSite[]
   payoutAccount         PayoutAccount?
   businessPaymentMethod BusinessPaymentMethod?
+  saversListings        SaversListing[]
 
   @@index([region])
   @@index([organizationType])
@@ -635,6 +636,7 @@ model Site {
   stockAllocations StockAllocation[]
   stockMovements   StockMovement[]
   saversSite       SaversSite?
+  saversListings   SaversListing[]
 
   @@unique([organisationId, siteCode])
   @@index([organisationId])
@@ -3068,6 +3070,7 @@ model Product {
   stockBalances    StockBalance[]
   stockAllocations StockAllocation[]
   stockMovements   StockMovement[]
+  saversListings   SaversListing[]
 
   @@index([organisationId, kind, archivedAt])
   @@index([siteId, archivedAt])
@@ -3257,4 +3260,183 @@ model BusinessPaymentMethod {
   updatedAt               DateTime           @updatedAt @db.Timestamptz(3)
 
   @@map("business_payment_methods")
+}
+
+// ---- Savers listings (S5) ----
+
+/// SPEC §5.6. PARTIALLY_SOLD is derived (sold > 0 && remaining > 0), never stored.
+enum SaversListingStatus {
+  DRAFT
+  SCHEDULED
+  LIVE
+  PAUSED
+  SOLD_OUT
+  ENDED
+  WITHDRAWN
+  REMOVED
+}
+
+enum FoodDateType {
+  USE_BY
+  BEST_BEFORE
+  NOT_APPLICABLE
+}
+
+/// Why a listing is PAUSED (business, module switched off R-MOD-04, admin suspension PB2, store closed B10.1).
+enum PauseReason {
+  BUSINESS
+  MODULE_OFF
+  ADMIN_SUSPENDED
+  STORE_CLOSED
+}
+
+enum ListingDeclarationKind {
+  PUBLISH
+  RELIST
+  DONATE
+}
+
+enum OutboxStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  DEAD
+}
+
+/// A Savers listing (SPEC §5.2). Product fields are a snapshot taken when the listing is written.
+/// Exposed only by publicId. Raw SQL (migration): GIST index on location, partial index on LIVE rows, and
+/// CHECK quantitySold + quantityReserved + quantityWithdrawn <= quantityTotal (R-INV-02).
+model SaversListing {
+  id                  Int                 @id @default(autoincrement())
+  publicId            String              @unique @default(cuid())
+  organisationId      Int
+  organisation        Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId              Int
+  site                Site                @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId           Int?
+  product             Product?            @relation(fields: [productId], references: [id], onDelete: SetNull)
+  /// Relisting (S11): the listing this one relists, and the first listing of the chain (R-LST-22)
+  relistOfId          Int?
+  rootListingId       Int?
+  /// Stamped at create from EnterpriseScopeService.snapshotForSite (R-RPT-14); no FKs on purpose
+  snapshotGroupId     Int?
+  snapshotClusterId   Int?
+  snapshotTerritoryId Int?
+  kind                ProductKind
+  name                String
+  description         String
+  imageUrl            String?
+  categoryKey         String
+  foodType            FoodType
+  allergens           String[]            @default([])
+  mayContainAllergens Boolean             @default(false)
+  dietary             String[]            @default([])
+  typicalContents     String[]            @default([])
+  storage             StorageKind
+  instructions        String?
+  /// Bag: minimum retail value; item: normal price
+  referencePriceMinor Int
+  saverPriceMinor     Int
+  currency            String
+  quantityTotal       Int
+  quantitySold        Int                 @default(0)
+  quantityReserved    Int                 @default(0)
+  quantityWithdrawn   Int                 @default(0)
+  maxPerCustomer      Int?
+  batchNumber         String?
+  availableFrom       DateTime            @db.Timestamptz(3)
+  collectionStart     DateTime            @db.Timestamptz(3)
+  collectionEnd       DateTime            @db.Timestamptz(3)
+  foodDateType        FoodDateType
+  foodDate            DateTime?           @db.Date
+  /// Site-local "HH:mm"; null = the market's no-time rule (AU 23:59)
+  foodDateTime        String?
+  status              SaversListingStatus @default(DRAFT)
+  pausedReason        PauseReason?
+  /// Draft option: at publish, create/update the Product from this listing (R-PRD-01)
+  saveAsProduct       Boolean             @default(false)
+  publishedAt         DateTime?           @db.Timestamptz(3)
+  /// First time it went LIVE: `savers.listing.published` is sent once, not on every resume
+  firstLiveAt         DateTime?           @db.Timestamptz(3)
+  /// R-LST-21 notice sent (the job and the sweep must not both send it)
+  expiringNotifiedAt  DateTime?           @db.Timestamptz(3)
+  endedAt             DateTime?           @db.Timestamptz(3)
+  /// Copied from the site at publish (discovery, S6)
+  location            Unsupported("geography(Point, 4326)")?
+  recurringRuleId     Int?
+  createdByUserId     Int
+  /// Optimistic lock for B10 Save Changes (R-LST-30)
+  version             Int                 @default(0)
+  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+
+  declarations ListingDeclaration[]
+  events       ListingEvent[]
+
+  @@index([status, collectionEnd])
+  @@index([status, availableFrom])
+  /// Declared here (not only raw SQL) so later schema diffs keep it
+  @@index([location], map: "savers_listings_location_gist_idx", type: Gist)
+  @@index([collectionEnd], map: "savers_listings_live_idx", where: raw("(status = 'LIVE'::\"SaversListingStatus\")"))
+  @@index([siteId, status, collectionStart])
+  @@index([organisationId, status])
+  @@index([productId])
+  @@index([rootListingId])
+  @@index([snapshotGroupId])
+  @@index([snapshotClusterId])
+  @@index([snapshotTerritoryId])
+  @@map("savers_listings")
+}
+
+/// R-LST-07: the safety declaration ticked at publish (and later at relist / donate).
+model ListingDeclaration {
+  id           Int                    @id @default(autoincrement())
+  listingId    Int
+  listing      SaversListing          @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  userId       Int
+  kind         ListingDeclarationKind
+  termsVersion String
+  text         String
+  acceptedAt   DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@index([listingId])
+  @@map("listing_declarations")
+}
+
+/// R-LST-34: every change to a listing, with who did it and the fields before and after.
+model ListingEvent {
+  id          Int           @id @default(autoincrement())
+  listingId   Int
+  listing     SaversListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  /// e.g. CREATED, PUBLISHED, WENT_LIVE, UPDATED, PAUSED, RESUMED, WITHDRAWN, SOLD_OUT, ENDED
+  type        String
+  /// null for system jobs
+  actorUserId Int?
+  before      Json?
+  after       Json?
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([listingId, createdAt])
+  @@map("listing_events")
+}
+
+/// Transactional outbox (ARCHITECTURE §3): written in the same transaction as the change; S6's dispatcher
+/// delivers PENDING rows to sv1.
+model OutboxEvent {
+  id            Int          @id @default(autoincrement())
+  eventId       String       @unique @default(uuid())
+  type          String
+  aggregateType String
+  aggregateId   String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now()) @db.Timestamptz(3)
+  lastError     String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
 }
