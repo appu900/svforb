@@ -297,6 +297,11 @@ DELETE FROM _prisma_migrations WHERE migration_name IN ('20270101090000_savers_r
   the existing 5-minute `listing.sweep` also restarts an import whose enqueue was lost (QUEUED > 2 min) or whose worker
   stopped (RUNNING, untouched for 10 min). The uploaded CSV is kept in the job row only until it finishes. Exports are
   capped at 50,000 rows (the header comment says `truncated=…` when cut). No new environment variables.
+- **PB2 (Saveful admin APIs), what changes in production:** no migration. New platform-admin routes under
+  `/admin/savers/` (overview, businesses + suspend/unsuspend, listings + remove, markets + settings + history, orders +
+  cancel/refund, issues + propose/resolve, flags + review); 404 while `SAVERS_ENABLED=false`. Market setting changes are
+  new rows only (effective from tomorrow or later), so a release never changes a live rate by itself. No new jobs or
+  environment variables.
 - S13 adds `GET /savers/statements`, `GET /savers/statements/:id/export.csv` (business JWT) and
   `GET /internal/analytics/savers/{kpis,sales-series,order-outcomes,by-market,businesses,purchasers,export.csv}`
   (HMAC, client `INDIA_WEB`); all 404 while `SAVERS_ENABLED=false`. No new environment variables: saveful-india-web

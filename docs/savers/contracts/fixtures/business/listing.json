@@ -1,6 +1,6 @@
 {
   "create201Draft": {
-    "id": "cmxmh6nc50007q9rfpr6q9327",
+    "id": "cmxmhlwds00077prfsk7m6v9r",
     "siteId": 1,
     "kind": "ITEM",
     "name": "Chicken Sandwich",
@@ -46,11 +46,11 @@
     "publishedAt": null,
     "endedAt": null,
     "warnings": [],
-    "createdAt": "2026-12-13T23:29:06.725Z",
-    "updatedAt": "2026-12-13T23:29:06.727Z"
+    "createdAt": "2026-12-13T23:40:58.288Z",
+    "updatedAt": "2026-12-13T23:40:58.290Z"
   },
   "publish200Live": {
-    "id": "cmxmh6nc50007q9rfpr6q9327",
+    "id": "cmxmhlwds00077prfsk7m6v9r",
     "siteId": 1,
     "kind": "ITEM",
     "name": "Chicken Sandwich",
@@ -96,11 +96,11 @@
     "publishedAt": "2026-11-30T00:00:00.000Z",
     "endedAt": null,
     "warnings": [],
-    "createdAt": "2026-12-13T23:29:06.725Z",
-    "updatedAt": "2026-12-13T23:29:06.748Z"
+    "createdAt": "2026-12-13T23:40:58.288Z",
+    "updatedAt": "2026-12-13T23:40:58.312Z"
   },
   "patch200Published": {
-    "id": "cmxmh6oms000sq9rfdsnfsr6h",
+    "id": "cmxmhlxn3000s7prf9x3kvd9b",
     "siteId": 1,
     "kind": "ITEM",
     "name": "Chicken Sandwich",
@@ -146,7 +146,7 @@
     "publishedAt": "2026-11-30T00:00:00.000Z",
     "endedAt": null,
     "warnings": [],
-    "createdAt": "2026-12-13T23:29:08.404Z",
-    "updatedAt": "2026-12-13T23:29:08.433Z"
+    "createdAt": "2026-12-13T23:40:59.919Z",
+    "updatedAt": "2026-12-13T23:40:59.945Z"
   }
 }

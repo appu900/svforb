@@ -2,7 +2,7 @@
   "response200": {
     "rows": [
       {
-        "id": "cmxmh7dsj000kq9rfk3wkfezd",
+        "id": "cmxmhmntl000k7prfppmxgl14",
         "period": "2026-11",
         "currency": "AUD",
         "grossMinor": 4000,
@@ -13,7 +13,7 @@
         "donatedBySavefulMinor": 69
       },
       {
-        "id": "cmxmh7dsd000jq9rfgcp35n30",
+        "id": "cmxmhmntg000j7prf5ckth6zg",
         "period": "2026-11",
         "currency": "NZD",
         "grossMinor": 1600,

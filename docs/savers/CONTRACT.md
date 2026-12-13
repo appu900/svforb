@@ -801,6 +801,47 @@ Multi-currency: totals are returned **per currency**; never summed across curren
   - `monthly-fee-preview?asOf=` → `{ scope, currency, timezone, asOf, monthlyFeeFrom, current: Lines, next: Lines,
     changeMinor }`, `Lines = { pricesAsOf, sites[] (as B.8), sellMore, totalMinor, complete }`; same switches,
     `current` priced at `asOf`, `next` at `monthlyFeeFrom`.
+- **PB2 details (additive).** Platform admins only (403 otherwise; 404 while `SAVERS_ENABLED=false`). Every write needs
+  `reason` 3–500 characters (flags: `note`), else 400 `SAVERS_REASON_REQUIRED`; it writes one `audit_logs` row (area
+  `SAVERS`, `newValue.reason`) in the same transaction as the change, so a failed write leaves none. Market settings and
+  flag reviews have no organisation: their own rows keep who/when/why (`MarketSettingVersion.changedByUserId` +
+  `reason`; `ConsumerFlag.reviewedByUserId` + `note`). Lists take `page`, `pageSize` (≤ 100) and return `pagination`.
+  - `overview?from&to&market=` → `{ period, timezone, currencies: [{ currency, salesMinor, soldUnits, listedUnits,
+    sellThroughPct, uniqueBuyers, orders, grossMinor, refundsMinor, feesMinor, commissionMinor, businessNetMinor,
+    donatedBySavefulMinor, savefulNetMinor }], activity: { businesses, sites, listings, unitsListed }, food: {
+    soldToCustomersKg, donatedKg, mfcRecordedKg }, attention: { issuesForSaveful, openFlags, failedPayouts,
+    deadOutboxEvents, suspendedBusinesses } }` (same definitions as B.7; default every LIVE market, Melbourne dates).
+  - `businesses?status=&q=` rows `{ orgId, name, status (SUSPENDED when suspended by Saveful), activatedAt,
+    suspendedAt, suspendedReason, sites, liveListings }`; suspend/unsuspend return the row + `listingsChanged`. Suspend
+    pauses LIVE/SCHEDULED/SOLD_OUT/PAUSED listings with `ADMIN_SUSPENDED` (the business cannot resume them; publish →
+    403 `SAVERS_NOT_ACTIVATED`); unsuspend resumes the `ADMIN_SUSPENDED` ones that are still valid. Repeating either is
+    a no-op (200, not audited). Unknown/not started → 404.
+  - `listings?q=&status=&orgId=` rows `{ id, name, kind, status, pausedReason, organisationId, organisationName, siteId,
+    siteName, collectionStart, collectionEnd, quantityTotal, quantitySold, remaining, saverPriceMinor, currency,
+    createdAt }`; `remove` `{ reason, businessCaused? }` → `{ listing, cancelledOrders }` (409 when already ended).
+  - `markets` → `rows[{ code, name, currency, timezone, status, currentVersionId, currentEffectiveFrom,
+    scheduledChanges }]`; `markets/:code` → `{ …market, current, scheduled[], preview }`; POST settings →
+    201 `{ version, status, preview }`. `effectiveFrom` = local date (YYYY-MM-DD) ≥ tomorrow in the market timezone
+    (midnight local); one version per instant; omitted settings keep the value in effect then; `status` applies at once.
+    400: past/today date, bps outside 0–10000, minutes/hours ≤ 0, donation on without recipient, nothing changed.
+    `preview` = `{ grossMinor: 1000, estimatedFeeMinor, businessMinor, savefulMinor, donationMinor }` with the example
+    fee (AU launch: 48 / 762 / 190 / 19). `history` → `{ code, rows[{ versionId, effectiveFrom, changedAt, changedBy:
+    {userId, name}|null, reason, changes: { <setting>: { from, to } } }] }` newest first.
+  - `orders?q=` (SV-XXXXXX, #XXXX, or order id; anything else → no rows) rows `{ orderId, reference, shortRef, status,
+    organisationId, organisationName, siteId, siteName, currency, grossMinor, refundedMinor, refundState, payoutState,
+    issueState, fulfilmentType, collectionStart, collectionEnd, createdAt }`; detail adds `cancelledAt, collectedAt,
+    noShowAt, lines[], refunds[{id, amountMinor, status, reason, businessCaused, createdAt}], timeline[{type, actorType,
+    at, data}]` (personal keys removed) and `outbox[]`. `cancel` `{ reason, businessCaused? }` (409 unless awaiting
+    collection); `refund` `{ amountMinor, businessCaused, reason }` + optional `Idempotency-Key` (uuid) → the detail;
+    over what is left → 400 `SAVERS_REFUND_EXCEEDS_REMAINING`. No consumer id/ref/contact anywhere.
+  - `issues?status=` rows `{ id, orderId, orderReference, organisationId, organisationName, siteId, siteName, reason,
+    details, photoUrls, status, currency, refundableMinor, proposedRefundMinor, proposedAt, businessReply,
+    businessRepliedAt, businessAcceptedAt, resolution, refundMinor, businessCaused, resolvedAt, reportedAt }`;
+    `propose` `{ refundMinor, reason }` → AWAITING_BUSINESS; `resolve` `{ resolution: REFUND|NO_REFUND, refundMinor?
+    (REFUND), businessCaused, reason }` → RESOLVED (+ refund `ISSUE_RESOLUTION`). Both emit `savers.issue.updated`;
+    409 once resolved.
+  - `flags?status=OPEN|REVIEWED` rows `{ id, consumerRef (null once anonymised), reason, count, status, note,
+    reviewedAt, createdAt }`; `review` `{ note }` → the row (409 when already reviewed).
 - `POST /admin/savers/recalls` (Saveful-initiated recall) `{ organisationId, batchNumber, productId?, reason, instructions }`
   → the B.6 recall response; every site of the organisation (S11c). Unknown organisation → 404.
 - `POST /admin/savers/outbox/:id/replay` `{ reason }` (re-send a DEAD outbox event to sv1; `:id` = eventId) → 200 the outbox

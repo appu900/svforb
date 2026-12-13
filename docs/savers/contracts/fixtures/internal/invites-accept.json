@@ -3,7 +3,7 @@
     "token": "<token from the share url>"
   },
   "response200": {
-    "orderId": "cmxmh76w80001q9rfhj1w4ant",
+    "orderId": "cmxmhmih700017prfwxnih614",
     "role": "GIFT_RECIPIENT"
   },
   "response410Expired": {

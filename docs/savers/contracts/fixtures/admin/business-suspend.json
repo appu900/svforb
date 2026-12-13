@@ -1,0 +1,13 @@
+{
+  "response200": {
+    "orgId": 1,
+    "name": "The Coffee Co.",
+    "status": "SUSPENDED",
+    "activatedAt": "<iso>",
+    "suspendedAt": "<iso>",
+    "suspendedReason": "Confirmed with the business",
+    "sites": 1,
+    "liveListings": 0,
+    "listingsChanged": 2
+  }
+}

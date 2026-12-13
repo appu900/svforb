@@ -1,0 +1,24 @@
+{
+  "response200": {
+    "listing": {
+      "id": "<listingId>",
+      "name": "Bakery Bag",
+      "kind": "BAG",
+      "status": "REMOVED",
+      "pausedReason": null,
+      "organisationId": 1,
+      "organisationName": "The Coffee Co.",
+      "siteId": 1,
+      "siteName": "Melbourne",
+      "collectionStart": "<iso>",
+      "collectionEnd": "<iso>",
+      "quantityTotal": 5,
+      "quantitySold": 2,
+      "remaining": 0,
+      "saverPriceMinor": 600,
+      "currency": "AUD",
+      "createdAt": "<iso>"
+    },
+    "cancelledOrders": 1
+  }
+}

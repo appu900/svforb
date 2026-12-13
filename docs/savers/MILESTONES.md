@@ -32,7 +32,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05..07 | D06/D07 | ☐ (client answered Dec 2026) |
 | PB3 | Portal endpoints: modules & enterprise prices — build right after S2 | §21.2, §24 | portal PF3, PF5 | ✅ 2026-12-13 `298b1a6`: gate green, handoff `api/PB3.md` (E19 completes in S5) |
 | PB1 | Portal endpoints: D-tab data, exports, product CSV import — after S12 + S14c | §13 | portal PF1, PF2 import | ✅ 2026-12-14 `4c0180d`: gate green, D-tab totals = B17 (E16), CSV = JSON, import 3 ok / 2 errors, handoff `api/PB1.md` |
-| PB2 | Portal endpoints: admin Savers APIs + market settings — after S13 | §24 | portal PF4 | ☐ |
+| PB2 | Portal endpoints: admin Savers APIs + market settings — after S13 | §24 | portal PF4 | ✅ 2026-12-14 `d6d9548`: gate green, every admin write reason-required + audited, market versions from tomorrow, handoff `api/PB2.md` |
 
 **All svforb backend is Basir's**, including the portal-only endpoints PB1–PB3 (bottom of this file). Suggested
 sequence: S0 → S1 → S2 → **PB3** → S3 … S12 → S14 → **PB1** → S13 → **PB2** → S15 → S16.

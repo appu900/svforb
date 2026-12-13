@@ -1,0 +1,27 @@
+{
+  "response200": {
+    "id": "<issueId>",
+    "orderId": "<orderId>",
+    "orderReference": "SV-000006",
+    "organisationId": 1,
+    "organisationName": "The Coffee Co.",
+    "siteId": 1,
+    "siteName": "Melbourne",
+    "reason": "MISSING_ITEMS",
+    "details": "Half the bag missing",
+    "photoUrls": [],
+    "status": "AWAITING_BUSINESS",
+    "currency": "AUD",
+    "refundableMinor": 800,
+    "proposedRefundMinor": 400,
+    "proposedAt": "<iso>",
+    "businessReply": null,
+    "businessRepliedAt": null,
+    "businessAcceptedAt": null,
+    "resolution": null,
+    "refundMinor": null,
+    "businessCaused": null,
+    "resolvedAt": null,
+    "reportedAt": "<iso>"
+  }
+}
