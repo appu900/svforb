@@ -17,7 +17,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S1 | Markets, settings, fee engine, verification record (foundations #2, #5) | §21, §26, §35 | S3–S13 | ✅ 2026-12-13 `c5448f2`: gate green, handoff `api/S1.md` |
 | S2 | Module registry & switches, monthly fee preview (foundation #1) | §4.2, §21.2, §35 | D06/D07, S4 | ✅ 2026-12-13 `940f959`: gate green, handoff `api/S2.md` |
 | S3 | Product & stock record, My Products, taxonomy (foundation #3) | §8, §35 | app B04–B05 | ✅ 2026-12-13 `3a7fb51`: gate green, handoff `api/S3.md` |
-| S4 | Payment provider abstraction, Stripe Connect, activation B00, business saved method (#7) | §4.4, §22, §35 | S5, app B00 | ☐ |
+| S4 | Payment provider abstraction, Stripe Connect, activation B00, business saved method (#7) | §4.4, §22, §35 | S5, app B00 | ✅ 2026-12-13 `1a5b95f`: gate green, handoff `api/S4.md` |
 | S5 | Listings: create, validate, publish, lifecycle, manage (B05–B10) | §7, §9 | app B03–B10 | ☐ |
 | S6 | Internal API (HMAC), consumers, discovery, outbox → sv1 | §15, §27 | sv1 V1 | ☐ |
 | S7 | Checkout, reservations, payments, order paid (foundation #4) | §17, §22 | sv1 V2, app B11 | ☐ |

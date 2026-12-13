@@ -26,7 +26,9 @@ Rollback: flip the flags off (no data loss); payments in flight continue to be p
 ## Environment variables by repo
 **svforb:** `SAVERS_ENABLED`, `PAYMENTS_PROVIDER` (`stripe`|`fake`), `STRIPE_PAYMENTS_WEBHOOK_SECRET`,
 `STRIPE_CONNECT_WEBHOOK_SECRET`, `INTERNAL_HMAC_KEYS`, `SV1_EVENTS_URL`, `SV1_HMAC_KEY_ID`, `SV1_HMAC_SECRET`,
-`SAVERS_CODE_ENC_KEY`, `SAVERS_CODE_HMAC_PEPPER`, `PLATFORM_ADMIN_BOOTSTRAP_SECRET`, `PORTAL_ORIGIN`
+`SAVERS_CODE_ENC_KEY`, `SAVERS_CODE_HMAC_PEPPER`, `PLATFORM_ADMIN_BOOTSTRAP_SECRET`, `PORTAL_ORIGIN`,
+`SAVERS_PUBLIC_API_URL` (S4: public base URL incl. `/api/v1`, e.g. `https://s4b.saveful.app/api/v1`; Stripe Account
+Link return/refresh URLs are built from it; payout-link returns 503 without it)
 (existing Stripe secret key, DB, Redis, Firebase vars unchanged). Dev only: `SAVERS_MASTER_DIR` (path to the master
 milestone folder, used by `savers:contract:write`; never set in deployed environments).
 **sv1:** `SAVERS_ENABLED`, `SVFORB_INTERNAL_BASE_URL`, `SVFORB_KEY_ID`, `SVFORB_HMAC_SECRET`, `SVFORB_EVENTS_KEY_ID`,
@@ -43,9 +45,40 @@ milestone folder, used by `savers:contract:write`; never set in deployed environ
 ## Stripe dashboard (test first, then live)
 - Connect enabled (Express, AU), branding, platform terms; payout schedule set per account by API (daily).
 - Webhook endpoints: `https://s4b.saveful.app/api/v1/payments/webhook/stripe` (platform events:
-  `payment_intent.*`, `charge.refunded`, `charge.dispute.*`) and `/payments/webhook/stripe-connect` (Connect events:
+  `setup_intent.succeeded` (S4, backup card), `payment_intent.*`, `charge.refunded`, `charge.dispute.*`) and `/payments/webhook/stripe-connect` (Connect events:
   `account.updated`, `payout.paid`, `payout.failed`, `transfer.reversed`).
 - Apple Pay: merchant id + certificate; Google Pay enabled.
+
+### Stripe test-mode check (S4, staging)
+1. Set `STRIPE_PAYMENTS_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET` from the two test-mode endpoints above
+   (each endpoint has its own signing secret; the Connect one must be created with "Events on connected accounts").
+2. As a business owner with Savers switched on at a site: `POST /savers/activation/payout-link` `{ "target": "PORTAL" }`,
+   open `url`, finish Express onboarding with Stripe's test data (test bank `000123456`, BSB `110000`, ABN any valid).
+3. Stripe redirects to `/savers/activation/stripe-return` → 302 to the portal page. Within seconds the
+   `account.updated` webhook arrives and `GET /savers/activation` shows `payoutAccount.state: "DONE"`.
+4. Backup card: `POST /savers/business-payment-method/setup`, confirm the client secret with card `4242 4242 4242 4242`
+   → `setup_intent.succeeded` → `GET /savers/business-payment-method` shows `visa` / `4242`.
+5. Dashboard → Webhooks: both endpoints show 200s; a resend shows `{"received":true,"duplicate":true}`.
+
+## svforb migrations and rollback
+Applied with `prisma migrate deploy` (never `migrate dev`/`reset`), in order. Rollback SQL is only for a failed
+release before any real data exists; otherwise roll back by turning the flags off.
+
+| Milestone | Migration | Rollback |
+|---|---|---|
+| S4 | `20261216090000_savers_activation_payments`: `savers_activations`, `savers_sites`, `payout_accounts`, `payment_records`, `business_payment_methods`; `stripe_webhook_events.source` (default `BILLING`), unique key moved from `(stripeEventId)` to `(source, stripeEventId)` | see below |
+
+S4 rollback (the old unique index can only come back once no event id is stored under two sources):
+```sql
+DELETE FROM stripe_webhook_events WHERE source <> 'BILLING';
+CREATE UNIQUE INDEX "stripe_webhook_events_stripeEventId_key" ON stripe_webhook_events("stripeEventId");
+DROP INDEX "stripe_webhook_events_source_stripeEventId_key";
+ALTER TABLE stripe_webhook_events DROP COLUMN source;
+DROP TABLE business_payment_methods, payment_records, payout_accounts, savers_sites, savers_activations;
+DROP TYPE "StripeWebhookSource", "SaversActivationStatus", "PaymentProviderKey", "PaymentRecordStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261216090000_savers_activation_payments';
+```
+Deploy the previous svforb build **before** running it (the S4 billing webhook code filters on `source`).
 
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation

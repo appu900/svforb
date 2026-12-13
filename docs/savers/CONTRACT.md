@@ -49,9 +49,29 @@ milestone needs something not here, stop, ask, then update this file (master fir
   "steps": { "businessDetails": { "state": "DONE", "missing": [] },
              "payoutAccount": { "state": "VERIFY", "requirementsDue": ["external_account"] },
              "foodSafety": { "state": "TODO", "statesRequiringRegistration": ["VIC","NSW"] },
-             "sites": { "state": "DONE", "selected": [{ "siteId": 12, "name": "Melbourne" }] } },
-  "termsVersion": "savers-business-2026-12", "canActivate": false }
+             "sites": { "state": "DONE", "selected": [{ "siteId": 12, "name": "Melbourne", "missing": [] }] } },
+  "termsVersion": "savers-business-2026-12", "acceptedTermsVersion": null, "canActivate": false }
 ```
+B.1 details (added in S4, additive):
+- `status`: `NOT_STARTED` (nothing done) · `PENDING_VERIFICATION` (some steps done) · `ACTIVE` (activated; stays
+  ACTIVE when the terms change) · `SUSPENDED` (by Saveful). Step `state`: `TODO` · `VERIFY` (payout account created,
+  Stripe still needs `requirementsDue`) · `DONE`.
+- `acceptedTermsVersion`: the version last accepted, or `null`. `≠ termsVersion` while `ACTIVE` → the client asks for
+  re-acceptance (`POST activate`); listing writes answer `SAVERS_TERMS_REQUIRED` until then (S5).
+- `businessDetails.missing` ⊂ `name, address, abn`. `sites.selected[].missing` ⊂ `geolocation, timezone,
+  collectionHours, collectionInstructions, state, market, saversOff`; the step is `DONE` when ≥ 1 site is selected
+  and every selected site has `missing: []`. `statesRequiringRegistration` = states of the selected sites; food
+  safety is `DONE` with a declaration, insurance confirmed and a registration for each of those states.
+- `canActivate`: all steps `DONE`, market live, not suspended, and the current terms not yet accepted.
+- `PUT sites`: replaces the list (`[]` allowed); every site must be in the organisation (else 404
+  `SAVERS_FORBIDDEN_SITE`) with Savers switched on (else 403 `SAVERS_MODULE_OFF`); activation never switches modules.
+- `POST activate` errors: 400 `SAVERS_TERMS_REQUIRED` (`accepted` not true or old `termsVersion`; `details.termsVersion`
+  = current), 409 `SAVERS_MARKET_NOT_LIVE`, 409 `SAVERS_PAYOUT_NOT_READY`, 400 with `details.incompleteSteps`, 403
+  when suspended. Same terms again → 200, no change. `food-safety`, `sites` and `activate` all return the `GET` shape.
+- Who: `GET` any business role of the organisation (incl. view-only Enterprise Admin); writes head office only (403;
+  view-only → 403 `SAVERS_VIEW_ONLY`); charity, farmer-consumer, driver → 404. No paid plan needed.
+- `stripe-return`: `target` ∈ `APP|PORTAL`, `result` ∈ `RETURN|REFRESH`, no other parameters (400); 429 above 30
+  per minute per IP.
 
 ### B.2 Products (My Products, B04A/B04B/B04C)
 - `GET /savers/products?kind=BAG|ITEM&siteId=&q=&page=&pageSize=` → rows `{ id(publicId), kind, name, description,
@@ -188,6 +208,10 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 ### B.10 Saved business payment method (foundation #7)
 - `POST /savers/business-payment-method/setup` → `{ clientSecret }` (SetupIntent); `GET` → `{ brand, last4,
   expMonth, expYear } | null`; `DELETE`. UI: BA1 (B00 step "Backup card") and PF2 activation.
+- (S4, additive) `GET` answers JSON `null` when nothing is saved; `expMonth`/`expYear` are `null` for direct debit
+  (`brand: "au_becs_debit"`). The card appears after Stripe's `setup_intent.succeeded` webhook (poll `GET` for a few
+  seconds after confirming). A new method replaces the old one. `DELETE` → 204. Writes head office only (view-only →
+  403 `SAVERS_VIEW_ONLY`); `GET` head office or view-only Enterprise Admin.
 
 ### B.11 Monthly statements (S13)
 - `GET /savers/statements?from=YYYY-MM&to=YYYY-MM` → `rows: [{ id, period, currency, grossMinor, feesMinor,
