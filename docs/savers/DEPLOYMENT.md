@@ -207,6 +207,10 @@ S8c: no migration and no new environment variables. Deploy notes:
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
 
+S11b: no migration, no new environment variables, jobs or events. `GET /mfc/insights` gains an additive `savers` field
+(null unless the organisation activated Savers); the existing app and portal ignore unknown fields. Rollback: deploy
+the S11a build.
+
 S11a rollback (run before S10b's; deploy the S10b build first). Connect listings created by Donate now stay in
 Connect as ordinary listings; their link to the Savers listing and any outcome recipient are lost.
 ```sql
