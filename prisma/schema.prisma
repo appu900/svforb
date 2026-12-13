@@ -3397,6 +3397,8 @@ model SaversListing {
   @@index([snapshotGroupId])
   @@index([snapshotClusterId])
   @@index([snapshotTerritoryId])
+  /// S12c insights: organisation-wide cohort by collection time (R-RPT-01)
+  @@index([organisationId, collectionStart])
   @@map("savers_listings")
 }
 
@@ -3694,6 +3696,9 @@ model SaversOrder {
   @@index([fulfilmentType, status, collectionStart])
   /// S10b My Orders ACTIVE / PAST / GIFTS for the purchaser
   @@index([purchaserId, status, collectionStart])
+  /// S12c insights and payments: organisation-wide cohort by collection time; refunded cancellations by date (B22)
+  @@index([organisationId, collectionStart])
+  @@index([organisationId, cancelledAt])
   @@map("savers_orders")
 }
 

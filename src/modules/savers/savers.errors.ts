@@ -47,6 +47,7 @@ export const SAVERS_ERROR = {
   REMAINING_NOT_ELIGIBLE: 'SAVERS_REMAINING_NOT_ELIGIBLE',
   ISSUE_WINDOW_CLOSED: 'SAVERS_ISSUE_WINDOW_CLOSED',
   ISSUE_NOT_ACTIONABLE: 'SAVERS_ISSUE_NOT_ACTIONABLE',
+  ENTERPRISE_ONLY: 'SAVERS_ENTERPRISE_ONLY',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -329,4 +330,14 @@ export function issueWindowClosed(details?: Record<string, unknown>): SaversExce
 /** S11c (B24): reply or accept-refund in a state that does not allow it (409). */
 export function issueNotActionable(message: string, details?: Record<string, unknown>): SaversException {
   return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.ISSUE_NOT_ACTIONABLE, message, details);
+}
+
+/** R-RPT-14 (400): a group, cluster or territory filter on an organisation that is not on the Enterprise plan. */
+export function enterpriseOnly(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.BAD_REQUEST,
+    SAVERS_ERROR.ENTERPRISE_ONLY,
+    'Group, cluster and territory filters are only for Enterprise organisations.',
+    details,
+  );
 }
