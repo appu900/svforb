@@ -26,7 +26,7 @@ const HMAC_HEADERS = [
   { name: 'X-Saveful-Consumer', required: false, description: '"usr_" + sv1 user id, for consumer-scoped calls' },
   { name: 'X-Saveful-Consumer-Name', required: false, description: 'First name, URI-encoded' },
 ];
-const ApiHmacHeaders = () => applyDecorators(...HMAC_HEADERS.map((h) => ApiHeader(h)));
+export const ApiHmacHeaders = () => applyDecorators(...HMAC_HEADERS.map((h) => ApiHeader(h)));
 
 function point(lat?: number, lng?: number): GeoPoint | null {
   return lat !== undefined && lng !== undefined ? { lat, lng } : null;

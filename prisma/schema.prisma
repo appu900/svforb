@@ -431,6 +431,7 @@ model Organisation {
   payoutAccount         PayoutAccount?
   businessPaymentMethod BusinessPaymentMethod?
   saversListings        SaversListing[]
+  saversOrders          SaversOrder[]
 
   @@index([region])
   @@index([organizationType])
@@ -637,6 +638,7 @@ model Site {
   stockMovements   StockMovement[]
   saversSite       SaversSite?
   saversListings   SaversListing[]
+  saversOrders     SaversOrder[]
 
   @@unique([organisationId, siteCode])
   @@index([organisationId])
@@ -3372,6 +3374,8 @@ model SaversListing {
 
   declarations ListingDeclaration[]
   events       ListingEvent[]
+  orderLines   SaversOrderLine[]
+  reservations StockReservation[]
 
   @@index([status, collectionEnd])
   @@index([status, availableFrom])
@@ -3457,5 +3461,287 @@ model Consumer {
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
+  orders         SaversOrder[]
+  authorisations CollectionAuthorisation[]
+
   @@map("consumers")
+}
+
+// ---- S7: orders, reservations, collection (SPEC §7, §8.1; foundation #4) ----
+
+/// SPEC §8.1 stored order status. Derived labels (C12) are computed, never stored.
+enum SaversOrderStatus {
+  PENDING_PAYMENT
+  PAYMENT_FAILED
+  PAID
+  AWAITING_COLLECTION
+  COLLECTED
+  NO_SHOW
+  CANCELLED_BY_CONSUMER
+  CANCELLED_BY_BUSINESS
+  CANCELLED_BY_ADMIN
+}
+
+/// R-ORD-03. DELIVERY is reserved and refused in Phase 1.
+enum FulfilmentType {
+  SELF_COLLECT
+  NOMINATED_COLLECTOR
+  GIFT
+  DELIVERY
+}
+
+enum OrderRefundState {
+  NONE
+  PARTIAL
+  FULL
+}
+
+enum OrderIssueState {
+  NONE
+  OPEN
+  RESOLVED
+}
+
+enum OrderPayoutState {
+  NOT_DUE
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  ADJUSTED
+}
+
+enum ReceiptAckState {
+  NOT_REQUIRED
+  PENDING
+  ACKNOWLEDGED
+}
+
+/// R-GFT-02
+enum GiftState {
+  UNCLAIMED
+  ACCEPTED
+  COLLECTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+  REASSIGNED
+}
+
+/// R-COL-05
+enum RedemptionMethod {
+  CONSUMER_SWIPE
+  RETAILER_CODE
+}
+
+enum OrderActorType {
+  CONSUMER
+  BUSINESS_USER
+  ADMIN
+  SYSTEM
+  PROVIDER
+}
+
+enum StockReservationStatus {
+  HELD
+  CONVERTED
+  RELEASED
+}
+
+enum CollectionCodeStatus {
+  ACTIVE
+  USED
+  VOID
+}
+
+enum CollectionHolderType {
+  PURCHASER
+  NOMINEE
+  GIFT_RECIPIENT
+}
+
+enum CollectionAuthorisationStatus {
+  ACTIVE
+  REVOKED
+  USED
+  VOID
+}
+
+/// A consumer order at one site (R-ORD-01). Everything that prices or times the order is snapshotted at checkout
+/// (R-MKT-02), so later market or fee changes never touch it.
+model SaversOrder {
+  id                  Int                @id @default(autoincrement())
+  publicId            String             @unique @default(cuid())
+  /// R-ORD-11 "SV-" + 6 Crockford base32; staff show "#" + last 4
+  reference           String             @unique
+  module              ModuleKey          @default(SAVERS)
+  organisationId      Int
+  organisation        Organisation       @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  siteId              Int
+  site                Site               @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  purchaserId         Int
+  purchaser           Consumer           @relation(fields: [purchaserId], references: [id], onDelete: Restrict)
+  status              SaversOrderStatus  @default(PENDING_PAYMENT)
+  fulfilmentType      FulfilmentType
+  refundState         OrderRefundState   @default(NONE)
+  issueState          OrderIssueState    @default(NONE)
+  payoutState         OrderPayoutState   @default(NOT_DUE)
+  receiptAckState     ReceiptAckState    @default(NOT_REQUIRED)
+  giftState           GiftState?
+  currency            String
+  /// Total charged, GST included
+  grossMinor          Int
+  /// GST included in grossMinor (0 when the business is not GST-registered, R-ORD-10)
+  taxMinor            Int
+  savingMinor         Int
+  /// Real provider fee, read on payment (S7b)
+  feeMinor            Int?
+  businessShareMinor  Int?
+  savefulShareMinor   Int?
+  donationMinor       Int?
+  refundedMinor       Int                @default(0)
+  // ---- snapshots (R-MKT-02) ----
+  commissionBps             Int
+  donationEnabled           Boolean
+  donationShareBps          Int
+  donationRecipientName     String?
+  cancellationCutoffMinutes Int
+  noShowGraceMinutes        Int
+  taxRateBps                Int
+  /// Whether GST applied at checkout (organisation verification), for the receipt
+  gstRegistered             Boolean
+  /// Consumer purchase terms accepted at checkout (R-ORD-02)
+  termsVersion              String
+  /// R-RPT-14, copied from the listing; no FKs on purpose
+  snapshotGroupId           Int?
+  snapshotClusterId         Int?
+  snapshotTerritoryId       Int?
+  collectionStart     DateTime           @db.Timestamptz(3)
+  collectionEnd       DateTime           @db.Timestamptz(3)
+  lateUntil           DateTime?          @db.Timestamptz(3)
+  /// R-ORD-07 one charge only: retries reuse it
+  paymentIntentId     String?            @unique
+  /// R-ORD-05: unique per purchaser; the body hash tells a retry from a different request
+  idempotencyKey      String
+  idempotencyBodyHash String
+  reservationExpiresAt DateTime          @db.Timestamptz(3)
+  collectedAt         DateTime?          @db.Timestamptz(3)
+  redemptionMethod    RedemptionMethod?
+  redeemedByType      OrderActorType?
+  redeemedByRef       String?
+  noShowAt            DateTime?          @db.Timestamptz(3)
+  cancelledAt         DateTime?          @db.Timestamptz(3)
+  cancelReason        String?
+  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @db.Timestamptz(3)
+
+  lines          SaversOrderLine[]
+  events         OrderEvent[]
+  reservations   StockReservation[]
+  code           CollectionCode?
+  authorisations CollectionAuthorisation[]
+
+  @@unique([purchaserId, idempotencyKey])
+  @@index([siteId, status, collectionStart])
+  @@index([organisationId, status, createdAt])
+  @@index([purchaserId, createdAt])
+  @@index([status, reservationExpiresAt])
+  @@index([snapshotGroupId])
+  @@index([snapshotClusterId])
+  @@index([snapshotTerritoryId])
+  @@map("savers_orders")
+}
+
+/// One listing in an order, priced as it was at checkout.
+model SaversOrderLine {
+  id                  Int           @id @default(autoincrement())
+  publicId            String        @unique @default(cuid())
+  orderId             Int
+  order               SaversOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  listingId           Int
+  listing             SaversListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  productId           Int?
+  name                String
+  kind                ProductKind
+  foodType            FoodType
+  categoryKey         String
+  quantity            Int
+  unitPriceMinor      Int
+  referencePriceMinor Int
+  netWeightKg         Decimal?      @db.Decimal(10, 3)
+  batchNumber         String?
+  foodDateType        FoodDateType
+  foodDate            DateTime?     @db.Date
+  createdAt           DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId])
+  @@index([listingId])
+  @@map("savers_order_lines")
+}
+
+/// Full order history (audit, admin timeline).
+model OrderEvent {
+  id        Int            @id @default(autoincrement())
+  orderId   Int
+  order     SaversOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String
+  actorType OrderActorType
+  actorRef  String?
+  data      Json           @default("{}")
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+  @@map("order_events")
+}
+
+/// Units held for an unpaid order (R-INV-03). HELD until paid (CONVERTED) or expired / failed (RELEASED).
+model StockReservation {
+  id        Int                    @id @default(autoincrement())
+  listingId Int
+  listing   SaversListing          @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  orderId   Int
+  order     SaversOrder            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  units     Int
+  expiresAt DateTime               @db.Timestamptz(3)
+  status    StockReservationStatus @default(HELD)
+  createdAt DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([status, expiresAt])
+  @@index([orderId])
+  @@index([listingId, status])
+  @@map("stock_reservations")
+}
+
+/// R-COL-02 six-digit fallback code (S7b generates it on payment). Stored only as a hash and an encrypted copy.
+model CollectionCode {
+  id         Int                  @id @default(autoincrement())
+  orderId    Int                  @unique
+  order      SaversOrder          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  siteId     Int
+  codeHash   String
+  codeCipher String
+  status     CollectionCodeStatus @default(ACTIVE)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([siteId, codeHash, status])
+  @@map("collection_codes")
+}
+
+/// Who may collect an order (R-COL-06): the purchaser, a nominee or a gift recipient.
+model CollectionAuthorisation {
+  id         Int                           @id @default(autoincrement())
+  orderId    Int
+  order      SaversOrder                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  holderType CollectionHolderType
+  consumerId Int?
+  consumer   Consumer?                     @relation(fields: [consumerId], references: [id], onDelete: SetNull)
+  status     CollectionAuthorisationStatus @default(ACTIVE)
+  createdAt  DateTime                      @default(now()) @db.Timestamptz(3)
+  revokedAt  DateTime?                     @db.Timestamptz(3)
+
+  @@index([orderId, status])
+  @@index([consumerId, status])
+  @@map("collection_authorisations")
 }

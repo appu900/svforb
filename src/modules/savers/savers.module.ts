@@ -1,3 +1,4 @@
+import { CheckoutService } from './checkout/checkout.service';
 import { Module } from '@nestjs/common';
 import { EnterpriseScopeService } from '../enterprise/services/enterprise-scope.service';
 import { MarketplaceCoreModule } from '../marketplace-core/marketplace-core.module';
@@ -71,7 +72,8 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     ListingLifecycleService,
     ListingsWorker,
     DiscoveryService,
+    CheckoutService,
   ],
-  exports: [StockService, ListingsService, SaversClock, DiscoveryService],
+  exports: [StockService, ListingsService, SaversClock, DiscoveryService, CheckoutService],
 })
 export class SaversModule {}

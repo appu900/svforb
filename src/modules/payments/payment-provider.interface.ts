@@ -37,10 +37,35 @@ export interface CardDetails {
   expYear: number | null;
 }
 
+/** A consumer payment (Stripe PaymentIntent) as the provider reports it. */
+export interface PaymentInfo {
+  id: string;
+  clientSecret: string;
+  /** Provider status, e.g. "requires_payment_method", "succeeded", "canceled" */
+  status: string;
+  amountMinor: number;
+  currency: string;
+}
+
+export interface CreatePaymentInput {
+  amountMinor: number;
+  /** ISO 4217, upper case (e.g. "AUD") */
+  currency: string;
+  customerId: string;
+  /** Order public id (metadata `orderId`) */
+  orderId: string;
+  /** Order reference, used as `transfer_group` for the later payout (ARCHITECTURE §5) */
+  reference: string;
+  /** "Save this card for next time" (off by default): only then `setup_future_usage` */
+  saveCard: boolean;
+  /** Same key → same payment, so a retried checkout never charges twice (R-ORD-07) */
+  idempotencyKey: string;
+}
+
 /**
  * Payment provider abstraction (ARCHITECTURE §5, brief §22 "no single-provider dependency").
- * S4 covers connected accounts and the saved business payment method. S7–S9 add createPayment, refund, transfer,
- * reverseTransfer and customerSession for checkout, refunds and payouts.
+ * S4 covers connected accounts and the saved business payment method. S7 adds consumer customers, payments and
+ * ephemeral keys; S8–S9 add refund, transfer and reverseTransfer.
  */
 export interface PaymentProvider {
   readonly key: PaymentProviderKey;
@@ -60,6 +85,14 @@ export interface PaymentProvider {
   /** Makes the method the customer's default for invoices and off-session charges. */
   setDefaultPaymentMethod(customerId: string, paymentMethodId: string): Promise<void>;
   detachPaymentMethod(paymentMethodId: string): Promise<void>;
+
+  /** Customer for a consumer (R-ORD-09). Carries only the consumerRef: no name, email or phone (R-SEC-01). */
+  createConsumerCustomer(input: { consumerRef: string; idempotencyKey: string }): Promise<string>;
+  /** PaymentIntent on the platform account for an order (ARCHITECTURE §5 separate charges and transfers). */
+  createPayment(input: CreatePaymentInput): Promise<PaymentInfo>;
+  getPayment(paymentId: string): Promise<PaymentInfo>;
+  /** Short-lived customer key for the app's payment SDK (CONTRACT §C checkout `ephemeralKeySecret`). */
+  createEphemeralKey(customerId: string): Promise<string>;
 }
 
 /** Stripe-style account readiness (SPEC §4 step 2). */

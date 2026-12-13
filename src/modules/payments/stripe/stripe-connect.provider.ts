@@ -10,6 +10,8 @@ import {
   CardDetails,
   ConnectedAccountState,
   CreateConnectedAccountInput,
+  CreatePaymentInput,
+  PaymentInfo,
   PaymentProvider,
 } from '../payment-provider.interface';
 import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
@@ -116,6 +118,53 @@ export class StripeConnectProvider implements PaymentProvider {
   async detachPaymentMethod(paymentMethodId: string): Promise<void> {
     await this.stripe.paymentMethods.detach(paymentMethodId);
   }
+
+  async createConsumerCustomer(input: { consumerRef: string; idempotencyKey: string }): Promise<string> {
+    const customer = await this.stripe.customers.create(
+      { metadata: { consumerRef: input.consumerRef, source: 'saveful-savers' } },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return customer.id;
+  }
+
+  async createPayment(input: CreatePaymentInput): Promise<PaymentInfo> {
+    const intent = await this.stripe.paymentIntents.create(
+      {
+        amount: input.amountMinor,
+        currency: input.currency.toLowerCase(),
+        customer: input.customerId,
+        automatic_payment_methods: { enabled: true },
+        ...(input.saveCard ? { setup_future_usage: 'off_session' as const } : {}),
+        transfer_group: input.reference,
+        metadata: { orderId: input.orderId, reference: input.reference, source: 'saveful-savers' },
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return toPayment(intent);
+  }
+
+  async getPayment(paymentId: string): Promise<PaymentInfo> {
+    return toPayment(await this.stripe.paymentIntents.retrieve(paymentId));
+  }
+
+  async createEphemeralKey(customerId: string): Promise<string> {
+    // Must match the API version the app's Stripe SDK expects (STRIPE_EPHEMERAL_KEY_API_VERSION, DEPLOYMENT.md).
+    const apiVersion = this.config.get<string>('STRIPE_EPHEMERAL_KEY_API_VERSION') || Stripe.API_VERSION;
+    const key = await this.stripe.ephemeralKeys.create({ customer: customerId }, { apiVersion });
+    if (!key.secret) throw new ServiceUnavailableException('Stripe returned no ephemeral key secret');
+    return key.secret;
+  }
+}
+
+function toPayment(intent: Stripe.PaymentIntent): PaymentInfo {
+  if (!intent.client_secret) throw new ServiceUnavailableException('Stripe returned no client secret');
+  return {
+    id: intent.id,
+    clientSecret: intent.client_secret,
+    status: intent.status,
+    amountMinor: intent.amount,
+    currency: intent.currency.toUpperCase(),
+  };
 }
 
 function toState(account: Stripe.Account): ConnectedAccountState {

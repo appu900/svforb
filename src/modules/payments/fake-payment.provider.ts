@@ -5,6 +5,8 @@ import {
   CardDetails,
   ConnectedAccountState,
   CreateConnectedAccountInput,
+  CreatePaymentInput,
+  PaymentInfo,
   PaymentProvider,
 } from './payment-provider.interface';
 
@@ -21,6 +23,12 @@ export class FakePaymentProvider implements PaymentProvider {
   readonly customers = new Map<string, { organisationId: number; defaultPaymentMethodId: string | null }>();
   readonly setupIntents = new Map<string, { customerId: string; organisationId: number }>();
   readonly cards = new Map<string, CardDetails & { detached: boolean }>();
+  readonly consumerCustomers = new Map<string, string>();
+  readonly payments = new Map<string, PaymentInfo & { input: CreatePaymentInput }>();
+  private readonly paymentsByKey = new Map<string, string>();
+  ephemeralKeys = 0;
+  /** Set to make createPayment throw (provider outage). */
+  failPayments = false;
 
   createConnectedAccount(input: CreateConnectedAccountInput): Promise<ConnectedAccountState> {
     const existing = this.accountsByKey.get(input.idempotencyKey);
@@ -83,6 +91,43 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve();
   }
 
+  createConsumerCustomer(input: { consumerRef: string; idempotencyKey: string }): Promise<string> {
+    const existing = this.consumerCustomers.get(input.idempotencyKey);
+    if (existing) return Promise.resolve(existing);
+    const id = `cus_fake_${++this.seq}`;
+    this.consumerCustomers.set(input.idempotencyKey, id);
+    return Promise.resolve(id);
+  }
+
+  createPayment(input: CreatePaymentInput): Promise<PaymentInfo> {
+    if (this.failPayments) return Promise.reject(new Error('fake provider: payments unavailable'));
+    const existing = this.paymentsByKey.get(input.idempotencyKey);
+    if (existing) return this.getPayment(existing);
+    const id = `pi_fake_${++this.seq}`;
+    this.payments.set(id, {
+      id,
+      clientSecret: `${id}_secret_fake`,
+      status: 'requires_payment_method',
+      amountMinor: input.amountMinor,
+      currency: input.currency,
+      input,
+    });
+    this.paymentsByKey.set(input.idempotencyKey, id);
+    return this.getPayment(id);
+  }
+
+  getPayment(paymentId: string): Promise<PaymentInfo> {
+    const p = this.payments.get(paymentId);
+    if (!p) return Promise.reject(new NotFoundException(`No such payment: ${paymentId}`));
+    const { input: _input, ...info } = p;
+    return Promise.resolve(info);
+  }
+
+  createEphemeralKey(customerId: string): Promise<string> {
+    this.ephemeralKeys++;
+    return Promise.resolve(`ek_fake_${customerId}_${this.ephemeralKeys}`);
+  }
+
   // ─── spec helpers ──────────────────────────────────────────────────────────
 
   /** Changes what the provider reports for an account (e.g. onboarding finished, payouts lost). */
@@ -101,6 +146,11 @@ export class FakePaymentProvider implements PaymentProvider {
     this.customers.clear();
     this.setupIntents.clear();
     this.cards.clear();
+    this.consumerCustomers.clear();
+    this.payments.clear();
+    this.paymentsByKey.clear();
+    this.ephemeralKeys = 0;
+    this.failPayments = false;
   }
 
   fakeVerify(accountId: string): void {

@@ -1,3 +1,4 @@
+import { InternalCheckoutController } from './internal-checkout.controller';
 import { Module } from '@nestjs/common';
 import { SaversModule } from '../savers/savers.module';
 import { ConsumerContextService } from './consumer-context.service';
@@ -10,7 +11,7 @@ import { InternalSaversController } from './internal-savers.controller';
  */
 @Module({
   imports: [SaversModule],
-  controllers: [InternalSaversController],
+  controllers: [InternalSaversController, InternalCheckoutController],
   providers: [ConsumerContextService, InternalHmacGuard],
   exports: [ConsumerContextService],
 })

@@ -21,6 +21,12 @@ export const SAVERS_ERROR = {
   VERSION_CONFLICT: 'SAVERS_VERSION_CONFLICT',
   LISTING_NOT_AVAILABLE: 'SAVERS_LISTING_NOT_AVAILABLE',
   INTERNAL_AUTH_INVALID: 'INTERNAL_AUTH_INVALID',
+  PURCHASE_LIMIT: 'SAVERS_PURCHASE_LIMIT',
+  PRICE_CHANGED: 'SAVERS_PRICE_CHANGED',
+  INCOMPATIBLE_LINES: 'SAVERS_INCOMPATIBLE_LINES',
+  DELIVERY_NOT_SUPPORTED: 'SAVERS_DELIVERY_NOT_SUPPORTED',
+  PAYMENT_FAILED: 'SAVERS_PAYMENT_FAILED',
+  IDEMPOTENCY_CONFLICT: 'SAVERS_IDEMPOTENCY_CONFLICT',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -169,4 +175,41 @@ export function listingNotAvailable(): SaversException {
 /** E17: any internal (HMAC) request that fails authentication. One answer for every cause, so nothing leaks. */
 export function internalAuthInvalid(): SaversException {
   return new SaversException(HttpStatus.UNAUTHORIZED, SAVERS_ERROR.INTERNAL_AUTH_INVALID, 'Invalid internal request.');
+}
+
+// ─── Checkout (S7, R-ORD-01..07) ────────────────────────────────────────────
+
+/** Checkout of a listing that cannot be bought now (not live, ended, paused, market not live). */
+export function listingNotAvailableForCheckout(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.LISTING_NOT_AVAILABLE, 'This offer is no longer available.', details);
+}
+
+/** R-ORD-04: more than the per-customer limit for one listing. */
+export function purchaseLimit(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.PURCHASE_LIMIT, 'You have reached the limit for this offer.', details);
+}
+
+/** R-ORD-06: the total the app showed is not the total now (`details.totalMinor`). */
+export function priceChanged(details: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.PRICE_CHANGED, 'The price has changed.', details);
+}
+
+/** R-ORD-01: lines from different sites, or collection windows that do not overlap. */
+export function incompatibleLines(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.INCOMPATIBLE_LINES, 'These items cannot be bought together.', details);
+}
+
+/** R-ORD-03: DELIVERY is reserved for later phases. */
+export function deliveryNotSupported(): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.DELIVERY_NOT_SUPPORTED, 'Delivery is not available.');
+}
+
+/** The payment provider could not create the payment. Retrying with the same Idempotency-Key resumes the order. */
+export function paymentUnavailable(): SaversException {
+  return new SaversException(HttpStatus.SERVICE_UNAVAILABLE, SAVERS_ERROR.PAYMENT_FAILED, 'Payment could not be started. Please try again.');
+}
+
+/** R-ORD-05: the same Idempotency-Key was used with a different body. */
+export function idempotencyConflict(): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.IDEMPOTENCY_CONFLICT, 'This request key was already used for a different request.');
 }

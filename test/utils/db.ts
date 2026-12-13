@@ -35,6 +35,13 @@ export const SAVERS_TABLES: readonly string[] = [
   'payout_accounts',
   'savers_sites',
   'savers_activations',
+  // S7 (children of savers_listings and consumers, so listed before them)
+  'collection_authorisations',
+  'collection_codes',
+  'stock_reservations',
+  'order_events',
+  'savers_order_lines',
+  'savers_orders',
   // S5 (children before parents)
   'listing_events',
   'listing_declarations',

@@ -142,3 +142,24 @@ export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.listing.published': ListingEventDataSchema,
   'savers.listing.restocked': ListingEventDataSchema,
 };
+
+/** §C checkout response 201 (S7). */
+export const CheckoutResponseSchema = z
+  .object({
+    orderId: z.string().min(1),
+    reference: z.string().regex(/^SV-[0-9A-HJKMNP-TV-Z]{6}$/),
+    totalMinor: z.number().int().nonnegative(),
+    currency: z.string().length(3),
+    savingMinor: z.number().int().nonnegative(),
+    reservationExpiresAt: z.string().datetime(),
+    payment: z
+      .object({
+        provider: z.string(),
+        clientSecret: z.string().min(1),
+        customerId: z.string().min(1),
+        ephemeralKeySecret: z.string().min(1),
+        merchantCountry: z.string().length(2),
+      })
+      .strict(),
+  })
+  .strict();
