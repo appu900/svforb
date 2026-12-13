@@ -9,6 +9,8 @@ import {
   bucketTotal, notRecoveredBuckets, type LineOutcome,
 } from './mfc-outcomes';
 import { sumKg } from './mfc-totals';
+import { OutcomeInsightsQuery } from '../../marketplace-core/outcomes/outcome-insights.query';
+import { emptySaversBlock, MfcSaversBlock, saversBlock } from './mfc-savers';
 
 /**
  * Home impact's diverted figure counts every verified collection at the site,
@@ -38,6 +40,7 @@ export class MfcInsightsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: MfcAccessService,
+    private readonly outcomes: OutcomeInsightsQuery,
   ) {}
 
   // ─── Filters ───────────────────────────────────────────────────────────────
@@ -106,13 +109,16 @@ export class MfcInsightsService {
   async insights(caller: Jwtpayload, query: MfcInsightsQueryDto, source?: FoodSource) {
     await this.access.assertCanReadInsights(caller);
     const where = await this.recordWhere(caller, query);
+    // Savers S11b (R-MFC-03): Savers outcomes beside the MFC figures, overview only (not on a source drill-down).
+    const savers = source ? undefined : await this.savers(caller, query);
+    const withSavers = <T extends object>(payload: T) => (savers === undefined ? payload : { ...payload, savers });
 
     // An out-of-reach filter narrows to nothing rather than erroring, so a
     // filter cannot be used to probe for sites the caller cannot see.
-    if (where === null) return this.emptyInsights(query, source);
+    if (where === null) return withSavers(this.emptyInsights(query, source));
 
     const lines = await this.loadLines(where, source);
-    if (lines.length === 0) return this.emptyInsights(query, source);
+    if (lines.length === 0) return withSavers(this.emptyInsights(query, source));
 
     const outcomes = lines.map((l) => l.outcome);
     const recordedKg = round(outcomes.reduce((s, o) => s + o.qtyKg, 0));
@@ -159,7 +165,7 @@ export class MfcInsightsService {
 
     const siteNames = await this.siteNames([...bySite.keys()]);
 
-    return {
+    return withSavers({
       filtersApplied: { ...query, ...(source ? { source } : {}) },
       isDemo: false,
       overview: {
@@ -211,7 +217,31 @@ export class MfcInsightsService {
           }))
           .sort((a, b) => a.bucketStart.localeCompare(b.bucketStart)),
       },
-    };
+    });
+  }
+
+  /**
+   * Null for an organisation that never activated Savers; else its outcomes in range, within reach and the filters
+   * (group / cluster / territory from the Savers listing's own snapshot). Never mixed into the MFC totals.
+   */
+  private async savers(caller: Jwtpayload, query: MfcInsightsQueryDto): Promise<MfcSaversBlock | null> {
+    const activation = await this.prisma.saversActivation.findUnique({
+      where: { organisationId: caller.orgId },
+      select: { activatedAt: true },
+    });
+    if (!activation?.activatedAt) return null;
+    const siteIds = await this.access.resolveSiteFilter(caller, query.siteId ? [query.siteId] : undefined);
+    if (siteIds !== null && siteIds.length === 0) return emptySaversBlock();
+    const rows = await this.outcomes.totals({
+      organisationId: caller.orgId!,
+      siteIds,
+      groupId: query.groupId,
+      clusterId: query.clusterId,
+      territoryId: query.territoryId,
+      from: new Date(query.from),
+      to: new Date(query.to),
+    });
+    return saversBlock(rows, await this.siteNames([...new Set(rows.map((r) => r.siteId))]));
   }
 
   // ─── Home impact ───────────────────────────────────────────────────────────

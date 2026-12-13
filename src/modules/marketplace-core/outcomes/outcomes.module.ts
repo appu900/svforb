@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DonationOutcomeService } from './donation-outcome.service';
+import { OutcomeInsightsQuery } from './outcome-insights.query';
 import { OutcomeService } from './outcome.service';
 
 /**
@@ -7,7 +8,7 @@ import { OutcomeService } from './outcome.service';
  * donation hook without importing Savers.
  */
 @Module({
-  providers: [OutcomeService, DonationOutcomeService],
-  exports: [OutcomeService, DonationOutcomeService],
+  providers: [OutcomeService, DonationOutcomeService, OutcomeInsightsQuery],
+  exports: [OutcomeService, DonationOutcomeService, OutcomeInsightsQuery],
 })
 export class OutcomesModule {}

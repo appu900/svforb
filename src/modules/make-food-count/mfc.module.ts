@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { EnterpriseModule } from '../enterprise/enterprise.module';
+import { OutcomesModule } from '../marketplace-core/outcomes/outcomes.module';
 import { MfcInsightsController } from './controllers/mfc-insights.controller';
 import { MfcRecordsController } from './controllers/mfc-records.controller';
 import { MfcTaxonomyController } from './controllers/mfc-taxonomy.controller';
@@ -23,6 +24,8 @@ import { MfcRecordService } from './services/mfc-record.service';
     AuthModule,
     // For reach resolution and the enterprise snapshot a record carries.
     EnterpriseModule,
+    // Savers S11b (R-MFC-03): read-only Savers outcome totals for the insights "savers" block.
+    OutcomesModule,
   ],
   controllers: [MfcTaxonomyController, MfcRecordsController, MfcInsightsController],
   providers: [
