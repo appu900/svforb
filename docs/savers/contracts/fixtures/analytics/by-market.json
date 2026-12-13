@@ -1,0 +1,28 @@
+{
+  "response200": [
+    {
+      "market": "AU",
+      "currency": "AUD",
+      "businesses": 1,
+      "salesMinor": 4500,
+      "orders": 6,
+      "commissionBps": 2000,
+      "donatedMinor": 69,
+      "refundRatePct": 20,
+      "noShowRatePct": 0,
+      "status": "LIVE"
+    },
+    {
+      "market": "NZ",
+      "currency": "NZD",
+      "businesses": 0,
+      "salesMinor": 0,
+      "orders": 0,
+      "commissionBps": null,
+      "donatedMinor": 0,
+      "refundRatePct": 0,
+      "noShowRatePct": 0,
+      "status": "DRAFT"
+    }
+  ]
+}

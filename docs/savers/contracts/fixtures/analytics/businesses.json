@@ -1,0 +1,14 @@
+{
+  "response200": {
+    "registered": 1,
+    "activated": 1,
+    "activeListingBusinesses": 1,
+    "activeListingSites": 1,
+    "listingsPerActiveSitePerWeek": 0.2,
+    "unitsListed": 20,
+    "sellThroughPct": 40,
+    "retainedPct": 100,
+    "businessesAlsoDonating": 0,
+    "trialledMfc": 0
+  }
+}

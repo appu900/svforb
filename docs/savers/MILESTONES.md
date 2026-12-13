@@ -26,7 +26,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S10 | Gifts, nominees, ratings, consumer order views, anonymise | §17.1, §19, §16 | sv1 V3 | ✅ 2026-12-14 `16ded78` (S10a), `63d70b4` (S10b): gate green, handoff `api/S10.md` |
 | S11 | Remaining food, Connect handoff, outcomes ledger (#6), MFC, issues, recalls | §11, §12, §23 | app B16, B23, B24 | ✅ 2026-12-14 `4e81cad` (S11a), `9b68e5a` (S11b), `b697059` (S11c): gate green, handoff `api/S11.md` |
 | S12 | Insights, payments reporting, CSV (B17–B23; D-only parts in PB1) | §13, §22 | app B17–B23, portal D01–D03 | ✅ 2026-12-14 `1f30805` (S12a+b+c together): gate green, E16 exact, p95 ≤ 310 ms on 200k orders, handoff `api/S12.md` |
-| S13 | Admin services (endpoints in PB2), statements, analytics API for D04 | §21.2, §24, §25 | portal admin, india-web | ☐ |
+| S13 | Admin services (endpoints in PB2), statements, analytics API for D04 | §21.2, §24, §25 | portal admin, india-web | ✅ 2026-12-14 `ae7366d` (tasks 5–6; tasks 1–4 are built and accepted in PB2): gate green, statements = B22 per month/currency in org tz, analytics = insights, handoff `api/S13.md` |
 | S14 | Listing efficiency: recurring, bulk, CSV import, image library, defaults, notification prefs | §8.2, §8.3, §10 | app/portal extras | ☐ |
 | S15 | Hardening: full e2e E1–E20, contract check, load test, OpenAPI, QA, deployment | §29, §32 | release | ☐ |
 | S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05..07 | D06/D07 | ☐ (client answered Dec 2026) |

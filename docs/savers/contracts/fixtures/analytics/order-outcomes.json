@@ -1,0 +1,10 @@
+{
+  "response200": {
+    "collected": 6,
+    "noShow": 0,
+    "cancelled": 0,
+    "refunded": 1,
+    "giftPct": 0,
+    "nomineePct": 0
+  }
+}

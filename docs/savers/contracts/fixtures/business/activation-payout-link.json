@@ -1,6 +1,6 @@
 {
   "response200": {
     "url": "https://connect.fake.test/setup/e/acct_fake_1?account=acct_fake_1&return_url=https%3A%2F%2Fsvforb.test%2Fapi%2Fv1%2Fsavers%2Factivation%2Fstripe-return%3Ftarget%3DAPP%26result%3DRETURN&refresh_url=https%3A%2F%2Fsvforb.test%2Fapi%2Fv1%2Fsavers%2Factivation%2Fstripe-return%3Ftarget%3DAPP%26result%3DREFRESH",
-    "expiresAt": "2026-12-13T21:55:27.414Z"
+    "expiresAt": "2026-12-13T22:28:50.812Z"
   }
 }

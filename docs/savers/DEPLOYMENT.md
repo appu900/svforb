@@ -135,6 +135,7 @@ Release steps (expand first, then deploy code):
 | S11a | `20261228090000_savers_remaining_connect`: `savers_connect_links` (unique `foodListingId`; index `(saversListingId)`; FKs to `savers_listings` and `food_listings`, both restrict), `savers_listings."quantityNoShowReleased"` (int, default 0), `food_outcomes."recipientOrganisationId"` (int, nullable) | see below |
 | S11c | `20261229090000_savers_issues_recalls`: enums `SupportIssueReason`, `SupportIssueStatus`; tables `support_issues` (FKs to `savers_orders` and `consumers`, both restrict; partial unique one unresolved issue per order; indexes by org / site / status / consumer) and `savers_recalls`; `consumer_flags."reviewedAt"`, `"reviewedByUserId"` (nullable); indexes `savers_listings (organisationId, batchNumber)`, `savers_order_lines (batchNumber)` | see below |
 | S12 | `20261230090000_savers_insights_indexes`: indexes `savers_listings (organisationId, collectionStart)`, `savers_orders (organisationId, collectionStart)`, `savers_orders (organisationId, cancelledAt)` (insights and payments, B17–B23). Indexes on Savers tables only; no data changes | see below |
+| S13 | `20261231090000_savers_statements`: new table `savers_statements` (monthly statements, B.11) with unique `(organisationId, period, currency)` and two indexes. New table only, no foreign keys, nothing existing changes | see below |
 | S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
@@ -233,6 +234,25 @@ DELETE FROM _prisma_migrations WHERE migration_name = '20261229090000_savers_iss
 - A recall removes the batch's listings, cancels and refunds every order still awaiting collection (refunds through
   the existing refund queue) and alerts all buyers. It is audited (`SAVERS_RECALL_ISSUED`,
   `SAVERS_RECALL_ISSUED_BY_SAVEFUL`).
+
+S13 rollback (deploy the S12 build first). Loses only the stored statements (they can be written again from the
+orders: the job recreates any month it finds missing for the last month only, so older months would need a one-off
+run); nothing else changes.
+```sql
+DROP TABLE savers_statements;
+DELETE FROM _prisma_migrations WHERE migration_name = '20261231090000_savers_statements';
+```
+- S13 adds `GET /savers/statements`, `GET /savers/statements/:id/export.csv` (business JWT) and
+  `GET /internal/analytics/savers/{kpis,sales-series,order-outcomes,by-market,businesses,purchasers,export.csv}`
+  (HMAC, client `INDIA_WEB`); all 404 while `SAVERS_ENABLED=false`. No new environment variables: saveful-india-web
+  needs its own `INDIA_WEB` key in `INTERNAL_HMAC_KEYS` (`{"INDIA_WEB_2026A":{"client":"INDIA_WEB","secret":"…"}}`,
+  32+ random bytes) before it can call; the same key id and secret go into india-web's server env.
+- New hourly job `statements.monthly` on the existing `savers-payouts` queue. From the 1st of each month in each
+  activated organisation's timezone it writes last month's statement (one per currency with activity) and emails the
+  organisation's admins with the CSV attached, through the existing email queue and mailer (no new provider). A failed
+  email is retried hourly for 7 days. Statement email copy is DRAFT until approved. Cost: about 1 s of database
+  time per organisation-month at 32k orders (local), once a month; the other hours each organisation costs one
+  indexed lookup.
 
 S12 rollback (deploy the S11c build first; nothing is lost, only three indexes):
 ```sql
@@ -453,4 +473,6 @@ expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job);
 donation` errors (an orphan Connect listing to cancel by hand) and `listing.donation_outcome_sweep` job failures (S11a);
 `SAVERS_ISSUE_RAISED for … not sent` warnings, `Recall of …: … not removed / not cancelled` warnings (check the order by
 hand) and 5xx on `POST /internal/savers/orders/:id/issues` (S11c);
-p95 latency of `GET /savers/insights/*` and `GET /savers/payments` above 500 ms, and 5xx on them (S12).
+p95 latency of `GET /savers/insights/*` and `GET /savers/payments` above 500 ms, and 5xx on them (S12);
+`Savers statement for organisation … failed` errors, `Savers statement … email failed` warnings, statements with
+`emailedAt` null older than a day, and 401s on `/internal/analytics/savers/*` (a wrong india-web key) (S13).

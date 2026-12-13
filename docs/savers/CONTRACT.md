@@ -398,6 +398,16 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 - `GET /savers/statements?from=YYYY-MM&to=YYYY-MM` → `rows: [{ id, period, currency, grossMinor, feesMinor,
   commissionMinor, refundsMinor, netMinor, donatedBySavefulMinor }]`
 - `GET /savers/statements/:id/export.csv` (UTF-8 BOM). ORG_ADMIN, SUPER_ADMIN, view-only ENTERPRISE_ADMIN.
+- **S13 details (additive).** The list also returns `pagination: { page, pageSize, total, totalPages }` (`page`,
+  `pageSize` ≤ 100, default 25); newest month first, then currency. `from`/`to` are optional `YYYY-MM` (400
+  otherwise). Who: head office (ORG_ADMIN / SUPER_ADMIN) and the view-only Enterprise Admin; others 403; another
+  organisation's statement 404. A statement is written by an hourly job once the organisation's local month has
+  turned (organisation timezone, else `Australia/Melbourne`), **one per organisation, month and currency** with
+  final-outcome orders in that month; its numbers equal B22 for that month and currency, and never change after.
+  `id` is the statement's public id. The CSV has one row per order (`date, reference, site, status, grossMinor,
+  adjustmentsMinor, feeMinor, commissionMinor, netMinor, donatedBySavefulMinor`) and a last `TOTAL` row equal to
+  the JSON totals. Org admins get it by email with the CSV attached (retried hourly for 7 days if sending fails).
+  Fixture: `contracts/fixtures/business/statements.json`.
 
 ---
 
@@ -640,6 +650,19 @@ Query: `?from=YYYY-MM-DD&to=YYYY-MM-DD&markets=AU,NZ&businessTypes=&categories=&
   "new app sign-ups from Savers", My Kitchen and Make engagement — PII stays in Mongo)
 - `GET …/export.csv?section=` (all of the above)
 Multi-currency: totals are returned **per currency**; never summed across currencies.
+- **S13 details (additive).** Auth: HMAC with a key whose client is `INDIA_WEB` (an `SV1` key, a bad signature, a
+  stale timestamp or a replayed nonce → 401 `INTERNAL_AUTH_INVALID`). Same numbers as B17–B23 for the same orders
+  (same query layer; sales = gross − refunds by collection date, R-RPT-05). Period: `from`/`to` are local dates in
+  `Australia/Melbourne`, or in the market's timezone when exactly one market is given; default this month to today;
+  at most 366 days (400). Unknown market → 400. Markets with status `NOT_SET_UP` are left out unless named.
+  `sales-series` rows carry an additive `currency` (one row per bucket **per currency**; empty buckets are
+  returned as 0; `bucket` = `YYYY-MM-DD`, week = its Monday, month = `YYYY-MM`). `salesChangePct` compares with the
+  previous period of the same length; `null` when that period had no sales. Percentages in §D have 1 decimal.
+  `purchasers` → `{ rows: [{ consumerRef, orders, firstOrderAt }], pagination: { page, pageSize, total, totalPages } }`,
+  `pageSize` default 100, at most 500 (400 above). `export.csv?section=kpis|sales-series|order-outcomes|by-market|
+  businesses|purchasers` (+ the same filters): UTF-8 BOM, a first `# Saveful Savers export · …` filter line,
+  `Content-Disposition: attachment`. `businesses.activated` counts organisations with an ACTIVE activation whose
+  `activatedAt` is before the end of the period. Fixtures: `contracts/fixtures/analytics/*.json`.
 
 ---
 

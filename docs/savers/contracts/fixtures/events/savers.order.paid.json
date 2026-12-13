@@ -1,7 +1,7 @@
 {
   "events": [
     {
-      "eventId": "e5ae9984-e751-44b7-bf6d-4195fee28119",
+      "eventId": "3b967421-fb12-465d-be6e-5cc3c040a879",
       "type": "savers.order.paid",
       "occurredAt": "2026-11-30T00:00:00.000Z",
       "version": 1,
@@ -10,7 +10,7 @@
           {
             "kind": "BAG",
             "name": "Bakery Bag",
-            "lineId": "cmxmdnzio0002mgrfrrlyt8q0",
+            "lineId": "cmxmeuynv00027krfgr8o2qhg",
             "foodDate": "2026-12-02",
             "foodType": "READY_TO_EAT",
             "quantity": 2,
@@ -22,7 +22,7 @@
             "referencePriceMinor": 1800
           }
         ],
-        "orderId": "cmxmdnzim0001mgrfkfjf7qgp",
+        "orderId": "cmxmeuynt00017krfcxlo7pyv",
         "receipt": {
           "abn": "51824753556",
           "gstMinor": 109,
@@ -31,7 +31,7 @@
         },
         "currency": "AUD",
         "siteName": "South Yarra",
-        "reference": "SV-P0WQ2K",
+        "reference": "SV-GJQSKB",
         "totalMinor": 1200,
         "savingMinor": 2400,
         "purchaserRef": "usr_665f1c2ab3d4e5f6a7b8c9d0",

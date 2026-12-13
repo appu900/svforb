@@ -1,6 +1,6 @@
 {
   "response200": {
-    "id": "cmxmdo3p6000omgrfb4ld88ox",
+    "id": "cmxmeuxwg000o7krfm90nyxfq",
     "kind": "ITEM",
     "name": "Greek yoghurt pot 170 g",
     "description": "Fresh chicken, salad and mayo on a crusty roll.",
@@ -25,8 +25,8 @@
     "cartonsPerPallet": null,
     "sku": "CC-YP170",
     "gtin": null,
-    "createdAt": "2026-12-13T21:50:42.618Z",
-    "updatedAt": "2026-12-13T21:50:42.618Z",
+    "createdAt": "2026-12-13T22:24:01.312Z",
+    "updatedAt": "2026-12-13T22:24:01.312Z",
     "stock": {
       "siteId": 1,
       "onHandUnits": 36,
