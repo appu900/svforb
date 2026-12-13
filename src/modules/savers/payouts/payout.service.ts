@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { OrderPayoutState, Payout, PayoutKind, PayoutStatus, Prisma, SaversOrder, SaversOrderStatus } from '@prisma/client';
+import { DisputeStatus, OrderPayoutState, Payout, PayoutKind, PayoutStatus, Prisma, SaversOrder, SaversOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { succeededRefundsMinor } from '../refunds/refund.service';
 import { BusinessChargesService } from './business-charges.service';
@@ -9,7 +9,7 @@ import { payoutAccountReady } from '../../payments/payout-accounts.service';
 import { ConnectPayoutOutcome, PaymentEventsHub, PayoutEventHandler } from '../../payments/webhooks/payment-events.hub';
 import { SAVERS_BUSINESS_NOTIFIER, SaversBusinessNotifier } from '../notifications/savers-business-notifier';
 import { SaversClock } from '../savers-clock';
-import { ACCOUNT_NOT_READY, LEDGER_TYPE, PAYOUT_SWEEP_BATCH, payoutIdempotencyKey } from './payouts.constants';
+import { ACCOUNT_NOT_READY, DISPUTED, LEDGER_TYPE, PAYOUT_SWEEP_BATCH, payoutIdempotencyKey } from './payouts.constants';
 import { PayoutsQueue } from './payouts.queue';
 
 type Tx = Prisma.TransactionClient;
@@ -54,6 +54,14 @@ export class PayoutService implements PayoutEventHandler, OnModuleInit {
     if (!order || !DUE_STATUSES.includes(order.status) || order.payoutState === OrderPayoutState.NOT_DUE) return 'NOT_DUE';
     const existing = await this.prisma.payout.findFirst({ where: { orderId, kind: PayoutKind.PAYOUT } });
     if (existing && !RETRYABLE.includes(existing.status)) return 'ALREADY_SENT';
+    // R-PAY-05 (S9c): no transfer while the charge is disputed; never after a lost dispute.
+    const dispute = await this.prisma.dispute.findFirst({ where: { orderId, status: { in: [DisputeStatus.OPEN, DisputeStatus.LOST] } }, select: { status: true } });
+    if (dispute?.status === DisputeStatus.LOST) return 'NOT_DUE';
+    if (dispute) {
+      if (existing) await this.prisma.payout.updateMany({ where: { id: existing.id, status: { in: [...RETRYABLE] } }, data: { failureCode: DISPUTED } });
+      this.logger.warn(JSON.stringify({ msg: 'savers payout held: disputed', orderId: order.publicId }));
+      return 'HELD';
+    }
 
     const settlement = await this.settlement(order);
     const account = await this.prisma.payoutAccount.findUnique({ where: { organisationId: order.organisationId } });
@@ -110,7 +118,7 @@ export class PayoutService implements PayoutEventHandler, OnModuleInit {
   /** Due orders never enqueued, or held while the account was not ready. Errors are logged, never thrown. */
   async sweep(): Promise<number> {
     const due = await this.prisma.saversOrder.findMany({
-      where: { payoutState: OrderPayoutState.PENDING, status: { in: [...DUE_STATUSES] } },
+      where: { payoutState: OrderPayoutState.PENDING, status: { in: [...DUE_STATUSES] }, disputes: { none: { status: { in: [DisputeStatus.OPEN, DisputeStatus.LOST] } } } },
       orderBy: { updatedAt: 'asc' },
       take: PAYOUT_SWEEP_BATCH,
       select: { id: true },
@@ -128,7 +136,7 @@ export class PayoutService implements PayoutEventHandler, OnModuleInit {
 
   async onPayoutAccountReady(organisationId: number): Promise<void> {
     const held = await this.prisma.saversOrder.findMany({
-      where: { organisationId, payoutState: OrderPayoutState.PENDING, status: { in: [...DUE_STATUSES] } },
+      where: { organisationId, payoutState: OrderPayoutState.PENDING, status: { in: [...DUE_STATUSES] }, disputes: { none: { status: { in: [DisputeStatus.OPEN, DisputeStatus.LOST] } } } },
       select: { id: true },
       take: PAYOUT_SWEEP_BATCH,
     });

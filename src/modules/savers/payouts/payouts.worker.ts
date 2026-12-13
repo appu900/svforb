@@ -4,6 +4,7 @@ import { Job } from 'bullmq';
 import { RefundService } from '../refunds/refund.service';
 import { BusinessChargesService } from './business-charges.service';
 import { PayoutService } from './payout.service';
+import { ReconciliationService } from './reconciliation.service';
 import { SAVERS_PAYOUT_JOBS, SAVERS_PAYOUTS_QUEUE } from './payouts.constants';
 import { PayoutJob, RefundJob } from './payouts.queue';
 
@@ -15,6 +16,7 @@ export class PayoutsWorker extends WorkerHost {
     private readonly payouts: PayoutService,
     private readonly refunds: RefundService,
     private readonly charges: BusinessChargesService,
+    private readonly reconciliation: ReconciliationService,
   ) {
     super();
   }
@@ -34,6 +36,9 @@ export class PayoutsWorker extends WorkerHost {
         return;
       case SAVERS_PAYOUT_JOBS.CHARGES:
         await this.charges.collectOverdue();
+        return;
+      case SAVERS_PAYOUT_JOBS.RECONCILE:
+        await this.reconciliation.runDue();
         return;
       default:
         this.logger.warn(`Unhandled Savers payout job: ${job.name}`);

@@ -7,6 +7,8 @@ import { PaymentProviderKey } from '@prisma/client';
 import Stripe = require('stripe');
 import {
   AccountLink,
+  BalanceTxnInfo,
+  DisputeInfo,
   ChargeSavedMethodInput,
   CardDetails,
   ConnectedAccountState,
@@ -220,6 +222,32 @@ export class StripeConnectProvider implements PaymentProvider {
     return toSavedMethodCharge(await this.stripe.paymentIntents.retrieve(paymentId));
   }
 
+  async getDispute(disputeId: string): Promise<DisputeInfo> {
+    const d = await this.stripe.disputes.retrieve(disputeId);
+    return {
+      id: d.id,
+      chargeId: idOf(d.charge),
+      paymentIntentId: idOf(d.payment_intent),
+      amountMinor: d.amount,
+      currency: d.currency.toUpperCase(),
+      reason: d.reason,
+      status: d.status,
+      createdAt: new Date(d.created * 1000),
+      balanceMoves: (d.balance_transactions ?? []).map((bt) => ({ id: bt.id, amountMinor: bt.amount, feeMinor: bt.fee })),
+    };
+  }
+
+  async listBalanceTransactions(from: Date, to: Date): Promise<BalanceTxnInfo[]> {
+    const out: BalanceTxnInfo[] = [];
+    const list = this.stripe.balanceTransactions.list({
+      created: { gte: Math.floor(from.getTime() / 1000), lt: Math.floor(to.getTime() / 1000) },
+      limit: 100,
+      expand: ['data.source'],
+    });
+    for await (const bt of list) out.push(toBalanceTxn(bt));
+    return out.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
   async getRefund(refundId: string): Promise<RefundInfo> {
     return toRefund(await this.stripe.refunds.retrieve(refundId));
   }
@@ -307,6 +335,43 @@ function toState(account: Stripe.Account): ConnectedAccountState {
     detailsSubmitted: Boolean(account.details_submitted),
     requirementsDue: [...due].sort(),
   };
+}
+
+function idOf(value: string | { id: string } | null | undefined): string | null {
+  if (!value) return null;
+  return typeof value === 'string' ? value : value.id;
+}
+
+/** Stripe balance transaction → BalanceTxnInfo; `source` is expanded by the list call. */
+function toBalanceTxn(bt: Stripe.BalanceTransaction): BalanceTxnInfo {
+  const src = (typeof bt.source === 'object' ? bt.source : null) as (Record<string, unknown> & { object?: string; id?: string }) | null;
+  const base = {
+    id: bt.id,
+    type: bt.type,
+    amountMinor: bt.amount,
+    feeMinor: bt.fee,
+    currency: bt.currency.toUpperCase(),
+    createdAt: new Date(bt.created * 1000),
+    objectId: src?.id ?? (typeof bt.source === 'string' ? bt.source : null),
+    paymentIntentId: null as string | null,
+    transferId: null as string | null,
+    transferGroup: null as string | null,
+  };
+  const str = (v: unknown): string | null => idOf(v as string | { id: string } | null | undefined);
+  switch (src?.object) {
+    case 'charge':
+      return { ...base, kind: 'charge', paymentIntentId: str(src.payment_intent), transferGroup: (src.transfer_group as string | null) ?? null };
+    case 'refund':
+      return { ...base, kind: 'refund', paymentIntentId: str(src.payment_intent) };
+    case 'transfer':
+      return { ...base, kind: 'transfer', transferGroup: (src.transfer_group as string | null) ?? null };
+    case 'transfer_reversal':
+      return { ...base, kind: 'transfer_reversal', transferId: str(src.transfer) };
+    case 'dispute':
+      return { ...base, kind: 'dispute', paymentIntentId: str(src.payment_intent) };
+    default:
+      return { ...base, kind: 'other' };
+  }
 }
 
 function toSavedMethodCharge(intent: Stripe.PaymentIntent): SavedMethodChargeInfo {

@@ -14,6 +14,8 @@ import {
   RefundInput,
   ReverseTransferInput,
   ChargeSavedMethodInput,
+  BalanceTxnInfo,
+  DisputeInfo,
   SavedMethodChargeInfo,
 } from './payment-provider.interface';
 
@@ -51,6 +53,10 @@ export class FakePaymentProvider implements PaymentProvider {
   readonly savedMethodCharges = new Map<string, ChargeSavedMethodInput & SavedMethodChargeInfo & { id: string }>();
   private readonly savedMethodChargesByKey = new Map<string, string>();
   savedMethodOutcome: 'succeeded' | 'processing' | 'declined' = 'succeeded';
+  /** S9c disputes, and the platform balance log specs build with {@link fakeRecordBalance} (or edit directly). */
+  readonly disputes = new Map<string, DisputeInfo>();
+  balanceTxns: BalanceTxnInfo[] = [];
+  private readonly balanced = new Set<string>();
   private readonly reversalsByKey = new Map<string, string>();
   private readonly refundsByKey = new Map<string, string>();
   /** Saved cards per consumer customer. */
@@ -256,7 +262,84 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve({ id: c.id, status: c.status, failureReason: c.failureReason });
   }
 
+  getDispute(disputeId: string): Promise<DisputeInfo> {
+    const d = this.disputes.get(disputeId);
+    if (!d) return Promise.reject(new NotFoundException(`No such dispute: ${disputeId}`));
+    return Promise.resolve({ ...d, balanceMoves: [...d.balanceMoves] });
+  }
+
+  listBalanceTransactions(from: Date, to: Date): Promise<BalanceTxnInfo[]> {
+    return Promise.resolve(this.balanceTxns.filter((b) => b.createdAt >= from && b.createdAt < to).map((b) => ({ ...b })));
+  }
+
   // ─── spec helpers ──────────────────────────────────────────────────────────
+
+  /** A consumer disputes a succeeded payment: the amount and a dispute fee are withdrawn. */
+  fakeOpenDispute(paymentId: string, opts: { amountMinor?: number; feeMinor?: number; status?: string; reason?: string; at?: Date } = {}): string {
+    const p = this.payments.get(paymentId);
+    if (!p) throw new Error(`Unknown fake payment ${paymentId}`);
+    const id = `dp_fake_${++this.seq}`;
+    const amountMinor = opts.amountMinor ?? p.amountMinor;
+    this.disputes.set(id, {
+      id,
+      chargeId: `ch_fake_${paymentId.replace('pi_fake_', '')}`,
+      paymentIntentId: paymentId,
+      amountMinor,
+      currency: p.currency,
+      reason: opts.reason ?? 'fraudulent',
+      status: opts.status ?? 'needs_response',
+      createdAt: opts.at ?? new Date(),
+      balanceMoves: [{ id: `txn_fake_dp_${++this.seq}`, amountMinor: -amountMinor, feeMinor: opts.feeMinor ?? 2500 }],
+    });
+    return id;
+  }
+
+  /** The dispute ends: `won` reinstates the amount (the fee is kept, as in AU). */
+  fakeCloseDispute(disputeId: string, status: 'won' | 'lost' | 'warning_closed'): void {
+    const d = this.disputes.get(disputeId);
+    if (!d) throw new Error(`Unknown fake dispute ${disputeId}`);
+    d.status = status;
+    if (status === 'won') d.balanceMoves.push({ id: `txn_fake_dp_${++this.seq}`, amountMinor: d.amountMinor, feeMinor: 0 });
+  }
+
+  /** Writes the balance transactions of everything that moved money and is not in the log yet, dated `at`. */
+  fakeRecordBalance(at: Date): void {
+    const add = (key: string, b: Omit<BalanceTxnInfo, 'id' | 'createdAt'>) => {
+      if (this.balanced.has(key)) return;
+      this.balanced.add(key);
+      this.balanceTxns.push({ id: `txn_fake_bal_${++this.seq}`, createdAt: at, ...b });
+    };
+    const none = { paymentIntentId: null, transferId: null, transferGroup: null };
+    for (const p of this.payments.values()) {
+      if (p.status !== 'succeeded') continue;
+      add(`pay:${p.id}`, {
+        ...none, kind: 'charge', type: 'charge', amountMinor: p.amountMinor, feeMinor: fakeFeeMinor(p.amountMinor), currency: p.currency,
+        objectId: `ch_fake_${p.id.replace('pi_fake_', '')}`, paymentIntentId: p.id, transferGroup: p.input.reference,
+      });
+    }
+    for (const c of this.savedMethodCharges.values()) {
+      if (c.status !== 'succeeded') continue;
+      add(`bc:${c.id}`, { ...none, kind: 'charge', type: 'charge', amountMinor: c.amountMinor, feeMinor: fakeFeeMinor(c.amountMinor), currency: c.currency, objectId: `ch_${c.id}`, paymentIntentId: c.id });
+    }
+    for (const r of this.refunds.values()) {
+      if (r.status !== 'succeeded') continue;
+      add(`re:${r.id}`, { ...none, kind: 'refund', type: 'refund', amountMinor: -r.amountMinor, feeMinor: 0, currency: this.payments.get(r.paymentId)?.currency ?? 'AUD', objectId: r.id, paymentIntentId: r.paymentId });
+    }
+    for (const tr of this.transfers.values()) {
+      add(`tr:${tr.id}`, { ...none, kind: 'transfer', type: 'transfer', amountMinor: -tr.amountMinor, feeMinor: 0, currency: tr.currency, objectId: tr.id, transferGroup: tr.transferGroup });
+    }
+    for (const rv of this.reversals.values()) {
+      const currency = this.transfers.get(rv.transferId)?.currency ?? 'AUD';
+      add(`trr:${rv.id}`, { ...none, kind: 'transfer_reversal', type: 'transfer_refund', amountMinor: rv.amountMinor, feeMinor: 0, currency, objectId: rv.id, transferId: rv.transferId });
+    }
+    for (const d of this.disputes.values()) {
+      for (const m of d.balanceMoves) {
+        if (this.balanced.has(`dp:${m.id}`)) continue;
+        this.balanced.add(`dp:${m.id}`);
+        this.balanceTxns.push({ ...none, id: m.id, createdAt: at, kind: 'dispute', type: 'adjustment', amountMinor: m.amountMinor, feeMinor: m.feeMinor, currency: d.currency, objectId: d.id, paymentIntentId: d.paymentIntentId });
+      }
+    }
+  }
 
   /** A processing direct debit settled (or failed). */
   fakeSetSavedMethodCharge(paymentId: string, status: 'succeeded' | 'requires_payment_method', failureReason: string | null = null): void {
@@ -330,6 +413,9 @@ export class FakePaymentProvider implements PaymentProvider {
     this.savedMethodCharges.clear();
     this.savedMethodChargesByKey.clear();
     this.savedMethodOutcome = 'succeeded';
+    this.disputes.clear();
+    this.balanceTxns = [];
+    this.balanced.clear();
   }
 
   fakeVerify(accountId: string): void {

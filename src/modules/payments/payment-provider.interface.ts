@@ -119,6 +119,47 @@ export interface SavedMethodChargeInfo {
   failureReason: string | null;
 }
 
+/** S9c: a balance movement the provider made for a dispute (withdrawal, reinstatement). Amounts signed as the provider gives them. */
+export interface DisputeBalanceMove {
+  id: string;
+  amountMinor: number;
+  feeMinor: number;
+}
+
+/** S9c (R-PAY-05): a dispute on a platform charge. */
+export interface DisputeInfo {
+  id: string;
+  chargeId: string | null;
+  paymentIntentId: string | null;
+  amountMinor: number;
+  currency: string;
+  reason: string;
+  /** warning_needs_response | warning_under_review | warning_closed | needs_response | under_review | won | lost */
+  status: string;
+  createdAt: Date;
+  balanceMoves: DisputeBalanceMove[];
+}
+
+/** S9c (R-PAY-08): one platform balance transaction, normalised. Amounts signed as the provider gives them. */
+export interface BalanceTxnInfo {
+  id: string;
+  kind: 'charge' | 'refund' | 'transfer' | 'transfer_reversal' | 'dispute' | 'other';
+  /** The provider's own type (charge, payment, refund, transfer, transfer_refund, adjustment, …) */
+  type: string;
+  amountMinor: number;
+  feeMinor: number;
+  currency: string;
+  createdAt: Date;
+  /** charge / refund / transfer / reversal / dispute id */
+  objectId: string | null;
+  /** charges, refunds and disputes: the payment they belong to */
+  paymentIntentId: string | null;
+  /** reversals: the transfer reversed */
+  transferId: string | null;
+  /** charges and transfers */
+  transferGroup: string | null;
+}
+
 export interface CreatePaymentInput {
   amountMinor: number;
   /** ISO 4217, upper case (e.g. "AUD") */
@@ -185,6 +226,10 @@ export interface PaymentProvider {
   chargeSavedMethod(input: ChargeSavedMethodInput): Promise<SavedMethodChargeInfo>;
   /** S9b: re-reads such a charge (`processing` direct debits settle later). */
   getSavedMethodCharge(paymentId: string): Promise<SavedMethodChargeInfo>;
+  /** S9c: re-reads a dispute (every `charge.dispute.*` webhook syncs from it). */
+  getDispute(disputeId: string): Promise<DisputeInfo>;
+  /** S9c: the platform's balance transactions created in [from, to), oldest first. */
+  listBalanceTransactions(from: Date, to: Date): Promise<BalanceTxnInfo[]>;
 }
 
 /** Stripe-style account readiness (SPEC §4 step 2). */

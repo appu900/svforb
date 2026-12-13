@@ -15,6 +15,8 @@ import { assertTestDatabaseUrl } from '../../scripts/assert-test-db';
  */
 export const SAVERS_TABLES: readonly string[] = [
   // S9 (business_charges → refunds → savers_orders)
+  'reconciliation_runs',
+  'disputes',
   'admin_tasks',
   'site_closures',
   'business_charge_recoveries',

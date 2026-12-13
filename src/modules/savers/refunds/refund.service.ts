@@ -363,8 +363,8 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
     }
   }
 
-  /** Transfer reversals due for the order (R-PAY-03), each once (key `reversal:{refundId}`). Never throws. */
-  private async executeReversals(orderId: number): Promise<void> {
+  /** Transfer reversals due for the order (R-PAY-03 refunds, R-PAY-05 lost disputes), each once by its key. Never throws. */
+  async executeReversals(orderId: number): Promise<void> {
     const due = await this.prisma.payout.findMany({
       where: { orderId, kind: PayoutKind.REVERSAL, status: { in: [PayoutStatus.PENDING, PayoutStatus.FAILED] }, attempts: { lt: REVERSAL_MAX_ATTEMPTS } },
       orderBy: { id: 'asc' },

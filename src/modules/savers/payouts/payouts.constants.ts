@@ -9,6 +9,8 @@ export const SAVERS_PAYOUT_JOBS = {
   REFUND: 'refund.execute',
   /** S9b: hourly: business charges unrecovered after 30 days → the saved payment method (R-PAY-04). */
   CHARGES: 'business-charges.collect',
+  /** S9c: hourly: compares the previous UTC day with the provider's balance transactions (R-PAY-08). */
+  RECONCILE: 'reconciliation.daily',
 } as const;
 
 export const BUSINESS_CHARGES_EVERY_MS = 60 * 60 * 1000;
@@ -55,7 +57,22 @@ export const LEDGER_TYPE = {
   BUSINESS_CHARGE_NETTED: 'BUSINESS_CHARGE_NETTED',
   /** S9b: a business charge paid by the saved payment method (providerRef = payment id) */
   BUSINESS_CHARGE_COLLECTED: 'BUSINESS_CHARGE_COLLECTED',
+  /** S9c: the provider took the disputed amount (providerRef = its balance transaction id) */
+  DISPUTE_WITHDRAWN: 'DISPUTE_WITHDRAWN',
+  /** S9c: the provider's dispute fee (absorbed by Saveful) */
+  DISPUTE_FEE: 'DISPUTE_FEE',
+  /** S9c: a won dispute gave the amount back */
+  DISPUTE_REINSTATED: 'DISPUTE_REINSTATED',
+  /** S9c: the provider returned the dispute fee */
+  DISPUTE_FEE_RETURNED: 'DISPUTE_FEE_RETURNED',
 } as const;
+
+/** Payout.failureCode while the order's charge is disputed (R-PAY-05, S9c): held, released if the dispute is won. */
+export const DISPUTED = 'DISPUTED';
+/** BusinessCharge.reason / Payout.failureCode after a lost dispute. */
+export const DISPUTE_LOST = 'DISPUTE_LOST';
+/** SAVERS_PAYOUT_JOBS.RECONCILE runs this often; each UTC day is compared once (FAILED runs are retried). */
+export const RECONCILE_EVERY_MS = 60 * 60 * 1000;
 
 /** BusinessCharge.reason besides RefundReason values: what a refund should have taken back but the transfer no longer held. */
 export const REVERSAL_SHORTFALL = 'REVERSAL_SHORTFALL';

@@ -90,6 +90,12 @@ export class PaymentsEventProcessor {
       await this.businessPaymentMethods.recordSetupSucceeded(orgId, customerId, paymentMethodId);
       return;
     }
+    // S9c (R-PAY-05): every dispute change; the Savers handler matches the payment to an order or ignores it.
+    if (source === 'PLATFORM' && event.type.startsWith('charge.dispute.')) {
+      const dispute = event.data.object as { id?: string };
+      if (dispute.id && !(await this.paymentEvents.dispatchDispute(dispute.id))) throw new Error('No Savers dispute handler registered');
+      return;
+    }
     if (source === 'PLATFORM' && REFUND_EVENTS.has(event.type)) {
       const refund = event.data.object as RefundObject;
       if (refund.id && refund.metadata?.source === 'saveful-savers') {

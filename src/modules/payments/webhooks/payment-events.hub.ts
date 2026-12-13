@@ -16,6 +16,11 @@ export interface PayoutEventHandler {
   onPayoutAccountReady(organisationId: number): Promise<void>;
 }
 
+/** A dispute on a platform charge changed (`charge.dispute.*`, S9c); the handler re-reads it and ignores non-Savers ones. */
+export interface DisputeEventHandler {
+  onDisputeUpdated(providerDisputeId: string): Promise<void>;
+}
+
 /** A Savers refund changed at the provider (`refund.updated` / `refund.failed`, S9); the handler re-reads it. */
 export interface RefundEventHandler {
   onRefundUpdated(providerRefundId: string): Promise<void>;
@@ -31,6 +36,7 @@ export class PaymentEventsHub {
   private handler: PaymentEventHandler | null = null;
   private payoutHandler: PayoutEventHandler | null = null;
   private refundHandler: RefundEventHandler | null = null;
+  private disputeHandler: DisputeEventHandler | null = null;
 
   register(handler: PaymentEventHandler): void {
     this.handler = handler;
@@ -38,6 +44,16 @@ export class PaymentEventsHub {
 
   registerPayouts(handler: PayoutEventHandler): void {
     this.payoutHandler = handler;
+  }
+
+  registerDisputes(handler: DisputeEventHandler): void {
+    this.disputeHandler = handler;
+  }
+
+  async dispatchDispute(providerDisputeId: string): Promise<boolean> {
+    if (!this.disputeHandler) return false;
+    await this.disputeHandler.onDisputeUpdated(providerDisputeId);
+    return true;
   }
 
   registerRefunds(handler: RefundEventHandler): void {

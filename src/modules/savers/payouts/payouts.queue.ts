@@ -1,7 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import { BUSINESS_CHARGES_EVERY_MS, PAYOUT_SWEEP_EVERY_MS, SAVERS_PAYOUT_JOB_OPTIONS, SAVERS_PAYOUT_JOBS, SAVERS_PAYOUTS_QUEUE } from './payouts.constants';
+import { BUSINESS_CHARGES_EVERY_MS, PAYOUT_SWEEP_EVERY_MS, RECONCILE_EVERY_MS, SAVERS_PAYOUT_JOB_OPTIONS, SAVERS_PAYOUT_JOBS, SAVERS_PAYOUTS_QUEUE } from './payouts.constants';
 
 export interface PayoutJob {
   orderId: number;
@@ -36,6 +36,15 @@ export class PayoutsQueue implements OnModuleInit {
       );
     } catch (err) {
       this.logger.warn(`Could not schedule the Savers business-charge collection: ${(err as Error).message}`);
+    }
+    try {
+      await this.queue.add(
+        SAVERS_PAYOUT_JOBS.RECONCILE,
+        {},
+        { ...SAVERS_PAYOUT_JOB_OPTIONS, attempts: 1, jobId: 'savers-reconciliation', repeat: { every: RECONCILE_EVERY_MS } },
+      );
+    } catch (err) {
+      this.logger.warn(`Could not schedule the Savers reconciliation: ${(err as Error).message}`);
     }
   }
 
