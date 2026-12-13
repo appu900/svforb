@@ -54,17 +54,33 @@ milestone needs something not here, stop, ask, then update this file (master fir
 ```
 
 ### B.2 Products (My Products, B04A/B04B/B04C)
-- `GET /savers/products?kind=BAG|ITEM&siteId=&q=&page=` → rows `{ id(publicId), kind, name, description,
+- `GET /savers/products?kind=BAG|ITEM&siteId=&q=&page=&pageSize=` → rows `{ id(publicId), kind, name, description,
   categoryKey, foodType, imageUrl, referencePriceMinor, saverPriceMinor, netWeightKg, storage, allergens,
   mayContainAllergens, typicalContents, scope, siteId, lastListedAt }`
-- `GET /savers/products/:id` → product + `stock: { siteId, onHandUnits, listedSavers, listedSellMore,
+  (S3: `siteId` given → ORG products + SITE products of that site; omitted → ORG products + SITE products of every
+  site in the caller's reach. `q` searches name, description and SKU, case-insensitive. Order: `lastListedAt` desc
+  (never-listed last), then most recently updated. Archived products never appear.)
+- `GET /savers/products/:id?siteId=` → product + `stock: { siteId, onHandUnits, listedSavers, listedSellMore,
   offeredConnect, notListed, onHandKg }` (B04C)
+  (S3, additive: the product also carries `dietary, storageNotes, itemsPerCarton, cartonsPerPallet, sku, gtin,
+  createdAt, updatedAt`. Stock site: a SITE product's own site; an ORG product uses `siteId`, else the token's site
+  when in reach, else the only site in reach, else `stock: null`. Stock tracking is optional (R-PRD-03): with no stock
+  record `onHandUnits`, `notListed` and `onHandKg` are `null` and only the listed counts are numbers.)
 - `POST /savers/products`, `PATCH /savers/products/:id`, `DELETE /savers/products/:id` (archive)
+  (S3, additive. POST body: `{ kind, scope: "ORG"|"SITE", siteId? (SITE only), name, description, categoryKey,
+  foodType, storage, imageUrl?, typicalContents?[] (bags only), allergens?[], mayContainAllergens?, dietary?[],
+  storageNotes?, netWeightKg?, itemsPerCarton?, cartonsPerPallet?, sku?, gtin?, referencePriceMinor?,
+  saverPriceMinor? }` → 201 with the GET `:id` shape. PATCH: the same fields except `kind`, `scope`, `siteId`, all
+  optional; nullable fields accept `null` to clear → 200 with the GET `:id` shape. DELETE → 204.)
+- `POST /savers/products/photos` `{ contentType }` → `{ uploadUrl, url }` (S3: presigned S3 PUT, 5 minutes; PUT
+  the file to `uploadUrl`, then save `url` as `imageUrl`. JPEG, PNG, WebP, HEIC/HEIF.)
 - `POST /savers/products/import` (multipart CSV, web) → `{ jobId }`; `GET /savers/products/import/:jobId` →
   `{ status, rowsOk, rowsFailed, errors: [{row, field, code}] }`. CSV columns: `kind,name,description,category,
   foodType,referencePrice,saverPrice,netWeightKg,storage,allergens(;),dietary(;),sku,gtin,scope`.
 - `GET /savers/taxonomy` → `{ categories: [{key,label}], foodTypes, foodDateTypes: ["USE_BY","BEST_BEFORE","NOT_APPLICABLE"], storageKinds, allergens: [{key,label}],
   dietary: [{key,label}], standardImages: [{categoryKey, url}] }` (market-aware).
+  (S3: `?siteId=` picks the market; without it, the organisation's market. Allergen keys are upper case, e.g.
+  `GLUTEN`, `TREE_NUTS`; products store these keys. `standardImages` lists only categories that have an image.)
 
 ### B.3 Listings (B05–B10)
 - `POST /savers/listings/estimate` `{ siteId, kind, referencePriceMinor, saverPriceMinor }` →
