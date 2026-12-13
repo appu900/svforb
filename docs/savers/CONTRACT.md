@@ -1,0 +1,330 @@
+<!-- Synced copy of ~/Documents/saveful/savers-milestones/CONTRACT.md. Edit the master, then run scripts/sync-docs.sh. -->
+
+# Saveful Savers — API & Event Contract (v1.0)
+
+Every field name, enum value, error code and event type here is binding. **Never invent fields.** If a
+milestone needs something not here, stop, ask, then update this file (master first, then sync to all repos).
+
+## A. Conventions
+
+- **svforb** base: `https://s4b.saveful.app/api/v1`. Business routes `/savers/*` (business JWT). Admin routes
+  `/admin/savers/*` (`PlatformAdminGuard`). Internal `/internal/savers/*` and `/internal/analytics/savers/*`
+  (`InternalHmacGuard`, ARCHITECTURE §4).
+- **sv1** base: `https://backend.saveful.app/api`. Consumer routes `/savers/*` (sv1 JWT). Internal
+  `/internal/savers/events` (svforb HMAC).
+- JSON, camelCase. Money: `{ "amountMinor": 600, "currency": "AUD" }` is written as `…Minor` integer fields with
+  an order/listing-level `currency`. Times: ISO-8601 UTC strings; the response also carries `siteTimezone`
+  (IANA) so clients format local times. Dates without time (`foodDate`): `YYYY-MM-DD`.
+- IDs exposed outside svforb are `publicId` strings (cuid). Internal Int ids never leave svforb.
+- **Errors**: Nest HttpException with body `{ "statusCode", "code", "message", "details"? }`. `code` values are
+  listed in §I. Clients branch on `code`, never on `message`.
+- **Pagination** (lists): request `?page=1&pageSize=25` (max 100); response
+  `{ "rows": [...], "pagination": { "page", "pageSize", "total", "totalPages" } }` (matches enterprise pagination).
+- **Idempotency**: all money/stock-changing POSTs accept `Idempotency-Key` (uuid). Same key + same body → same
+  result; same key + different body → 409 `SAVERS_IDEMPOTENCY_CONFLICT`.
+- Sites keep their existing Int ids (the business app and portal already use them). Business routes take
+  the Int `siteId`. Consumer-facing payloads (internal API, events) use `siteRef = "site_" + id`.
+  Listings, orders, products, invites and issues are exposed only by `publicId`. (Decision: do not migrate
+  Site ids.)
+
+---
+
+## B. svforb business API  (`/savers/*`, business JWT; Saveful-Business app + Saveful-enterPrise portal)
+
+### B.1 Activation & payout (B00)
+| Method & path | Purpose |
+|---|---|
+| `GET /savers/activation` | Checklist state |
+| `POST /savers/activation/food-safety` | `{ foodRegistrations: [{state, number}], insuranceConfirmed: true, declarationText }` |
+| `PUT /savers/activation/sites` | `{ siteIds: number[] }` participating sites |
+| `POST /savers/activation/payout-link` | `{ target: "APP"\|"PORTAL" }` → `{ url, expiresAt }` (Stripe Account Link; svforb builds https return/refresh URLs) |
+| `GET /savers/activation/stripe-return?target&result` | Public 302 to `savefulbusiness://savers/activation?result=RETURN\|REFRESH` or the portal page |
+| `POST /savers/activation/activate` | `{ termsVersion, accepted: true }` → activation (R-ACT-01/02) |
+
+`GET /savers/activation` response:
+```json
+{ "status": "PENDING_VERIFICATION", "market": { "code": "AU", "currency": "AUD", "commissionBps": 2000,
+  "donationEnabled": true, "donationShareBps": 1000, "donationRecipientName": "Thankful for Farmers (Thankful Foundation)" },
+  "example": { "saleMinor": 1000, "businessGetsMinor": 760 },
+  "steps": { "businessDetails": { "state": "DONE", "missing": [] },
+             "payoutAccount": { "state": "VERIFY", "requirementsDue": ["external_account"] },
+             "foodSafety": { "state": "TODO", "statesRequiringRegistration": ["VIC","NSW"] },
+             "sites": { "state": "DONE", "selected": [{ "siteId": 12, "name": "Melbourne" }] } },
+  "termsVersion": "savers-business-2026-12", "canActivate": false }
+```
+
+### B.2 Products (My Products, B04A/B04B/B04C)
+- `GET /savers/products?kind=BAG|ITEM&siteId=&q=&page=` → rows `{ id(publicId), kind, name, description,
+  categoryKey, foodType, imageUrl, referencePriceMinor, saverPriceMinor, netWeightKg, storage, allergens,
+  mayContainAllergens, typicalContents, scope, siteId, lastListedAt }`
+- `GET /savers/products/:id` → product + `stock: { siteId, onHandUnits, listedSavers, listedSellMore,
+  offeredConnect, notListed, onHandKg }` (B04C)
+- `POST /savers/products`, `PATCH /savers/products/:id`, `DELETE /savers/products/:id` (archive)
+- `POST /savers/products/import` (multipart CSV, web) → `{ jobId }`; `GET /savers/products/import/:jobId` →
+  `{ status, rowsOk, rowsFailed, errors: [{row, field, code}] }`. CSV columns: `kind,name,description,category,
+  foodType,referencePrice,saverPrice,netWeightKg,storage,allergens(;),dietary(;),sku,gtin,scope`.
+- `GET /savers/taxonomy` → `{ categories: [{key,label}], foodTypes, foodDateTypes: ["USE_BY","BEST_BEFORE","NOT_APPLICABLE"], storageKinds, allergens: [{key,label}],
+  dietary: [{key,label}], standardImages: [{categoryKey, url}] }` (market-aware).
+
+### B.3 Listings (B05–B10)
+- `POST /savers/listings/estimate` `{ siteId, kind, referencePriceMinor, saverPriceMinor }` →
+  `{ savingMinor, savingPct, estimatedBusinessShareMinor, commissionBps, estimatedFeeMinor }` (pure, no write)
+- `POST /savers/listings` (create **draft**) body:
+```json
+{ "siteId": 12, "productId": "ck…", "saveAsProduct": true, "kind": "ITEM", "name": "Chicken Sandwich",
+  "description": "…", "categoryKey": "SANDWICHES_WRAPS", "foodType": "READY_TO_EAT", "imageUrl": "https://…",
+  "allergens": ["GLUTEN","EGG"], "mayContainAllergens": false, "dietary": [], "typicalContents": [],
+  "storage": "CHILLED", "instructions": "Keep chilled. Collect at the front counter.",
+  "referencePriceMinor": 900, "saverPriceMinor": 450, "quantityTotal": 10, "maxPerCustomer": null,
+  "availableFrom": "2026-11-30T01:00:00Z", "collectionStart": "2026-11-30T01:00:00Z",
+  "collectionEnd": "2026-11-30T03:00:00Z", "foodDateType": "USE_BY", "foodDate": "2026-12-01",
+  "foodDateTime": null, "batchNumber": null }
+```
+- `GET /savers/listings/:id` → full listing + `{ sold, reserved, remaining, withdrawn, derivedStatus }`
+- `POST /savers/listings/:id/publish` `{ declarationAccepted: true, termsVersion }` → LIVE or SCHEDULED (R-LST-07)
+- `GET /savers/listings?siteId=&tab=ACTIVE|SCHEDULED|PAUSED|SOLD_OUT|ENDED&page=` (B09)
+- `PATCH /savers/listings/:id` `{ saverPriceMinor?, quantityTotal?, version }` (B10 Save Changes; optimistic lock)
+- `POST /savers/listings/:id/pause` · `/resume` · `/withdraw-unsold` · `/duplicate` (→ new draft)
+- `POST /savers/listings/:id/relist` (B16; body = new price/qty/window/dates + declaration) → new listing
+- `POST /savers/listings/:id/donate` (B16/B10) `{ units, weightKg, pickupFrom, pickupBy, declarationAccepted }`
+  → `{ foodListingId }` (Connect)
+- `POST /savers/listings/:id/close` `{ outcome: "DISCARDED"|"WITHDRAWN_TO_RETAIL"|"OTHER", note? }` (No Longer Available)
+- `GET /savers/listings/:id/remaining` (B16) → `{ remaining, eligibleForRelist, eligibleForDonate, noShowUnits }`
+- Recurring: `GET/POST/PATCH/DELETE /savers/recurring-rules`; `POST /savers/listings/:id/confirm` (recurring confirm)
+- Bulk: `POST /savers/listings/bulk` `{ siteId, collectionStart, collectionEnd, items: [{productId, saverPriceMinor,
+  referencePriceMinor, quantityTotal, foodDateType, foodDate}], declarationAccepted, termsVersion }` →
+  `{ created: [...], errors: [{index, code}] }` (all-or-nothing per row, not per batch)
+- Site defaults: `GET/PUT /savers/sites/:siteId/settings` `{ defaultWindowStartLocal, defaultWindowEndLocal,
+  collectionInstructions, collectionHours }`
+
+### B.4 Store closure (B10.1)
+- `GET /savers/sites/:siteId/close-preview` → `{ ordersToRefund: [{orderId, reference, shortRef, lines, grossMinor}],
+  listingsToPause: [{id, name}], feeChargedToBusinessMinorEstimate }`
+- `POST /savers/sites/:siteId/close-today` `{ reason: "CLOSING_EARLY"|"RAN_OUT"|"EMERGENCY"|"OTHER", note? }`
+  (Idempotency-Key) → `{ refundedOrders, pausedListings }`
+
+### B.5 Collections (B11–B15)
+- `GET /savers/collections?siteId=&date=YYYY-MM-DD` →
+```json
+{ "siteTimezone": "Australia/Melbourne", "justCollected": [{ "orderId": "…", "shortRef": "#B9F1",
+    "lines": [{ "name": "Chicken Sandwich", "quantity": 1 }], "collectedAt": "…", "method": "CONSUMER_SWIPE" }],
+  "awaiting": [{ "windowStart": "…", "windowEnd": "…", "orders": [{ "orderId": "…", "shortRef": "#A7D4",
+      "lines": [...], "paymentStatus": "PAID", "giftOrNominee": false }] }],
+  "afterWindow": { "inGrace": [{ "orderId", "shortRef", "lines", "graceEndsAt" }], "noShows": [{ "orderId", "shortRef", "lines" }] },
+  "counts": { "awaitingOrders": 7, "itemsToPrepare": 11 } }
+```
+- `GET /savers/collections/preparation?siteId=&date=` (B12) → `{ orders, items, windows: [{windowStart, windowEnd,
+  items, products: [{name, quantity}]}] }`
+- `POST /savers/collections/verify-code` `{ siteId, code }` → order summary (B14) or error (R-COL-03)
+- `POST /savers/orders/:orderId/handover` `{ siteId }` (Idempotency-Key) → `{ status: "COLLECTED", collectedAt }` (B14→B15)
+- `POST /savers/orders/:orderId/allow-late` `{ minutes: 15|30|60 }` (B11.1)
+- No customer PII in any of these responses (R-COL-11).
+
+### B.6 Issues (B24) and recalls
+- `GET /savers/issues?status=OPEN|RESOLVED&siteId=` → `{ id, orderShortRef, lines, reason, details, photoUrls,
+  reportedAt, proposedRefundMinor, status, businessReply }`
+- `POST /savers/issues/:id/reply` `{ message }` · `POST /savers/issues/:id/accept-refund`
+- `POST /savers/recalls` `{ batchNumber, productId?, reason, instructions }` → `{ affectedOrders, removedListings }`
+
+### B.7 Insights & payments (B17–B23) — same query layer feeds D01–D03
+Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey=&kind=BAG|ITEM|ALL`.
+- `GET /savers/insights/overview` (B17) → `{ salesMinor, retailValueSoldMinor, soldUnits, listedUnits,
+  sellThroughPct, bagsSold, itemsSold, topSellers: [names], uniqueBuyers, repeatPct, netEarningsMinor, donatedKg }`
+- `GET /savers/insights/sales-activity?view=DAY|WINDOW` (B18) → `{ listed, sold, soldPct, rows: [{key, listed, sold, soldPct}], best: {key, soldPct} }`
+- `GET /savers/insights/types` (B19) → `{ bags: {listed, sold, soldPct, salesMinor, retailValueSoldMinor}, items: {...} }`
+- `GET /savers/insights/top-sellers?kind=BAG|ITEM` (B20) → `rows: [{rank, name, sold, salesMinor, soldPct}]`
+- `GET /savers/insights/customers` (B21) → `{ uniqueBuyers, repeatPct, firstTime: {count, pct}, repeat: {count, pct},
+  avgPurchasesPerBuyer, avgSpendPerBuyerMinor }`
+- `GET /savers/payments?status=` (B22/D02) → `{ netEarningsMinor, totals: {grossMinor, feesMinor, commissionMinor,
+  refundsMinor, netMinor}, donatedBySavefulMinor, donationRecipientName, rows: [{ orderId, shortRef, reference,
+  siteName, date, lines, grossMinor, feeMinor, commissionMinor, adjustmentsMinor, netMinor,
+  status: "PROCESSING"|"PAID"|"REFUNDED"|"PARTIALLY_REFUNDED"|"FAILED"|"ADJUSTED", payoutRef }] }`
+- `GET /savers/payments/export.csv` · `GET /savers/insights/:section/export.csv` (every D-tab exports)
+- `GET /savers/insights/donations` (B23) → `{ totalKg, completedCount, rows: [{ recipientName, foodType, units,
+  weightKg, collectedAt }] }`
+- `GET /savers/insights/outcomes` (D01 food by outcome) → `{ soldToCustomersKg, soldToBusinessesKg, donatedKg, mfcRecordedKg }`
+- `GET /savers/insights/needs-attention` (D01) → `{ awaitingCollectionNow, listingsEndingWithStock,
+  leftoverNotDonated, failedPayouts, issuesToReply }`
+- `GET /savers/insights/sites` (D03, multi-site only) → `rows: [{siteId, siteName, state, salesMinor, unitsSold,
+  sellThroughPct, collectedPct, foodSavedKg, donatedKg, netEarningsMinor}]`, `summary: { sitesSold, sitesDonated, topSite, lowestSellThroughSite }`
+
+### B.8 Modules (D07, enterprise admin)
+- `GET /savers/modules` → `{ org: { SAVERS, CONNECT, MFC, SELL_MORE }, sites: [{siteId, name, modules: {…}, monthlyFeeMinor}],
+  prices: {...read-only}, monthlyFeeMinor, monthlyFeeFrom: "2027-01-01" }`
+- `PUT /savers/modules` `{ org?: {...}, sites?: [{siteId, module, enabled}] }` → recalculated preview (R-MOD-03/04/05)
+
+### B.9 Business notification preferences
+- `GET/PUT /savers/notification-preferences` `{ types: { SAVERS_NEW_ORDER: "PUSH"|"EMAIL"|"BOTH"|"OFF", … } }`
+
+### B.10 Saved business payment method (foundation #7)
+- `POST /savers/business-payment-method/setup` → `{ clientSecret }` (SetupIntent); `GET` → `{ brand, last4,
+  expMonth, expYear } | null`; `DELETE`. UI: BA1 (B00 step "Backup card") and PF2 activation.
+
+### B.11 Monthly statements (S13)
+- `GET /savers/statements?from=YYYY-MM&to=YYYY-MM` → `rows: [{ id, period, currency, grossMinor, feesMinor,
+  commissionMinor, refundsMinor, netMinor, donatedBySavefulMinor }]`
+- `GET /savers/statements/:id/export.csv` (UTF-8 BOM). ORG_ADMIN, SUPER_ADMIN, view-only ENTERPRISE_ADMIN.
+
+---
+
+## C. svforb internal API for sv1  (`/internal/savers/*`, HMAC + `X-Saveful-Consumer`)
+
+| Method & path | Purpose |
+|---|---|
+| `GET /internal/savers/discover?lat&lng&radiusKm&q&kind&categories&foodType&businessTypes&collection=NOW\|TODAY\|TOMORROW\|ANY&maxPriceMinor&minSavingPct&useBy&dietary&siteRefs&sort&page` | Cards (R-DSC-02). `q` = search text over listing name, category label and shop name (C02 search box), min 2 chars |
+| `GET /internal/savers/listings/:publicId?lat&lng` | Offer detail (C06A/C06B) |
+| `GET /internal/savers/sites/:siteRef` | Shop detail + its live offers (favourites C15) |
+| `POST /internal/savers/sites/batch` `{ siteRefs }` | Names + live offer counts for favourites |
+| `POST /internal/savers/checkout` | Create order + PaymentIntent |
+| `POST /internal/savers/orders/:publicId/payment-status` | Server-side PaymentIntent check on app return |
+| `GET /internal/savers/orders?scope=ACTIVE\|PAST\|GIFTS&page` | My Orders (purchaser + gifts received) |
+| `GET /internal/savers/orders/:publicId` | Order detail incl. code (only for authorised holder) |
+| `GET /internal/savers/orders/:publicId/status` | Lightweight live status for C10 polling |
+| `POST /internal/savers/orders/:publicId/redeem` | Consumer swipe (Idempotency-Key) |
+| `POST /internal/savers/orders/:publicId/acknowledge-receipt` | After retailer fallback |
+| `POST /internal/savers/orders/:publicId/cancel` `{ reason? }` | C12.1 |
+| `GET /internal/savers/orders/:publicId/cancel-preview` | Eligibility + refund amount + cutoff time |
+| `POST /internal/savers/orders/:publicId/invites` `{ kind: "NOMINEE"\|"GIFT", recipientName?, message? }` | → `{ inviteId, url, token-less share text }` |
+| `POST /internal/savers/invites/:inviteId/revoke` | |
+| `GET /internal/savers/invites/resolve?token=` | Gift/nominee landing (C09) — price never returned for GIFT |
+| `POST /internal/savers/invites/accept` `{ token }` · `POST /internal/savers/invites/decline` `{ token }` | C09.1 / C09.2 |
+| `POST /internal/savers/orders/:publicId/issues` `{ reason, details, photoUploadIds[] }` | C12.2 |
+| `POST /internal/savers/uploads/presign` `{ contentType }` | Issue photo upload |
+| `PUT /internal/savers/order-lines/:lineId/rating` `{ score }` | Five-fork rating |
+| `GET /internal/savers/payment-methods` · `DELETE /internal/savers/payment-methods/:id` | Saved cards (Account): `[{ id, brand, last4, expMonth, expYear }]`; built in S7 |
+| `POST /internal/savers/consumers/anonymise` | Account deletion (R-SEC-02) |
+
+Checkout request/response:
+```json
+// request
+{ "siteRef": "site_12", "lines": [{ "listingId": "ck…", "quantity": 1 }], "fulfilmentType": "SELF_COLLECT",
+  "termsAccepted": true, "saveCard": false, "expectedTotalMinor": 600 }
+// response 201
+{ "orderId": "ck…", "reference": "SV-7K4D2Q", "totalMinor": 600, "currency": "AUD", "savingMinor": 1200,
+  "reservationExpiresAt": "…", "payment": { "provider": "STRIPE", "clientSecret": "pi_…_secret_…",
+  "customerId": "cus_…", "ephemeralKeySecret": "ek_…", "merchantCountry": "AU" } }
+```
+`expectedTotalMinor` ≠ server total → 409 `SAVERS_PRICE_CHANGED` with the new total (R-ORD-06).
+
+Order detail (consumer) includes: `reference, status, consumerStatusLabel, fulfilmentType, role: "PURCHASER"|
+"NOMINEE"|"GIFT_RECIPIENT", site {name, address, lat, lng, siteTimezone}, lines, totalMinor (omitted for
+GIFT_RECIPIENT), savingMinor (purchaser only), collectionStart/End, canSwipeNow, canCancel, cancelCutoffAt,
+code (6 digits; only if role holds an ACTIVE authorisation and status AWAITING_COLLECTION), gift {state,
+recipientName, message}, refund {state, refundedMinor}, issue {state}, receiptAckState, rating, receiptUrl`.
+
+---
+
+## D. svforb internal analytics API for saveful-india-web  (`/internal/analytics/savers/*`, HMAC key `INDIA_WEB`)
+
+Query: `?from=YYYY-MM-DD&to=YYYY-MM-DD&markets=AU,NZ&businessTypes=&categories=&granularity=day|week|month`.
+- `GET …/kpis` → `{ perCurrency: [{ currency, marketplaceSalesMinor, salesChangePct, savefulNetRevenueMinor,
+  donatedMinor }], completedOrders, activeBusinesses, registeredBusinesses, purchasingUsers, repeatPurchasingPct }`
+  (money only inside `perCurrency`; counts are global)
+- `GET …/sales-series` → `[{ bucket, salesMinor, orders }]`
+- `GET …/order-outcomes` → `{ collected, noShow, cancelled, refunded, giftPct, nomineePct }` (counts + pct)
+- `GET …/by-market` → `[{ market, currency, businesses, salesMinor, orders, commissionBps, donatedMinor,
+  refundRatePct, noShowRatePct, status }]`
+- `GET …/businesses` → `{ registered, activated, activeListingBusinesses, activeListingSites,
+  listingsPerActiveSitePerWeek, unitsListed, sellThroughPct, retainedPct (active this period and previous),
+  businessesAlsoDonating, trialledMfc }` (brief §25)
+- `GET …/purchasers` → `[{ consumerRef, orders, firstOrderAt }]` paginated (sv1/india-web joins to Mongo users for
+  "new app sign-ups from Savers", My Kitchen and Make engagement — PII stays in Mongo)
+- `GET …/export.csv?section=` (all of the above)
+Multi-currency: totals are returned **per currency**; never summed across currencies.
+
+---
+
+## E. svforb admin API  (`/admin/savers/*`, PLATFORM_ADMIN; Saveful-enterPrise admin)
+- `GET /admin/savers/overview` (marketplace KPIs) · `GET /admin/savers/businesses?status=` ·
+  `POST /admin/savers/businesses/:orgId/suspend|unsuspend` `{ reason }`
+- `GET /admin/savers/listings?q=&status=` · `POST /admin/savers/listings/:id/remove` `{ reason }`
+- `GET /admin/savers/orders?q=<reference>` · `GET /admin/savers/orders/:id` (timeline from OrderEvent +
+  `outbox: [{ id, type, status: PENDING|DELIVERED|DEAD, attempts, lastError }]`) ·
+  `POST /admin/savers/orders/:id/cancel` `{ reason }` · `POST /admin/savers/orders/:id/refund` `{ amountMinor, businessCaused, reason }`
+- `GET /admin/savers/issues?status=` · `POST /admin/savers/issues/:id/propose` `{ refundMinor }` ·
+  `POST /admin/savers/issues/:id/resolve` `{ resolution, refundMinor?, businessCaused }`
+- `GET /admin/savers/flags` · `POST /admin/savers/flags/:id/review` `{ note }`
+- `GET /admin/savers/markets` · `GET /admin/savers/markets/:code` · `POST /admin/savers/markets/:code/settings`
+  `{ …settings, effectiveFrom, reason }` (D05; reason required; audit) · `GET /admin/savers/markets/:code/history`
+- `GET/PUT /admin/organisations/:orgId/modules` (D06 switches) · `GET/POST /admin/organisations/:orgId/prices`
+  `{ items: [{ priceKey: MFC|CONNECT|MFC_CONNECT|SELL_MORE, siteId?, amountMinor }], saversCommissionBpsOverride?,
+  sellMoreAgreement?: { monthlyFeeMinor, creditAgainstCommission, commissionBps, onboardingFeeMinor },
+  effectiveFrom (1st of a future month), reason }` (append-only; GET returns current + scheduled) ·
+  `GET /admin/organisations/:orgId/monthly-fee-preview`
+- `POST /admin/savers/recalls` (Saveful-initiated recall)
+- `POST /admin/savers/outbox/:id/replay` (re-send a DEAD outbox event to sv1; reason required)
+
+---
+
+## F. Events  (svforb outbox → sv1 `POST /api/internal/savers/events`)
+
+Envelope: `{ "eventId": "uuid", "type": "…", "occurredAt": "…", "version": 1, "data": { … } }`; batch body
+`{ "events": [ … ] }`. sv1 responds 200 with `{ "accepted": ["eventId", …] }`; anything not accepted is retried.
+
+| Type | `data` | sv1 action |
+|---|---|---|
+| `savers.order.paid` | orderId, reference, purchaserRef, fulfilmentType, siteName, lines[{lineId, name, quantity, kind, foodType, categoryKey, referencePriceMinor, unitPriceMinor, netWeightKg, productId, foodDateType, foodDate}], totalMinor, savingMinor, currency, collectionStart, collectionEnd, siteTimezone, receipt{businessName, abn, gstMinor, gstRegistered} | Push "Order confirmed", receipt email, expected savings, schedule "collection opening soon" |
+| `savers.order.collected` | orderId, purchaserRef, foodRecipientRef, collectorRef, method: CONSUMER_SWIPE\|RETAILER_CODE, collectedAt, currency, totalMinor, savingMinor, lines[same fields as `paid`], receiptAckRequired (true only for RETAILER_CODE) | Savings record; My Kitchen auto-add (if not receiptAckRequired); C11 state; notify purchaser if gift |
+| `savers.order.receipt_acknowledged` | orderId, foodRecipientRef | My Kitchen auto-add (after fallback) |
+| `savers.order.no_show` | orderId, purchaserRef | Push "No-show" |
+| `savers.order.cancelled` | orderId, purchaserRef, by: CONSUMER\|BUSINESS\|ADMIN, reason, refundMinor | Push (store closed and refunded / cancelled) |
+| `savers.order.refunded` | orderId, purchaserRef, refundMinor, totalRefundedMinor, partial | Push "Refund processed"; adjust savings |
+| `savers.issue.updated` | issueId, orderId, purchaserRef, status, resolution?, refundMinor? | Push "Problem report outcome" |
+| `savers.gift.updated` | orderId, purchaserRef, recipientRef?, state | Push to purchaser (accepted/declined/collected/expired) |
+| `savers.gift.reminder_due` | orderId, purchaserRef | Push unclaimed reminder |
+| `savers.listing.published` | listingId, siteRef, orgId, lat, lng, categoryKey, foodType, kind, saverPriceMinor, referencePriceMinor, collectionStart, collectionEnd, siteTimezone, isRelist, isNewRetailer | Discovery notification matcher |
+| `savers.listing.restocked` | same fields as `savers.listing.published` (emitted when remaining goes 0 → >0 on a LIVE listing) | "Back in stock" matcher |
+| `savers.recall.issued` | recallId, orderIds[], purchaserRefs[], productName, reason, instructions, businessName | Push + email recall alert |
+
+Ordering is not guaranteed; handlers must be idempotent and tolerate out-of-order (check current state via
+internal API when needed).
+
+---
+
+## G. sv1 consumer API  (`/api/savers/*`, sv1 JWT; saveful-app)
+
+Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv1-owned endpoints:
+
+| Method & path | Notes |
+|---|---|
+| `GET /savers/home?lat&lng` | C01: up to 3 nearest offers, or `saviRecommendation` |
+| `GET /savers/discover?…` | → §C discover (+`isFavourite`) |
+| `GET /savers/offers/:id?lat&lng` | → §C listing + `mealIdeas[]` for INGREDIENT items (C06B) |
+| `POST /savers/checkout` | → §C checkout (Idempotency-Key forwarded) |
+| `POST /savers/orders/:id/payment-status` | → §C |
+| `GET /savers/orders?scope=` · `GET /savers/orders/:id` · `GET /savers/orders/:id/status` | → §C |
+| `POST /savers/orders/:id/collect` | → §C redeem |
+| `POST /savers/orders/:id/acknowledge-receipt` · `GET /savers/orders/:id/cancel-preview` · `POST /savers/orders/:id/cancel` | → §C |
+| `POST /savers/orders/:id/invites` · `POST /savers/invites/:id/revoke` · `GET /savers/invites/resolve?token=` · `POST /savers/invites/accept` · `POST /savers/invites/decline` | → §C |
+| `POST /savers/orders/:id/issues` · `POST /savers/uploads/presign` · `PUT /savers/order-lines/:lineId/rating` | → §C |
+| `GET/DELETE /savers/payment-methods` | → §C |
+| `POST /savers/events` `{ type: SAVERS_TAB_OPENED\|NOTIFICATION_OPENED, notificationType?, listingId?, source }` | sv1-owned funnel capture (R-RPT-13), 202, rate-limited |
+| `GET /savers/orders/:id/post-collection` | sv1-owned: `{ celebrateSavingMinor, kitchenAdded: [{inventoryItemId, name}], needsManualAdd: bool, recipes: [...] }` (C11/C14) |
+| `GET/POST/DELETE /savers/favourites` `{ siteRef }` · `GET /savers/favourites?tab=SHOPS\|OFFERS` | sv1 Mongo (C15) |
+| `GET/PUT /savers/preferences` | `{ notifyFavourites, discovery: { enabled, radiusKm, categories[], times: ["LUNCH","DINNER"], maxPerDay, pausedUntil }, locationConsent, marketingConsent }` |
+| `GET/POST/PATCH/DELETE /savers/locations` | saved places (Home/Work/…, C02.1/C03) `{ label, address, lat, lng }` |
+| `POST /savers/locations/last-known` | consented foreground location for nearby notifications |
+| `GET /savers/savings?period=` | C13: `{ savers: { moneySavedMinor, retailValueMinor, spentMinor, purchases, weekly[], byKind{bags, items}, recent[] }, cooking: { potentialSavedMinor, meals } }` |
+
+## H. sv1 internal
+- `POST /api/internal/savers/events` (svforb HMAC; §F).
+
+## I. Error codes
+`SAVERS_NOT_ACTIVATED`, `SAVERS_MODULE_OFF`, `SAVERS_MARKET_NOT_LIVE`, `SAVERS_PAYOUT_NOT_READY`,
+`SAVERS_VIEW_ONLY`, `SAVERS_FORBIDDEN_SITE` (as 404), `SAVERS_INVALID_PRICE`, `SAVERS_DISCOUNT_TOO_LOW`,
+`SAVERS_INVALID_QUANTITY`, `SAVERS_INVALID_WINDOW`, `SAVERS_WINDOW_AFTER_USE_BY`, `SAVERS_DECLARATION_REQUIRED`,
+`SAVERS_QTY_BELOW_COMMITTED`, `SAVERS_VERSION_CONFLICT`, `SAVERS_LISTING_NOT_AVAILABLE`, `SAVERS_INSUFFICIENT_STOCK`,
+`SAVERS_PURCHASE_LIMIT`, `SAVERS_PRICE_CHANGED`, `SAVERS_TERMS_REQUIRED`, `SAVERS_INCOMPATIBLE_LINES`,
+`SAVERS_DELIVERY_NOT_SUPPORTED`, `SAVERS_PAYMENT_FAILED`, `SAVERS_RESERVATION_EXPIRED`, `SAVERS_IDEMPOTENCY_CONFLICT`,
+`SAVERS_NOT_IN_WINDOW`, `SAVERS_ALREADY_COLLECTED`, `SAVERS_ORDER_CANCELLED`, `SAVERS_ORDER_REFUNDED`,
+`SAVERS_NO_SHOW_FINAL`, `SAVERS_NOT_AUTHORISED_COLLECTOR`, `SAVERS_CODE_INVALID`, `SAVERS_CODE_WRONG_SITE`,
+`SAVERS_CODE_LOCKED`, `SAVERS_CANCEL_TOO_LATE`, `SAVERS_INVITE_INVALID`, `SAVERS_INVITE_EXPIRED`,
+`SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
+`SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
+`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
+
+## J. Socket (svforb `/savers` namespace)
+Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits
+`order.created` (S7), `order.cancelled` (S9), `order.collected` `{ orderId, shortRef, lines, collectedAt, method }`
+(S8), `order.no_show` (S8), `listing.updated { listingId, sold, reserved, remaining, status }` (every stock change,
+via `ListingsService.onRemainingChanged`).
