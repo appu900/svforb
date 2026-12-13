@@ -25,6 +25,7 @@
     "test:savers:e2e": "jest -c test/jest-e2e-savers.json --runInBand --passWithNoTests",
     "savers:dev-fixtures": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/savers-dev-fixtures.ts",
     "savers:seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-savers.ts",
+    "savers:contract:write": "npm run test:db:assert && ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/savers-contract-write.ts",
     "test:db:seed-savers": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-savers.ts",
     "dev:fixtures": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/dev-fixtures.ts",
     "backfill:multi-hq-sites": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/backfill-multi-charity-hq-sites.ts",
@@ -68,7 +69,8 @@
     "prisma": "^7.6.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "stripe": "^22.3.2"
+    "stripe": "^22.3.2",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",

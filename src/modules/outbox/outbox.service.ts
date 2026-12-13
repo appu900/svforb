@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { OutboxEvent, Prisma } from '@prisma/client';
+import { OutboxQueue } from './outbox.queue';
 
 export interface OutboxEventInput {
   /** CONTRACT §F type, e.g. `savers.listing.published` */
@@ -16,17 +17,21 @@ export const OUTBOX_EVENT_VERSION = 1;
 
 /**
  * Transactional outbox (ARCHITECTURE §3): events are inserted in the same transaction as the change they describe,
- * so they exist exactly when the change committed. S6's dispatcher delivers PENDING rows to sv1; until it is
- * deployed rows simply accumulate.
+ * so they exist exactly when the change committed. S6's dispatcher (OutboxDispatcher) delivers them to sv1; each
+ * insert also nudges it so events go out within a second rather than at the next 5 s tick.
  */
 @Injectable()
 export class OutboxService {
+  constructor(@Optional() private readonly queue?: OutboxQueue) {}
+
   async add(tx: Prisma.TransactionClient, event: OutboxEventInput): Promise<OutboxEvent> {
-    return tx.outboxEvent.create({
+    const row = await tx.outboxEvent.create({
       data: {
         type: event.type,
         aggregateType: event.aggregateType,
         aggregateId: event.aggregateId,
+        // Due from the app's clock (SaversClock, which callers use for occurredAt), not the database's.
+        nextAttemptAt: event.occurredAt,
         payload: {
           type: event.type,
           occurredAt: event.occurredAt.toISOString(),
@@ -35,5 +40,8 @@ export class OutboxService {
         } as Prisma.InputJsonValue,
       },
     });
+    // Delayed a little: the row is only visible once the caller's transaction commits.
+    this.queue?.nudge();
+    return row;
   }
 }

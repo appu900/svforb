@@ -7,6 +7,7 @@ import { SAVERS_TERMS_VERSION } from '../../src/modules/savers/activation/activa
 import { ListingsService } from '../../src/modules/savers/listings/listings.service';
 import { createOrganisation, createSite, createUser, truncateSavers, truncateTables } from '../utils/db';
 import { createSaversApp, EnterpriseRole, OrgType, SaversTestApp, SiteRole } from './utils/savers-app';
+import { recordFixture } from './utils/contract-fixtures';
 
 /** Monday 30 Nov 2026, 11:00 in Melbourne (AEDT, +11). */
 const NOW = new Date('2026-11-30T00:00:00Z');
@@ -148,6 +149,8 @@ describe('S5 listings over HTTP (local test DB)', () => {
       .expect(200);
     // fee 450 × 1.75% + 30 = 37.875 → 38; (450 − 37.875) × 80% = 329.7 → 330
     expect(res.body).toEqual({ savingMinor: 450, savingPct: 50, estimatedBusinessShareMinor: 330, commissionBps: 2000, estimatedFeeMinor: 38 });
+    recordFixture('business/listings-estimate.json', { siteId: '<siteId>', kind: 'ITEM', referencePriceMinor: 900, saverPriceMinor: 450 }, 'request');
+    recordFixture('business/listings-estimate.json', res.body, 'response200');
     expect(await t.prisma.saversListing.count()).toBe(0);
   });
 
@@ -262,8 +265,10 @@ describe('S5 listings over HTTP (local test DB)', () => {
   describe('publish (R-LST-07, R-LST-10)', () => {
     it('LIVE now: declaration, location, outbox savers.listing.published, scheduled jobs, socket emit', async () => {
       const d = await draft();
+      recordFixture('business/listing.json', d, 'create201Draft');
       const res = await publish(d.id).expect(200);
       expect(res.body).toMatchObject({ status: 'LIVE', derivedStatus: 'LIVE', version: 1, publishedAt: NOW.toISOString() });
+      recordFixture('business/listing.json', res.body, 'publish200Live');
 
       const row = await t.prisma.saversListing.findUniqueOrThrow({ where: { publicId: d.id } });
       const decl = await t.prisma.listingDeclaration.findMany({ where: { listingId: row.id } });
@@ -280,7 +285,7 @@ describe('S5 listings over HTTP (local test DB)', () => {
         version: 1,
         data: {
           listingId: d.id,
-          siteRef: String(mel),
+          siteRef: `site_${mel}`,
           orgId,
           lat: -37.81,
           lng: 144.96,
@@ -378,6 +383,7 @@ describe('S5 listings over HTTP (local test DB)', () => {
         (await http().get(`/api/v1/savers/listings?siteId=${mel}&tab=${name}${extra}`).set(as(owner)).expect(200)).body;
 
       const active = await tab('ACTIVE', '&pageSize=1');
+      recordFixture('business/listings-list.json', active, 'response200Active');
       expect(active.pagination).toEqual({ page: 1, pageSize: 1, total: 2, totalPages: 2 });
       expect([a.id, b.id]).toContain(active.rows[0].id);
       expect((await tab('SCHEDULED')).rows.map((r: { id: string }) => r.id)).toEqual([s.id]);
@@ -415,6 +421,7 @@ describe('S5 listings over HTTP (local test DB)', () => {
       const l = await live();
       const res = await patch(l.id, { version: 1, saverPriceMinor: 400, quantityTotal: 12 }).expect(200);
       expect(res.body).toMatchObject({ saverPriceMinor: 400, quantityTotal: 12, remaining: 12, version: 2 });
+      recordFixture('business/listing.json', res.body, 'patch200Published');
       await patch(l.id, { version: 2, name: 'Renamed' }).expect(400);
       expect((await patch(l.id, { version: 2, saverPriceMinor: 900 }).expect(400)).body.code).toBe('SAVERS_INVALID_PRICE');
       const events = await t.prisma.listingEvent.findMany({ where: { type: 'UPDATED' } });

@@ -7,6 +7,7 @@ import { MarketSettingsService } from '../../src/modules/marketplace-core/market
 import { StockService } from '../../src/modules/savers/stock/stock.service';
 import { createOrganisation, createSite, createUser, truncateSavers, truncateTables } from '../utils/db';
 import { createSaversApp, EnterpriseRole, OrgType, SaversTestApp, SiteRole } from './utils/savers-app';
+import { recordFixture } from './utils/contract-fixtures';
 
 const NOW = new Date('2026-12-13T03:00:00Z');
 
@@ -146,6 +147,7 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
     it('list rows have the CONTRACT B.2 shape and a cuid publicId; detail adds the SPEC §5.1 fields and stock', async () => {
       const { pot } = await seedThree();
       const res = await list(owner, '?kind=ITEM&q=yoghurt').expect(200);
+      recordFixture('business/products-list.json', res.body, 'response200');
       expect(res.body.pagination).toEqual({ page: 1, pageSize: 25, total: 1, totalPages: 1 });
       expect(res.body.rows[0]).toEqual({
         id: pot.id,
@@ -270,6 +272,7 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
       const expected = { siteId: siteA, onHandUnits: 36, listedSavers: 6, listedSellMore: 24, offeredConnect: 0, notListed: 6, onHandKg: 6.12 };
       const byOwner = await http().get(`/api/v1/savers/products/${pot.id}?siteId=${siteA}`).set(as(owner)).expect(200);
       expect(byOwner.body.stock).toEqual(expected);
+      recordFixture('business/product.json', byOwner.body, 'response200');
       // Staff at A: the token's site is the default for a shared product.
       const byStaff = await http().get(`/api/v1/savers/products/${pot.id}`).set(as(staffA)).expect(200);
       expect(byStaff.body.stock).toEqual(expected);
@@ -334,6 +337,7 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
 
     it('GET /savers/taxonomy: categories, food types, storage, AU allergens (upper-case keys), dietary, no standard images yet', async () => {
       const res = await http().get(`/api/v1/savers/taxonomy?siteId=${siteA}`).set(as(staffA)).expect(200);
+      recordFixture('business/taxonomy.json', res.body, 'response200');
       expect(res.body.categories).toHaveLength(9);
       expect(res.body.categories[0]).toEqual({ key: 'SANDWICHES_WRAPS', label: 'Sandwiches & Wraps' });
       expect(res.body.foodTypes).toEqual(['READY_TO_EAT', 'INGREDIENT', 'MIXED']);

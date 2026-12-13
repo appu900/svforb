@@ -19,6 +19,8 @@ export const SAVERS_ERROR = {
   DECLARATION_REQUIRED: 'SAVERS_DECLARATION_REQUIRED',
   QTY_BELOW_COMMITTED: 'SAVERS_QTY_BELOW_COMMITTED',
   VERSION_CONFLICT: 'SAVERS_VERSION_CONFLICT',
+  LISTING_NOT_AVAILABLE: 'SAVERS_LISTING_NOT_AVAILABLE',
+  INTERNAL_AUTH_INVALID: 'INTERNAL_AUTH_INVALID',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -157,4 +159,14 @@ export function versionConflict(details?: Record<string, unknown>): SaversExcept
     'This listing was changed by someone else. Reload and try again.',
     details,
   );
+}
+
+/** R-DSC-04: the offer is unknown, not live, sold out, or its market is not live ("This offer is no longer available"). */
+export function listingNotAvailable(): SaversException {
+  return new SaversException(HttpStatus.NOT_FOUND, SAVERS_ERROR.LISTING_NOT_AVAILABLE, 'This offer is no longer available.');
+}
+
+/** E17: any internal (HMAC) request that fails authentication. One answer for every cause, so nothing leaks. */
+export function internalAuthInvalid(): SaversException {
+  return new SaversException(HttpStatus.UNAUTHORIZED, SAVERS_ERROR.INTERNAL_AUTH_INVALID, 'Invalid internal request.');
 }

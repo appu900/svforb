@@ -40,6 +40,8 @@ export const SAVERS_TABLES: readonly string[] = [
   'listing_declarations',
   'savers_listings',
   'outbox_events',
+  // S6
+  'consumers',
 ];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;

@@ -28,6 +28,7 @@ import { MarketSettings } from '../../marketplace-core/markets/market.types';
 import { estimateBusinessShare } from '../../marketplace-core/money/allocation';
 import { roundHalfUp } from '../../marketplace-core/money/round';
 import { OutboxService } from '../../outbox/outbox.service';
+import { toSiteRef } from '../site-ref';
 import { SAVERS_TERMS_VERSION } from '../activation/activation.constants';
 import { ActivationService } from '../activation/activation.service';
 import { ProductAccessPolicy, ProductCaller } from '../products/product-access';
@@ -911,7 +912,7 @@ export class ListingsService {
     ]);
     return {
       listingId: l.publicId,
-      siteRef: String(l.siteId),
+      siteRef: toSiteRef(l.siteId),
       orgId: l.organisationId,
       lat: site.latitude,
       lng: site.longitude,

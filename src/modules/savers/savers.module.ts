@@ -28,12 +28,14 @@ import { ListingsQueue } from './listings/listings.queue';
 import { ListingsService } from './listings/listings.service';
 import { ListingsWorker } from './listings/listings.worker';
 import { NoopSaversRealtime, SAVERS_REALTIME } from './realtime/savers-realtime';
+import { DiscoveryService } from './discovery/discovery.service';
+import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
 
 /**
  * Saveful Savers HTTP layer. Every route sits behind SaversEnabledGuard (404 while SAVERS_ENABLED is off).
  * PB3: modules & prices (D06/D07). S3: My Products, taxonomy, StockService. S4: activation (B00), saved business
  * payment method; payments (provider, webhooks) live in PaymentsModule. S5: listings, lifecycle queue
- * (`savers-listings`), outbox writer. Later: orders, collections…
+ * (`savers-listings`), outbox writer. S6: discovery (served by InternalApiModule), outbox replay. Later: orders, collections…
  *
  * EnterpriseScopeService is provided here directly (it only needs Prisma) rather than importing
  * EnterpriseModule, which would pull in its queues and controllers.
@@ -49,6 +51,7 @@ import { NoopSaversRealtime, SAVERS_REALTIME } from './realtime/savers-realtime'
     SaversStripeReturnController,
     SaversBusinessPaymentMethodController,
     SaversListingsController,
+    SaversOutboxAdminController,
   ],
   providers: [
     SaversClock,
@@ -67,7 +70,8 @@ import { NoopSaversRealtime, SAVERS_REALTIME } from './realtime/savers-realtime'
     ListingsService,
     ListingLifecycleService,
     ListingsWorker,
+    DiscoveryService,
   ],
-  exports: [StockService, ListingsService],
+  exports: [StockService, ListingsService, SaversClock, DiscoveryService],
 })
 export class SaversModule {}

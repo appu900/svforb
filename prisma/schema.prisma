@@ -3440,3 +3440,22 @@ model OutboxEvent {
   @@index([aggregateType, aggregateId])
   @@map("outbox_events")
 }
+
+/// S6: a sv1 consumer as svforb knows them (R-SEC-01): no email, phone or address. Upserted by InternalHmacGuard
+/// from `X-Saveful-Consumer` on every consumer-scoped internal call.
+model Consumer {
+  id                 Int       @id @default(autoincrement())
+  /// "usr_" + sv1 user ObjectId (ARCHITECTURE §4); used everywhere a consumer is referenced
+  consumerRef        String    @unique
+  /// First name only (`X-Saveful-Consumer-Name`), shown on gifts
+  displayName        String?
+  /// Payment provider customer id (S7)
+  providerCustomerId String?
+  noShowCount90d     Int       @default(0)
+  flaggedAt          DateTime? @db.Timestamptz(3)
+  anonymisedAt       DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@map("consumers")
+}

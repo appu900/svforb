@@ -11,6 +11,7 @@ import { SAVERS_TERMS_VERSION } from '../../src/modules/savers/activation/activa
 import { ACTIVATION_AUDIT_ACTION } from '../../src/modules/savers/activation/activation.service';
 import { createOrganisation, createSite, createUser, truncateSavers, truncateTables } from '../utils/db';
 import { createSaversApp, EnterpriseRole, OrgType, SaversTestApp, SiteRole } from './utils/savers-app';
+import { recordFixture } from './utils/contract-fixtures';
 
 const NOW = new Date('2026-12-13T03:00:00Z');
 /** ATO's published example ABN (valid checksum). */
@@ -147,6 +148,7 @@ describe('S4 activation (B00), payouts and webhooks over HTTP (local test DB)', 
   describe('checklist (GET /savers/activation)', () => {
     it('a fresh business: NOT_STARTED, market and commission, $10 → $7.60, nothing to activate yet', async () => {
       const res = await getActivation().expect(200);
+      recordFixture('business/activation.json', res.body, 'response200NotStarted');
       expect(res.body).toEqual({
         status: 'NOT_STARTED',
         market: {
@@ -278,6 +280,7 @@ describe('S4 activation (B00), payouts and webhooks over HTTP (local test DB)', 
   describe('payout account (Stripe Connect via the fake provider)', () => {
     it('payout-link creates one account per organisation and returns a link through our https redirect', async () => {
       const first = await payoutLink('APP').expect(200);
+      recordFixture('business/activation-payout-link.json', first.body, 'response200');
       const second = await payoutLink('PORTAL').expect(200);
       expect(await t.prisma.payoutAccount.count()).toBe(1);
       expect(t.payments.accounts.size).toBe(1);
@@ -404,6 +407,7 @@ describe('S4 activation (B00), payouts and webhooks over HTTP (local test DB)', 
 
       const res = await activate().expect(200);
       expect(res.body).toMatchObject({ status: 'ACTIVE', acceptedTermsVersion: SAVERS_TERMS_VERSION, canActivate: false });
+      recordFixture('business/activation.json', res.body, 'response200Active');
 
       const row = await t.prisma.saversActivation.findUniqueOrThrow({ where: { organisationId: orgId } });
       expect(row).toMatchObject({
@@ -520,6 +524,7 @@ describe('S4 activation (B00), payouts and webhooks over HTTP (local test DB)', 
     it('setup → webhook → saved card; a new card replaces and detaches the old one; delete removes it', async () => {
       const res = await setup().expect(200);
       expect(res.body.clientSecret).toMatch(/^seti_fake_\d+_secret_fake$/);
+      recordFixture('business/business-payment-method.json', res.body, 'setup200');
       const row = await t.prisma.businessPaymentMethod.findUniqueOrThrow({ where: { organisationId: orgId } });
       expect(row.providerCustomerId).toMatch(/^cus_fake_/);
       await setup().expect(200);
@@ -528,7 +533,9 @@ describe('S4 activation (B00), payouts and webhooks over HTTP (local test DB)', 
 
       t.payments.fakeAddCard({ paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2030 });
       await card('pm_1', '4242', undefined, undefined, row.providerCustomerId).expect(200);
-      expect((await http().get('/api/v1/savers/business-payment-method').set(as(owner)).expect(200)).body).toEqual({
+      const saved = await http().get('/api/v1/savers/business-payment-method').set(as(owner)).expect(200);
+      recordFixture('business/business-payment-method.json', saved.body, 'response200');
+      expect(saved.body).toEqual({
         brand: 'visa',
         last4: '4242',
         expMonth: 12,

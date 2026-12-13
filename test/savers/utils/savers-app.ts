@@ -2,7 +2,8 @@
  * Boots a small Nest app around the real Savers HTTP layer for *.e2e-spec.ts:
  * real JWT strategy, ValidationPipe (as main.ts), subscription write gate, HTTP cache, Prisma on the test DB,
  * Redis DB 5, a fake S3 presigner, the fake payment provider with webhook jobs run inline, a recording notifier, recording
- * listing scheduler and socket emitter. Skips the rest of AppModule (firebase, queues, Stripe), which Savers routes do not need.
+ * listing scheduler and socket emitter, the internal (HMAC) API, and a recording outbox nudger with no outbox worker
+ * (specs drive OutboxDispatcher themselves). Skips the rest of AppModule (firebase, queues, Stripe), which Savers routes do not need.
  * Only ever run under test/setup-env.ts, which refuses any non-test DATABASE_URL.
  */
 import { Global, INestApplication, Module, ValidationPipe } from '@nestjs/common';
@@ -37,6 +38,9 @@ import {
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
 import { ListingsQueue, ScheduleInput } from '../../../src/modules/savers/listings/listings.queue';
 import { ListingUpdatedEvent, SAVERS_REALTIME, SaversRealtime } from '../../../src/modules/savers/realtime/savers-realtime';
+import { InternalApiModule } from '../../../src/modules/internal-api/internal-api.module';
+import { OutboxQueue } from '../../../src/modules/outbox/outbox.queue';
+import { OutboxWorker } from '../../../src/modules/outbox/outbox.worker';
 
 /** SubscriptionsModule without its controller, notification and auth dependencies. */
 @Global()
@@ -113,6 +117,14 @@ export class RecordingRealtime implements SaversRealtime {
   }
 }
 
+/** Counts dispatcher nudges instead of adding BullMQ jobs. */
+export class RecordingOutboxQueue {
+  nudges = 0;
+  nudge(): void {
+    this.nudges++;
+  }
+}
+
 export interface SaversTestApp {
   app: INestApplication;
   prisma: PrismaService;
@@ -123,6 +135,7 @@ export interface SaversTestApp {
   queue: InlinePaymentsQueue;
   listingsQueue: RecordingListingsQueue;
   realtime: RecordingRealtime;
+  outboxQueue: RecordingOutboxQueue;
   token(payload: Partial<Jwtpayload> & { sub: number }): string;
   close(): Promise<void>;
 }
@@ -136,6 +149,7 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
   const queue = new InlinePaymentsQueue();
   const listingsQueue = new RecordingListingsQueue();
   const realtime = new RecordingRealtime();
+  const outboxQueue = new RecordingOutboxQueue();
   const moduleRef = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
@@ -147,6 +161,7 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
       PassportModule,
       TestSubscriptionsModule,
       SaversModule,
+      InternalApiModule,
     ],
     providers: [JwtStrategy],
   })
@@ -166,6 +181,11 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     .useValue(listingsQueue)
     .overrideProvider(SAVERS_REALTIME)
     .useValue(realtime)
+    .overrideProvider(OutboxQueue)
+    .useValue(outboxQueue)
+    // No BullMQ worker: a 5 s tick must not race the specs that run the dispatcher.
+    .overrideProvider(OutboxWorker)
+    .useValue({})
     .compile();
 
   const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
@@ -188,6 +208,7 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     queue,
     listingsQueue,
     realtime,
+    outboxQueue,
     token: (payload) =>
       jwt.sign({ email: 'e2e@example.test', platformRole: PlatformRole.ORG_USER, ...payload }, { expiresIn: '1h' }),
     close: async () => {
