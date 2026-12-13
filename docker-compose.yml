@@ -2,7 +2,10 @@ version: "3.9"
 
 services:
   postgres:
-    image: postgres:17
+    # PostGIS is required by the migrations (geography columns, ST_* functions).
+    # The image is amd64-only; on Apple Silicon Docker Desktop emulates it.
+    image: postgis/postgis:17-3.5
+    platform: linux/amd64
     container_name: postgres-db
     restart: unless-stopped
 
@@ -22,6 +25,58 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Throwaway database for integration/e2e tests (npm run test:db:reset).
+  # Data lives in tmpfs, so it is gone when the container stops.
+  postgres-test:
+    image: postgis/postgis:17-3.5
+    platform: linux/amd64
+    container_name: svforb-postgres-test
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: svforb_test
+    # SSL on with the image's self-signed cert: the app's pg pool always connects over TLS
+    # (src/infra/prisma/create-pg-pool.ts), so the test DB must accept TLS too.
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem
+      - -c
+      - ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+      - -c
+      - fsync=off
+    ports:
+      - "5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d svforb_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # svforb tests use Redis DB 5 (redis://localhost:6379/5).
+  redis:
+    image: redis:7
+    container_name: svforb-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  # Optional: forwards Stripe test-mode webhooks to the local API.
+  #   STRIPE_API_KEY=sk_test_... docker compose --profile stripe up stripe-cli
+  stripe-cli:
+    image: stripe/stripe-cli
+    profiles: ["stripe"]
+    environment:
+      STRIPE_API_KEY: ${STRIPE_API_KEY:-}
+    command: listen --forward-to host.docker.internal:3000/api/v1/payments/webhook/stripe
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 volumes:
   postgres_data:

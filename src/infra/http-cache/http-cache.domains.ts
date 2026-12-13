@@ -6,7 +6,7 @@
  * Domains are deliberately coarse. Over-invalidating costs a cache miss;
  * under-invalidating serves wrong data, so when in doubt a write reaches wider.
  */
-export const CACHE_DOMAINS = ['identity', 'structure', 'billing', 'activity'] as const;
+export const CACHE_DOMAINS = ['identity', 'structure', 'billing', 'activity', 'savers'] as const;
 export type CacheDomain = (typeof CACHE_DOMAINS)[number];
 
 /**
@@ -54,7 +54,20 @@ const PREFIX_DOMAINS: Record<string, CacheDomain> = {
   'impact': 'activity',
   'enterprise/reports': 'activity',
   'notifications': 'activity',
+
+  // Saveful Savers. Reads are cached here; money and stock routes add @NoCache().
+  // `/internal` (sv1, HMAC) is never cached (see NO_CACHE_PREFIXES); its writes
+  // still invalidate `savers` rather than every domain.
+  'savers': 'savers',
+  'admin/savers': 'savers',
+  'internal': 'savers',
 };
+
+/**
+ * Route prefixes whose GETs are never cached, whatever the handler says.
+ * Server-to-server reads must always see live state.
+ */
+const NO_CACHE_PREFIXES = ['internal'];
 
 /**
  * What a write in each domain can make stale. Structure feeds the reports and
@@ -65,6 +78,7 @@ export const INVALIDATES: Record<CacheDomain, CacheDomain[]> = {
   structure: ['structure', 'identity', 'activity'],
   billing: ['billing', 'identity'],
   activity: ['activity'],
+  savers: ['savers'],
 };
 
 /** Seconds a cached response lives if no write invalidates it first. */
@@ -74,6 +88,8 @@ export const DOMAIN_TTL_SECONDS: Record<CacheDomain, number> = {
   billing: 300,
   // Background jobs expire listings and claims without an HTTP write.
   activity: 60,
+  // Stock and listing status change from background jobs (expiry, reservations).
+  savers: 60,
 };
 
 const PREFIXES = Object.keys(PREFIX_DOMAINS).sort((a, b) => b.length - a.length);
@@ -82,4 +98,10 @@ export function domainForPath(path: string): CacheDomain | null {
   const route = path.replace(/^\/+/, '').replace(/^api\/v1\/?/, '');
   const prefix = PREFIXES.find((p) => route === p || route.startsWith(`${p}/`));
   return prefix ? PREFIX_DOMAINS[prefix] : null;
+}
+
+/** True for routes under a NO_CACHE_PREFIXES prefix. */
+export function isNoCachePath(path: string): boolean {
+  const route = path.replace(/^\/+/, '').replace(/^api\/v1\/?/, '');
+  return NO_CACHE_PREFIXES.some((p) => route === p || route.startsWith(`${p}/`));
 }

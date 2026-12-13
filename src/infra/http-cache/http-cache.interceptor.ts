@@ -14,6 +14,7 @@ import {
   DOMAIN_TTL_SECONDS,
   INVALIDATES,
   domainForPath,
+  isNoCachePath,
 } from './http-cache.domains';
 import { HttpCacheService } from './http-cache.service';
 
@@ -65,7 +66,7 @@ export class HttpCacheInterceptor implements NestInterceptor {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (noCache) return next.handle();
+    if (noCache || isNoCachePath(request.path)) return next.handle();
 
     const version = await this.cache.version(domain);
     if (version === null) return next.handle();
