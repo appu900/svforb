@@ -56,6 +56,7 @@ import {
   OrderCancelledNotice,
   WindowStartingNotice,
   SaversBusinessNotifier,
+  StatementDelivery,
   StatementReadyNotice,
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
@@ -122,6 +123,14 @@ export class FakeS3Service {
   /** S11c issue photos: a fake 15-minute read link. */
   createPresignedGet(key: string): Promise<string> {
     return Promise.resolve(`https://test-bucket.s3.test.amazonaws.com/${key}?X-Amz-Signature=get`);
+  }
+  /** Account deletion removes issue photos; set `deleteFails` to make the next deletes throw. */
+  deleted: string[] = [];
+  deleteFails = false;
+  deleteKey(key: string): Promise<void> {
+    if (this.deleteFails) return Promise.reject(new Error('AccessDenied'));
+    this.deleted.push(key);
+    return Promise.resolve();
   }
 }
 
@@ -201,10 +210,10 @@ export class RecordingNotifier implements SaversBusinessNotifier {
   /** S13: statements "emailed"; set `statementFails` to make the next sends fail. */
   statements: StatementReadyNotice[] = [];
   statementFails = false;
-  statementReady(n: StatementReadyNotice): Promise<boolean> {
-    if (this.statementFails) return Promise.resolve(false);
+  statementReady(n: StatementReadyNotice, alreadySent: readonly string[]): Promise<StatementDelivery> {
+    if (this.statementFails) return Promise.resolve({ sentTo: [], complete: false });
     this.statements.push(n);
-    return Promise.resolve(true);
+    return Promise.resolve({ sentTo: alreadySent.length ? [] : ['admin@test.local'], complete: true });
   }
 }
 

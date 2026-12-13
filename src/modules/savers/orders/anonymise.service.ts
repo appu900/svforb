@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Consumer, OrderActorType, OrderRefundState, SaversOrderStatus } from '@prisma/client';
+import { S3Service } from '../../../uploads/s3/s3.service';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { SaversClock } from '../savers-clock';
 import { SaversException } from '../savers.errors';
@@ -7,6 +8,9 @@ import { ConsumerCardsService } from './consumer-cards.service';
 import { InviteService } from './invite.service';
 import { cancelCutoffAt, OrderCancellationService } from './order-cancellation.service';
 import { ORDER_EVENT } from './orders.constants';
+
+/** What a deleted account's issue text becomes (the column is required). */
+export const ISSUE_DETAILS_REMOVED = '[Removed: the customer deleted their account]';
 
 /** OrderEvent actorRef of everything done because the account was deleted. */
 export const ACCOUNT_DELETION_ACTOR = 'account-deletion';
@@ -35,6 +39,7 @@ export class AnonymiseService {
     private readonly invites: InviteService,
     private readonly cards: ConsumerCardsService,
     private readonly cancellation: OrderCancellationService,
+    private readonly s3: S3Service,
   ) {}
 
   async anonymise(consumer: Consumer): Promise<AnonymiseResult> {
@@ -63,6 +68,7 @@ export class AnonymiseService {
       where: { purchaserId: consumer.id, status: SaversOrderStatus.CANCELLED_BY_CONSUMER },
       data: { cancelReason: null },
     });
+    await this.redactIssues(consumer.id);
     const done = await this.prisma.consumer.update({
       where: { id: consumer.id },
       data: { displayName: null, providerCustomerId: null, anonymisedAt: now },
@@ -70,6 +76,28 @@ export class AnonymiseService {
     const result = await this.result(consumer.id, done.anonymisedAt as Date);
     this.logger.log(JSON.stringify({ msg: 'savers consumer anonymised', consumerId: consumer.id, cancelledOrders: result.cancelledOrders }));
     return result;
+  }
+
+  /**
+   * Support issues (decided after S11c): reason, status, refund and the business's reply stay (accounting, R-ORD-35
+   * flags); the consumer's own words and photos go. Photos are deleted from S3 first; a failed delete is logged with
+   * its key for removal by hand and never blocks the account deletion. Safe to repeat.
+   */
+  private async redactIssues(consumerId: number): Promise<void> {
+    const issues = await this.prisma.supportIssue.findMany({
+      where: { consumerId, OR: [{ details: { not: ISSUE_DETAILS_REMOVED } }, { photoKeys: { isEmpty: false } }] },
+      select: { id: true, photoKeys: true },
+    });
+    for (const issue of issues) {
+      for (const key of issue.photoKeys) {
+        try {
+          await this.s3.deleteKey(key);
+        } catch (err) {
+          this.logger.error(JSON.stringify({ msg: 'savers anonymise: issue photo not deleted', issueId: issue.id, key, error: (err as Error).message }));
+        }
+      }
+      await this.prisma.supportIssue.update({ where: { id: issue.id }, data: { details: ISSUE_DETAILS_REMOVED, photoKeys: [] } });
+    }
   }
 
   private async result(consumerId: number, anonymisedAt: Date): Promise<AnonymiseResult> {

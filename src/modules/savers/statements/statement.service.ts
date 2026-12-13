@@ -161,30 +161,39 @@ export class StatementService {
     let emailed = 0;
     for (const s of pending) {
       const totals = s.totalsJson as unknown as StatementTotals;
-      const ok = await this.notifier
-        .statementReady({
-          organisationId: s.organisationId,
-          statementId: s.publicId,
-          period: s.period,
-          currency: s.currency,
-          netMinor: totals.netMinor,
-          grossMinor: totals.grossMinor,
-          feesMinor: totals.feesMinor,
-          commissionMinor: totals.commissionMinor,
-          refundsMinor: totals.refundsMinor,
-          donatedBySavefulMinor: totals.donatedBySavefulMinor,
-          donationRecipientName: totals.donationRecipientName,
-          csv: this.csvOf(s),
-          filename: this.filenameOf(s),
-        })
+      const delivery = await this.notifier
+        .statementReady(
+          {
+            organisationId: s.organisationId,
+            statementId: s.publicId,
+            period: s.period,
+            currency: s.currency,
+            netMinor: totals.netMinor,
+            grossMinor: totals.grossMinor,
+            feesMinor: totals.feesMinor,
+            commissionMinor: totals.commissionMinor,
+            refundsMinor: totals.refundsMinor,
+            donatedBySavefulMinor: totals.donatedBySavefulMinor,
+            donationRecipientName: totals.donationRecipientName,
+            csv: this.csvOf(s),
+            filename: this.filenameOf(s),
+          },
+          s.emailedTo,
+        )
         .catch((err: Error) => {
           this.logger.warn(`Savers statement ${s.publicId} email failed: ${err.message}`);
-          return false;
+          return { sentTo: [] as string[], complete: false };
         });
-      if (ok) {
-        await this.prisma.saversStatement.updateMany({ where: { id: s.id, emailedAt: null }, data: { emailedAt: this.clock.now() } });
-        emailed++;
+      if (delivery.sentTo.length || delivery.complete) {
+        await this.prisma.saversStatement.updateMany({
+          where: { id: s.id, emailedAt: null },
+          data: {
+            emailedTo: [...new Set([...s.emailedTo, ...delivery.sentTo])],
+            ...(delivery.complete ? { emailedAt: this.clock.now() } : {}),
+          },
+        });
       }
+      if (delivery.complete) emailed++;
     }
     return emailed;
   }

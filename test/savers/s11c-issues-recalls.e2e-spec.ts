@@ -29,6 +29,7 @@ import { createOrganisation, createSite, createUser, truncateSavers, truncateTab
 import { recordFixture } from './utils/contract-fixtures';
 import { internalHeaders } from './utils/internal-sign';
 import { insertListing } from './utils/listing-factory';
+import { ISSUE_DETAILS_REMOVED } from '../../src/modules/savers/orders/anonymise.service';
 import { createSaversApp, SaversTestApp } from './utils/savers-app';
 
 /** Monday 30 Nov 2026, 11:00 in Melbourne; the listing's window is 15:00–17:00 local (04:00–06:00Z). */
@@ -316,5 +317,34 @@ describe('S11c issues, flags and recalls over HTTP (local test DB)', () => {
     expect((await http().get('/api/v1/savers/issues').set(as(siteAdmin)).expect(200)).body.rows).toHaveLength(1);
     await http().post(`/api/v1/savers/issues/${issue}/reply`).set(as(siteAdmin)).send({ message: 'Checking.' }).expect(200);
     expect((await http().post('/api/v1/savers/recalls').set(as(siteAdmin)).send(recall).expect(200)).body).toMatchObject({ affectedOrders: 1, removedListings: 1, cancelledOrders: 1 });
+  });
+  it('account deletion: the issue keeps reason, status and reply; the customer text and photos go (S3 objects deleted)', async () => {
+    const listing = await bag(10);
+    const order = await paidOrder(listing.publicId, BUYER, 1);
+    const upload = (await internal('POST', '/api/v1/internal/savers/uploads/presign', { contentType: 'image/jpeg' }, BUYER).expect(200)).body.uploadId as string;
+    const created = await report(order.publicId, BUYER, { details: 'My name is Sam Smith, call 0400 000 000', photoUploadIds: [upload] }).expect(200);
+    t.s3.deleted = [];
+
+    // A failed S3 delete never blocks the deletion; the key is logged for removal by hand.
+    t.s3.deleteFails = true;
+    const first = await internal('POST', '/api/v1/internal/savers/consumers/anonymise', undefined, BUYER).expect(200);
+    t.s3.deleteFails = false;
+    const issue = await t.prisma.supportIssue.findUniqueOrThrow({ where: { publicId: created.body.id } });
+    expect(issue).toMatchObject({ reason: 'MISSING_ITEMS', status: 'OPEN', details: ISSUE_DETAILS_REMOVED, photoKeys: [] });
+    // The business still sees the issue, without the customer's words.
+    const list = await http().get('/api/v1/savers/issues?status=OPEN').set(as(owner)).expect(200);
+    expect(list.body.rows[0]).toMatchObject({ id: created.body.id, details: ISSUE_DETAILS_REMOVED, photoUrls: [] });
+
+    // A repeat changes nothing and deletes nothing more.
+    const again = await internal('POST', '/api/v1/internal/savers/consumers/anonymise', undefined, BUYER).expect(200);
+    expect(again.body).toEqual(first.body);
+    expect(t.s3.deleted).toEqual([]);
+
+    // With S3 working, a second account's photos are deleted.
+    const other = await paidOrder(listing.publicId, OTHER, 1);
+    const otherUpload = (await internal('POST', '/api/v1/internal/savers/uploads/presign', { contentType: 'image/png' }, OTHER).expect(200)).body.uploadId as string;
+    await report(other.publicId, OTHER, { photoUploadIds: [otherUpload] }).expect(200);
+    await internal('POST', '/api/v1/internal/savers/consumers/anonymise', undefined, OTHER).expect(200);
+    expect(t.s3.deleted).toEqual([otherUpload]);
   });
 });

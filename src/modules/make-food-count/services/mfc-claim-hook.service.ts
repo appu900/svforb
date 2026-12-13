@@ -55,4 +55,38 @@ export class MfcClaimHookService {
       );
     }
   }
+
+  /**
+   * Repair sweep (Savers S13 follow-up): ClaimsService calls the hook when a charity marks a claim collected, but a
+   * claim can also become COLLECTED through driver pickups, Consolidated completion and the claims-list heal, which
+   * do not call it. Records the missing CLAIM_COLLECTED events for claims collected in the last `days` days (at least
+   * 10 minutes ago, so it never races the direct call). Idempotent: a record that already has the event for this
+   * claim is skipped. Logs, never throws. Returns how many claims were repaired.
+   */
+  async sweepCollected(prisma: PrismaService, now: Date = new Date(), days = 14, limit = 200): Promise<number> {
+    try {
+      const since = new Date(now.getTime() - days * 86_400_000);
+      const settled = new Date(now.getTime() - 10 * 60_000);
+      const rows = await prisma.$queryRaw<{ id: number }[]>`
+        SELECT DISTINCT c."id"
+        FROM "food_claims" c
+        JOIN "claim_items" ci ON ci."claimId" = c."id"
+        JOIN "food_record_listing_links" k ON k."foodItemId" = ci."foodItemId"
+        WHERE c."status" = 'COLLECTED'::"ClaimStatus"
+          AND c."collectedAt" >= ${since} AND c."collectedAt" < ${settled}
+          AND NOT EXISTS (
+            SELECT 1 FROM "food_record_events" e
+            WHERE e."recordId" = k."recordId"
+              AND e."type" = 'CLAIM_COLLECTED'::"FoodRecordEventType"
+              AND e."after"->>'claimId' = c."id"::text)
+        ORDER BY c."id"
+        LIMIT ${limit}`;
+      for (const { id } of rows) await this.onClaimResolved(prisma, id, ClaimStatus.COLLECTED);
+      if (rows.length) this.logger.log(`Food record hook sweep: ${rows.length} collected claim(s) recorded`);
+      return rows.length;
+    } catch (err) {
+      this.logger.error(`Food record hook sweep failed: ${(err as Error).message}`);
+      return 0;
+    }
+  }
 }

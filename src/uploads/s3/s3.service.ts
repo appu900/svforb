@@ -55,6 +55,11 @@ export class S3Service {
     return getSignedUrl(this.s3Client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), { expiresIn });
   }
 
+  /** Deletes one object by key (S3 deletes are idempotent: a missing key is not an error). */
+  async deleteKey(key: string): Promise<void> {
+    await this.s3Client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
   async deleteFile(fileUrl: string): Promise<void> {
     try {
       const urlParts = fileUrl.split('/');

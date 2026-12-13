@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { Pathway, Prisma, StockAllocation, StockAllocationStatus, StockMovementType } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { forbiddenSite, insufficientStock, invalidQuantity } from '../savers.errors';
@@ -107,6 +107,36 @@ export class StockService {
   }
 
   /**
+   * Units sold from one source (a Savers listing) left the shelf, e.g. at collection: consumes up to `units` from the
+   * source's ACTIVE allocations (oldest first; StockMovement SOLD, stock on hand down when tracked). Never throws for
+   * a shortfall: the caller's work (a collection) must not fail on stock bookkeeping, so it returns how many units
+   * were consumed and the caller logs any difference.
+   */
+  async consumeFromSource(source: StockSource, units: number, options: StockChangeOptions, tx: Tx): Promise<number> {
+    if (!Number.isInteger(units) || units < 1) return 0;
+    const allocations = await tx.stockAllocation.findMany({
+      where: { sourceType: source.type, sourceId: source.id, status: StockAllocationStatus.ACTIVE },
+      orderBy: { id: 'asc' },
+      select: { id: true, units: true },
+    });
+    let left = units;
+    for (const a of allocations) {
+      if (left === 0) break;
+      const n = Math.min(left, a.units);
+      if (n < 1) continue;
+      try {
+        await this.consume(a.id, { ...options, units: n, movementType: StockMovementType.SOLD }, tx);
+        left -= n;
+      } catch (err) {
+        // A concurrent change took units from this allocation first (checked in JS after the row lock, so the
+        // transaction is still usable): skip it.
+        if (!(err instanceof HttpException)) throw err;
+      }
+    }
+    return units - left;
+  }
+
+  /**
    * Starts or corrects stock tracking for (product, site): sets onHandUnits, writing an ADJUSTED movement with the
    * difference. Never below what is already committed (SAVERS_INVALID_QUANTITY).
    */
@@ -158,15 +188,14 @@ export class StockService {
   /** B04C panel for one product at one site. */
   async summary(productId: number, siteId: number, tx?: Tx): Promise<StockSummary> {
     const db = tx ?? this.prisma;
-    const [balance, groups, product] = await Promise.all([
-      db.stockBalance.findUnique({ where: { productId_siteId: { productId, siteId } }, select: { onHandUnits: true } }),
-      db.stockAllocation.groupBy({
-        by: ['pathway'],
-        where: { productId, siteId, status: StockAllocationStatus.ACTIVE },
-        _sum: { units: true },
-      }),
-      db.product.findUnique({ where: { id: productId }, select: { netWeightKg: true } }),
-    ]);
+    // One after another: `db` may be a transaction client (never Promise.all on one).
+    const balance = await db.stockBalance.findUnique({ where: { productId_siteId: { productId, siteId } }, select: { onHandUnits: true } });
+    const groups = await db.stockAllocation.groupBy({
+      by: ['pathway'],
+      where: { productId, siteId, status: StockAllocationStatus.ACTIVE },
+      _sum: { units: true },
+    });
+    const product = await db.product.findUnique({ where: { id: productId }, select: { netWeightKg: true } });
     const byPathway = new Map<Pathway, number>(groups.map((g) => [g.pathway, g._sum.units ?? 0]));
     return buildSummary(siteId, balance?.onHandUnits ?? null, byPathway, product?.netWeightKg ?? null);
   }
@@ -244,13 +273,11 @@ export class StockService {
 
   /** The product exists, is not archived, and is usable at the site (ORG product of the site's org, or this site). */
   private async assertProductAtSite(db: Tx, productId: number, siteId: number): Promise<void> {
-    const [product, site] = await Promise.all([
-      db.product.findUnique({
-        where: { id: productId },
-        select: { organisationId: true, siteId: true, archivedAt: true },
-      }),
-      db.site.findUnique({ where: { id: siteId }, select: { organisationId: true } }),
-    ]);
+    const product = await db.product.findUnique({
+      where: { id: productId },
+      select: { organisationId: true, siteId: true, archivedAt: true },
+    });
+    const site = await db.site.findUnique({ where: { id: siteId }, select: { organisationId: true } });
     if (!product || product.archivedAt) throw new NotFoundException('Product not found');
     if (!site || site.organisationId !== product.organisationId || (product.siteId !== null && product.siteId !== siteId)) {
       throw forbiddenSite({ siteId });

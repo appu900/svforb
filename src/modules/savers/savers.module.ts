@@ -72,6 +72,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { DiscoveryService } from './discovery/discovery.service';
 import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
+import { MfcModule } from '../make-food-count/mfc.module';
 import { SaversInsightsController } from './insights/insights.controller';
 import { SaversStatementsController } from './statements/statements.controller';
 import { StatementService } from './statements/statement.service';
@@ -98,6 +99,8 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     // S11: outcome ledger; Donate now creates the Connect listing through FoodListingService (R-CON-01)
     OutcomesModule,
     FoodListingModule,
+    // S13 follow-up: the hourly sweep repairs Make Food Count claim events (MfcClaimHookService.sweepCollected).
+    MfcModule,
     // S8c socket handshake: same secret AuthModule signs tokens with.
     JwtModule.registerAsync({
       imports: [ConfigModule],

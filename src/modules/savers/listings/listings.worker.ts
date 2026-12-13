@@ -1,6 +1,8 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
+import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { MfcClaimHookService } from '../../make-food-count/services/mfc-claim-hook.service';
 import { DonationOutcomeService } from '../../marketplace-core/outcomes/donation-outcome.service';
 import { ListingLifecycleService } from './listing-lifecycle.service';
 import { SAVERS_LISTING_JOBS, SAVERS_LISTINGS_QUEUE } from './listings.constants';
@@ -13,6 +15,8 @@ export class ListingsWorker extends WorkerHost {
   constructor(
     private readonly lifecycle: ListingLifecycleService,
     private readonly donations: DonationOutcomeService,
+    private readonly mfcHook: MfcClaimHookService,
+    private readonly prisma: PrismaService,
   ) {
     super();
   }
@@ -33,6 +37,8 @@ export class ListingsWorker extends WorkerHost {
         return;
       case SAVERS_LISTING_JOBS.DONATION_OUTCOME_SWEEP:
         await this.donations.sweep();
+        // Same hourly job: Make Food Count events for claims collected by paths that skip the hook.
+        await this.mfcHook.sweepCollected(this.prisma);
         return;
       default:
         this.logger.warn(`Unhandled Savers listing job: ${job.name}`);

@@ -197,6 +197,8 @@ describe('S13 statements and analytics over HTTP (local test DB)', () => {
       '2026-11 NZD Australia/Melbourne',
     ]);
     expect(stored.every((s) => s.emailedAt)).toBe(true);
+    // Who got it is stored, so a retry after a partial failure only emails the rest.
+    expect(stored.map((s) => s.emailedTo)).toEqual([['admin@test.local'], ['admin@test.local'], ['admin@test.local']]);
     const sent = t.notifier.statements.filter((n) => n.period === '2026-11');
     expect(sent.map((n) => n.currency).sort()).toEqual(['AUD', 'NZD']);
     expect(sent[0].csv.charCodeAt(0)).toBe(0xfeff);

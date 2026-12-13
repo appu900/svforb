@@ -101,17 +101,40 @@ export class InsightsQuery {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * At most this many insights/analytics reads hold a database connection at once in this process (the pool has 20).
+   * Dashboards run several reads in parallel; without a cap a handful of people opening them together could take
+   * every connection and make checkout or collection wait. Reads above the cap queue here (first in, first out).
+   */
+  static readonly MAX_CONCURRENT_READS = 6;
+  private active = 0;
+  private readonly waiting: (() => void)[] = [];
+
+  private async slot<T>(work: () => Promise<T>): Promise<T> {
+    if (this.active >= InsightsQuery.MAX_CONCURRENT_READS) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    else this.active++;
+    try {
+      return await work();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next(); // hand the slot straight on (active stays the same)
+      else this.active--;
+    }
+  }
+
+  /**
    * Every insights read runs in its own short read-only transaction with JIT off: these queries finish in well under
    * a second, and Postgres' JIT compile (triggered by the per-buyer subplan's cost estimate) cost more than the query.
    * A batch transaction runs its statements one after another on one connection (no Promise.all on a tx client).
    */
   private async raw<T>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T> {
-    const [, , rows] = await this.prisma.$transaction([
-      this.prisma.$executeRaw`SET LOCAL jit = off`,
-      this.prisma.$executeRaw`SET LOCAL transaction_read_only = on`,
-      this.prisma.$queryRaw<T>(Prisma.sql(strings, ...values)),
-    ]);
-    return rows;
+    return this.slot(async () => {
+      const [, , rows] = await this.prisma.$transaction([
+        this.prisma.$executeRaw`SET LOCAL jit = off`,
+        this.prisma.$executeRaw`SET LOCAL transaction_read_only = on`,
+        this.prisma.$queryRaw<T>(Prisma.sql(strings, ...values)),
+      ]);
+      return rows;
+    });
   }
 
   // ─── shared fragments ──────────────────────────────────────────────────────

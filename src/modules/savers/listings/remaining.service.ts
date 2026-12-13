@@ -508,7 +508,12 @@ export class RemainingService {
     if (l.productId === null) return;
     const allocations = await this.listings.allocations(tx, l);
     const held = allocations.reduce((sum, a) => sum + a.units, 0);
-    const keep = l.quantitySold - noShowTotal + l.quantityReserved;
+    // Collected units already left the allocation (consumed at collection), so they are not held any more.
+    const consumed = await tx.stockAllocation.aggregate({
+      where: { sourceType: LISTING_STOCK_SOURCE, sourceId: l.publicId },
+      _sum: { consumedUnits: true },
+    });
+    const keep = l.quantitySold - (consumed._sum.consumedUnits ?? 0) - noShowTotal + l.quantityReserved;
     let left = Math.min(units, Math.max(0, held - keep));
     for (const allocation of allocations) {
       if (left === 0) break;

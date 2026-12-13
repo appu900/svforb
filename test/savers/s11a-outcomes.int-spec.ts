@@ -31,6 +31,7 @@ import { seedSavers } from '../../prisma/seed-savers';
 import { Jwtpayload } from '../../src/modules/auth/interface/jwt.interface';
 import { ENTERPRISE_PLAN_NAME } from '../../src/modules/enterprise/enterprise.constants';
 import { FoodListingService } from '../../src/modules/foodlisting/services/food.listing.service';
+import { MfcClaimHookService } from '../../src/modules/make-food-count/services/mfc-claim-hook.service';
 import { ConsumerContextService } from '../../src/modules/internal-api/consumer-context.service';
 import { DonationOutcomeService, unitShare } from '../../src/modules/marketplace-core/outcomes/donation-outcome.service';
 import { MarketSettingsService } from '../../src/modules/marketplace-core/markets/market-settings.service';
@@ -55,7 +56,7 @@ const AFTER_NO_SHOW = new Date('2026-11-30T06:31:00Z');
 const RELIST_IN_WINDOW = new Date('2026-11-30T08:15:00Z');
 const RELIST_AFTER = new Date('2026-11-30T09:01:00Z');
 const HERE = { lat: -37.8396, lng: 144.9924 };
-const CONNECT_TABLES = ['claim_items', 'food_claims', 'food_items', 'listing_activity', 'food_listings', 'idempotency_keys'];
+const CONNECT_TABLES = ['food_record_events', 'food_record_listing_links', 'food_record_lines', 'food_records', 'claim_items', 'food_claims', 'food_items', 'listing_activity', 'food_listings', 'idempotency_keys'];
 
 describe('S11a outcomes ledger and Connect handoff (local test DB)', () => {
   let t: SaversTestApp;
@@ -191,8 +192,12 @@ describe('S11a outcomes ledger and Connect handoff (local test DB)', () => {
     t.clock.at = AFTER_NO_SHOW;
     expect(await t.app.get(NoShowService).markNoShow(noShow.id)).toBe(true);
     expect(await t.app.get(ListingLifecycleService).end(root.id)).toBe(true);
-    // The end gave the 6 unsold units back to "not listed"; the 4 sold stay allocated.
-    expect(await stock().summary(yoghurt.id, siteId)).toMatchObject({ onHandUnits: 20, listedSavers: 4, notListed: 16 });
+    // The 3 collected units left stock on hand at collection (SOLD, ref = the order); the end gave the 6 unsold
+    // back to "not listed"; only the no-show unit stays allocated until the business decides what to do with it.
+    expect(await stock().summary(yoghurt.id, siteId)).toMatchObject({ onHandUnits: 17, listedSavers: 1, notListed: 16 });
+    expect(await t.prisma.stockMovement.findMany({ where: { type: 'SOLD' }, select: { units: true, refType: true, refId: true } })).toEqual([
+      { units: -3, refType: 'SAVERS_ORDER', refId: collected.publicId },
+    ]);
 
     const relisted = await remainingFood().relist(caller, root.publicId, {
       referencePriceMinor: 450,
@@ -209,12 +214,13 @@ describe('S11a outcomes ledger and Connect handoff (local test DB)', () => {
     const second = await t.prisma.saversListing.findUniqueOrThrow({ where: { publicId: relisted.id } });
     expect(second).toMatchObject({ relistOfId: root.id, rootListingId: root.id, productId: yoghurt.id, status: 'LIVE' });
     // The no-show unit left the root's allocation (RELISTED); the new listing holds all 7.
-    expect(await stock().summary(yoghurt.id, siteId)).toMatchObject({ onHandUnits: 20, listedSavers: 3 + 7, notListed: 10 });
+    expect(await stock().summary(yoghurt.id, siteId)).toMatchObject({ onHandUnits: 17, listedSavers: 7, notListed: 10 });
     expect(await t.prisma.stockMovement.findMany({ where: { refId: root.publicId, type: 'RELISTED' }, select: { units: true } })).toEqual([{ units: -1 }]);
 
     const again = await paidOrder(second, 5);
     t.clock.at = RELIST_IN_WINDOW;
     await collect(again);
+    expect(await stock().summary(yoghurt.id, siteId)).toMatchObject({ onHandUnits: 12, listedSavers: 2, notListed: 10 });
     t.clock.at = RELIST_AFTER;
     // One of the two left goes to a charity, the other is thrown away.
     const { foodListingId } = await remainingFood().donate(
@@ -373,5 +379,45 @@ describe('S11a outcomes ledger and Connect handoff (local test DB)', () => {
     expect(unitShare(4, 2, 2)).toBe(4);
     expect(unitShare(4, 2, 1.9996)).toBe(4);
     expect(unitShare(3, 0, 0)).toBe(3);
+  });
+  it('S13 follow-up: the hourly sweep records Make Food Count events for claims collected without the hook, once', async () => {
+    const l = await insertListing(t.prisma, { organisationId: orgId, siteId, lat: HERE.lat, lng: HERE.lng, quantityTotal: 6 });
+    const { foodListingId } = await remainingFood().donate(caller, user, l.publicId, donateBody(4, 2), randomUUID());
+    const item = await t.prisma.foodItem.findFirstOrThrow({ where: { listingId: foodListingId } });
+    const record = await t.prisma.foodRecord.create({
+      data: {
+        organisationId: orgId,
+        siteId,
+        createdById: ownerId,
+        updatedById: ownerId,
+        clientRequestId: randomUUID(),
+        lines: { create: [{ clientKey: 'line-1', source: 'OVERPRODUCTION', category: 'DAIRY', qtyKg: 2 }] },
+      },
+      include: { lines: true },
+    });
+    await t.prisma.foodRecordListingLink.create({
+      data: { recordId: record.id, lineId: record.lines[0].id, listingId: foodListingId, foodItemId: item.id, kind: 'EDIBLE', listedQtyKg: 2 },
+    });
+    const charity = await createOrganisation(t.prisma, { organizationType: OrgType.CHARITY_SINGLE, name: 'Food Bank' });
+    const claim = (kg: number, collectedAt: Date) =>
+      t.prisma.foodClaim.create({
+        data: { listingId: foodListingId, claimantOrgId: charity.id, status: ClaimStatus.COLLECTED, collectedAt, claimItems: { create: [{ foodItemId: item.id, qtyKg: kg }] } },
+      });
+    const now = new Date('2026-11-30T08:00:00Z');
+    const byDriver = await claim(0.5, new Date('2026-11-30T07:00:00Z')); // a path that skipped the hook
+    const viaHook = await claim(0.5, new Date('2026-11-30T07:10:00Z'));
+    const justNow = await claim(0.5, new Date('2026-11-30T07:55:00Z')); // may still be inside its own hook call
+    const hook = t.app.get(MfcClaimHookService);
+    await hook.onClaimResolved(t.prisma as never, viaHook.id, ClaimStatus.COLLECTED);
+
+    expect(await hook.sweepCollected(t.prisma as never, now)).toBe(1);
+    expect(await hook.sweepCollected(t.prisma as never, now)).toBe(0);
+    const events = await t.prisma.foodRecordEvent.findMany({ where: { recordId: record.id, type: 'CLAIM_COLLECTED' }, orderBy: { id: 'asc' } });
+    expect(events.map((e) => (e.after as { claimId: number }).claimId)).toEqual([viaHook.id, byDriver.id]);
+    expect(events.every((e) => e.lineId === record.lines[0].id && e.actorUserId === null)).toBe(true);
+    // Ten minutes later the last one is settled and recorded too.
+    expect(await hook.sweepCollected(t.prisma as never, new Date('2026-11-30T08:10:00Z'))).toBe(1);
+    expect(await t.prisma.foodRecordEvent.count({ where: { type: 'CLAIM_COLLECTED' } })).toBe(3);
+    expect(justNow.id).toBeGreaterThan(0);
   });
 });

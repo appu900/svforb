@@ -105,11 +105,16 @@ export interface SaversBusinessNotifier {
   /** S11c: R-ORD-33 (SPEC §9 SAVERS_ISSUE_RAISED). */
   issueRaised(notice: IssueRaisedNotice): Promise<void>;
   /**
-   * S13 (R-PAY-07): the monthly statement is ready; email it, CSV attached, to the organisation's admins. Resolves
-   * true when it reached at least one admin, or there is nobody to send to (the job then stamps `emailedAt`); false
-   * when every send failed, so the next run retries without emailing anyone twice.
+   * S13 (R-PAY-07): the monthly statement is ready; email it, CSV attached, to the organisation's admins except
+   * `alreadySent`. Resolves the addresses it reached now and whether every admin has it (`complete`, also true when
+   * there is nobody to send to); the job stores the addresses and retries the rest next hour, so nobody gets it twice.
    */
-  statementReady(notice: StatementReadyNotice): Promise<boolean>;
+  statementReady(notice: StatementReadyNotice, alreadySent: readonly string[]): Promise<StatementDelivery>;
+}
+
+export interface StatementDelivery {
+  sentTo: string[];
+  complete: boolean;
 }
 
 export interface StatementReadyNotice {
@@ -271,7 +276,7 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
     private readonly email: EmailQueueService,
   ) {}
 
-  async statementReady(n: StatementReadyNotice): Promise<boolean> {
+  async statementReady(n: StatementReadyNotice, alreadySent: readonly string[]): Promise<StatementDelivery> {
     const admins = await this.prisma.orgMemeberShip.findMany({
       where: {
         organisationId: n.organisationId,
@@ -280,20 +285,21 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
       },
       select: { user: { select: { email: true } } },
     });
-    const to = [...new Set(admins.map((a) => a.user.email).filter(Boolean))];
-    if (!to.length) return true; // nobody to tell; the statement is still in the app
+    const done = new Set(alreadySent.map((a) => a.toLowerCase()));
+    const to = [...new Set(admins.map((a) => a.user.email).filter(Boolean))].filter((a) => !done.has(a.toLowerCase()));
+    if (!to.length) return { sentTo: [], complete: true }; // nobody (left) to tell; the statement is still in the app
     const { subject, lines } = statementCopy(n);
     const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div>`;
-    let sent = 0;
+    const sentTo: string[] = [];
     for (const address of to) {
       try {
         await this.email.sendSaversStatement({ to: address, subject, text: lines.join('\n\n'), html, attachment: { filename: n.filename, content: n.csv } });
-        sent++;
+        sentTo.push(address);
       } catch (err) {
         this.logger.warn(`Savers statement ${n.statementId} not emailed to one admin of organisation ${n.organisationId}: ${(err as Error).message}`);
       }
     }
-    return sent > 0;
+    return { sentTo, complete: sentTo.length === to.length };
   }
 
   async verificationChanged(organisationId: number): Promise<void> {

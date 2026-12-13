@@ -17,7 +17,9 @@ import {
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { OutboxService } from '../../outbox/outbox.service';
 import { orderEventLines } from '../orders/order-event-data';
+import { LISTING_STOCK_SOURCE } from '../listings/listings.constants';
 import { PayoutsQueue } from '../payouts/payouts.queue';
+import { StockService } from '../stock/stock.service';
 import { SAVERS_REALTIME, SaversRealtime } from '../realtime/savers-realtime';
 import {
   alreadyCollected,
@@ -108,6 +110,7 @@ export class RedemptionService {
     private readonly outbox: OutboxService,
     @Inject(SAVERS_REALTIME) private readonly realtime: SaversRealtime,
     private readonly payouts: PayoutsQueue,
+    private readonly stock: StockService,
   ) {}
 
   async redeem(publicId: string, by: Redeemer, idempotencyKey: string): Promise<RedemptionResult> {
@@ -234,6 +237,29 @@ export class RedemptionService {
     if (mine.every((a) => a.status === CollectionAuthorisationStatus.REVOKED)) throw notAuthorisedCollector();
   }
 
+  /**
+   * Product listings: the collected units leave stock on hand (StockMovement SOLD, ref = the order). Until now they
+   * stayed committed on the listing's allocation for ever. Never fails a collection: a shortfall is only logged.
+   */
+  private async consumeStock(tx: Tx, order: { id: number; publicId: string }, by: Redeemer): Promise<void> {
+    const lines = await tx.$queryRaw<{ quantity: number; listingRef: string }[]>`
+      SELECT ln."quantity", l."publicId" AS "listingRef"
+      FROM "savers_order_lines" ln JOIN "savers_listings" l ON l."id" = ln."listingId"
+      WHERE ln."orderId" = ${order.id} AND l."productId" IS NOT NULL
+      ORDER BY ln."id"`;
+    for (const line of lines) {
+      const done = await this.stock.consumeFromSource(
+        { type: LISTING_STOCK_SOURCE, id: line.listingRef },
+        line.quantity,
+        { ref: { type: 'SAVERS_ORDER', id: order.publicId }, actorUserId: by.type === 'BUSINESS_USER' ? by.userId : null },
+        tx,
+      );
+      if (done < line.quantity) {
+        this.logger.warn(JSON.stringify({ msg: 'savers collection: stock allocation short', orderId: order.publicId, listingId: line.listingRef, units: line.quantity, consumed: done }));
+      }
+    }
+  }
+
   private async afterRedeem(tx: Tx, orderId: number, by: Redeemer, method: RedemptionMethod, now: Date) {
     const order = await tx.saversOrder.findUniqueOrThrow({ where: { id: orderId }, include: { authorisations: true } });
     // Every other authorisation and the code die with the redemption (R-COL-09).
@@ -267,6 +293,7 @@ export class RedemptionService {
 
     const { lines, view } = await orderEventLines(tx, orderId);
     await writeLineOutcomes(tx, order, lines, OutcomePathway.SOLD_TO_CONSUMER, now);
+    await this.consumeStock(tx, order, by);
 
     const refs = await this.consumerRefs(tx, order);
     await this.outbox.add(tx, {

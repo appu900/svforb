@@ -4372,6 +4372,8 @@ model SaversStatement {
   /// Reserved for an S3 copy of the CSV; the export is built from rowsJson
   csvKey         String?
   emailedAt      DateTime? @db.Timestamptz(3)
+  /// Admin addresses the statement was already emailed to, so a retry after a partial failure skips them
+  emailedTo      String[]  @default([])
   createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 
   @@unique([organisationId, period, currency])
