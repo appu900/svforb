@@ -8,6 +8,8 @@ export const SAVERS_ERROR = {
   FORBIDDEN_SITE: 'SAVERS_FORBIDDEN_SITE',
   REASON_REQUIRED: 'SAVERS_REASON_REQUIRED',
   INVALID_PRICE: 'SAVERS_INVALID_PRICE',
+  INVALID_QUANTITY: 'SAVERS_INVALID_QUANTITY',
+  INSUFFICIENT_STOCK: 'SAVERS_INSUFFICIENT_STOCK',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -57,4 +59,13 @@ export function reasonRequired(): SaversException {
 
 export function invalidPrice(message: string, details?: Record<string, unknown>): SaversException {
   return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.INVALID_PRICE, message, details);
+}
+
+export function invalidQuantity(message: string, details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.INVALID_QUANTITY, message, details);
+}
+
+/** Not enough uncommitted stock for an allocation (StockService, R-PRD-03). */
+export function insufficientStock(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.INSUFFICIENT_STOCK, 'Not enough stock available.', details);
 }

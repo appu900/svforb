@@ -425,6 +425,7 @@ model Organisation {
   orgModules         OrgModule[]
   modulePrices       ModulePrice[]
   sellMoreAgreements SellMoreAgreement[]
+  products           Product[]
 
   @@index([region])
   @@index([organizationType])
@@ -610,8 +611,12 @@ model Site {
   marketCode String?
   market     Market? @relation(fields: [marketCode], references: [code])
 
-  siteModules  SiteModule[]
-  modulePrices ModulePrice[]
+  siteModules      SiteModule[]
+  modulePrices     ModulePrice[]
+  products         Product[]
+  stockBalances    StockBalance[]
+  stockAllocations StockAllocation[]
+  stockMovements   StockMovement[]
 
   @@unique([organisationId, siteCode])
   @@index([organisationId])
@@ -2951,4 +2956,165 @@ model SellMoreAgreement {
 
   @@index([organisationId, effectiveFrom])
   @@map("sell_more_agreements")
+}
+
+// ---- catalogue & stock (foundation 3, S3) ----
+
+enum ProductKind {
+  BAG
+  ITEM
+}
+
+/// ORG = head-office shared library, visible at every site of the organisation (R-PRD-04). SITE = one site.
+enum ProductScope {
+  ORG
+  SITE
+}
+
+/// MIXED is for bags only (SPEC §5.1).
+enum FoodType {
+  READY_TO_EAT
+  INGREDIENT
+  MIXED
+}
+
+enum StorageKind {
+  AMBIENT
+  CHILLED
+  FROZEN
+}
+
+/// Where stock is committed (R-PRD-03): Savers listings, Sell More offers, Connect donations, Make Food Count.
+enum Pathway {
+  SAVERS
+  SELL_MORE
+  CONNECT
+  MFC
+}
+
+enum StockAllocationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+enum StockMovementType {
+  LISTED
+  SOLD
+  WITHDRAWN
+  DONATED
+  RELISTED
+  ADJUSTED
+}
+
+/// My Products (SPEC §5.1). Exposed only by publicId. Never hard-deleted: archivedAt hides it.
+/// CHECK (migration): scope = SITE exactly when siteId is set.
+model Product {
+  id                         Int          @id @default(autoincrement())
+  publicId                   String       @unique @default(cuid())
+  organisationId             Int
+  organisation               Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId                     Int?
+  site                       Site?        @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  scope                      ProductScope
+  kind                       ProductKind
+  name                       String
+  description                String
+  /// Taxonomy key (SPEC §5.4), e.g. SANDWICHES_WRAPS
+  categoryKey                String
+  foodType                   FoodType
+  imageUrl                   String?
+  typicalContents            String[]     @default([])
+  /// Market allergen keys, uppercase (GLUTEN, EGG…)
+  allergens                  String[]     @default([])
+  mayContainAllergens        Boolean      @default(false)
+  dietary                    String[]     @default([])
+  storage                    StorageKind
+  storageNotes               String?
+  netWeightKg                Decimal?     @db.Decimal(10, 3)
+  itemsPerCarton             Int?
+  cartonsPerPallet           Int?
+  sku                        String?
+  gtin                       String?
+  /// Bags: minimum retail value. Items: normal price. API name referencePriceMinor.
+  defaultReferencePriceMinor Int?
+  /// API name saverPriceMinor.
+  defaultSaverPriceMinor     Int?
+  /// Stamped by listings (S5) when a listing is created from this product. B04B "Recently used".
+  lastListedAt               DateTime?    @db.Timestamptz(3)
+  archivedAt                 DateTime?    @db.Timestamptz(3)
+  createdByUserId            Int?
+  createdAt                  DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime     @updatedAt @db.Timestamptz(3)
+
+  stockBalances    StockBalance[]
+  stockAllocations StockAllocation[]
+  stockMovements   StockMovement[]
+
+  @@index([organisationId, kind, archivedAt])
+  @@index([siteId, archivedAt])
+  @@map("products")
+}
+
+/// Units on hand of a product at a site. Optional: no row = stock not tracked (Savers-only businesses).
+model StockBalance {
+  id          Int      @id @default(autoincrement())
+  productId   Int
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  siteId      Int
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  onHandUnits Int
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([productId, siteId])
+  @@index([siteId])
+  @@map("stock_balances")
+}
+
+/// Units committed to a pathway by a source (listing, offer, donation). `units` = still committed.
+model StockAllocation {
+  id             Int                   @id @default(autoincrement())
+  productId      Int
+  product        Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  siteId         Int
+  site           Site                  @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  pathway        Pathway
+  /// e.g. SAVERS_LISTING; with sourceId identifies what holds the stock
+  sourceType     String
+  sourceId       String
+  allocatedUnits Int
+  units          Int
+  consumedUnits  Int                   @default(0)
+  releasedUnits  Int                   @default(0)
+  status         StockAllocationStatus @default(ACTIVE)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@index([productId, siteId, status])
+  @@index([sourceType, sourceId])
+  @@index([siteId])
+  @@map("stock_allocations")
+}
+
+/// Append-only stock audit trail (R-INV-06, brief §9.2).
+model StockMovement {
+  id          Int               @id @default(autoincrement())
+  productId   Int?
+  product     Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+  siteId      Int
+  site        Site              @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  type        StockMovementType
+  pathway     Pathway?
+  /// Signed change: + into stock / allocation, − out of it
+  units       Int
+  refType     String
+  refId       String
+  actorUserId Int?
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([productId, siteId, createdAt])
+  @@index([siteId, createdAt])
+  @@index([refType, refId])
+  @@map("stock_movements")
 }

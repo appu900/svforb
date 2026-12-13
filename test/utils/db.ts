@@ -24,6 +24,11 @@ export const SAVERS_TABLES: readonly string[] = [
   'module_prices',
   'site_modules',
   'org_modules',
+  // S3 (children before parents)
+  'stock_movements',
+  'stock_allocations',
+  'stock_balances',
+  'products',
 ];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
