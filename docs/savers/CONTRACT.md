@@ -127,7 +127,8 @@ milestone needs something not here, stop, ask, then update this file (master fir
 - `POST /savers/recalls` `{ batchNumber, productId?, reason, instructions }` → `{ affectedOrders, removedListings }`
 
 ### B.7 Insights & payments (B17–B23) — same query layer feeds D01–D03
-Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey=&kind=BAG|ITEM|ALL`.
+Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey=&kind=BAG|ITEM|ALL&groupId=&clusterId=&territoryId=`
+(structure filters for enterprise orgs only, R-RPT-14; a non-enterprise org → 400 `SAVERS_ENTERPRISE_ONLY`, another org's id → 404).
 - `GET /savers/insights/overview` (B17) → `{ salesMinor, retailValueSoldMinor, soldUnits, listedUnits,
   sellThroughPct, bagsSold, itemsSold, topSellers: [names], uniqueBuyers, repeatPct, netEarningsMinor, donatedKg }`
 - `GET /savers/insights/sales-activity?view=DAY|WINDOW` (B18) → `{ listed, sold, soldPct, rows: [{key, listed, sold, soldPct}], best: {key, soldPct} }`
@@ -152,6 +153,11 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 - `GET /savers/modules` → `{ org: { SAVERS, CONNECT, MFC, SELL_MORE }, sites: [{siteId, name, modules: {…}, monthlyFeeMinor}],
   prices: {...read-only}, monthlyFeeMinor, monthlyFeeFrom: "2027-01-01" }`
 - `PUT /savers/modules` `{ org?: {...}, sites?: [{siteId, module, enabled}] }` → recalculated preview (R-MOD-03/04/05)
+- Both also return `billingModel: "PLAN"|"MODULES"`, each site's `billingCode` (read-only) and, per site module,
+  `offFrom` when a switch-off is scheduled (R-MOD-06). Under MODULES, a paid module turned on returns
+  `chargedNowMinor` (the prorated amount invoiced immediately).
+- `POST /billing/modules/switch` `{ confirm: boolean }` (org admin / enterprise SUPER_ADMIN, S16) → `confirm:false`:
+  `{ currentMonthlyMinor, newMonthlyMinor, lines[] }` preview; `confirm:true`: `{ billingModel: "MODULES", nextInvoiceOn }`.
 
 ### B.9 Business notification preferences
 - `GET/PUT /savers/notification-preferences` `{ types: { SAVERS_NEW_ORDER: "PUSH"|"EMAIL"|"BOTH"|"OFF", … } }`
@@ -246,6 +252,7 @@ Multi-currency: totals are returned **per currency**; never summed across curren
 - `GET /admin/savers/flags` · `POST /admin/savers/flags/:id/review` `{ note }`
 - `GET /admin/savers/markets` · `GET /admin/savers/markets/:code` · `POST /admin/savers/markets/:code/settings`
   `{ …settings, effectiveFrom, reason }` (D05; reason required; audit) · `GET /admin/savers/markets/:code/history`
+- `PUT /admin/sites/:siteId/billing-code` `{ billingCode (≤40, null clears), reason }` · `POST /admin/organisations/:orgId/billing/modules-switch` `{ reason }` · `GET /admin/billing/past-due` → `rows[{orgId, orgName, amountMinor, currency, since, attempts}]` (S16)
 - `GET/PUT /admin/organisations/:orgId/modules` (D06 switches) · `GET/POST /admin/organisations/:orgId/prices`
   `{ items: [{ priceKey: MFC|CONNECT|MFC_CONNECT|SELL_MORE, siteId?, amountMinor }], saversCommissionBpsOverride?,
   sellMoreAgreement?: { monthlyFeeMinor, creditAgainstCommission, commissionBps, onboardingFeeMinor },
@@ -321,7 +328,7 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 `SAVERS_CODE_LOCKED`, `SAVERS_CANCEL_TOO_LATE`, `SAVERS_INVITE_INVALID`, `SAVERS_INVITE_EXPIRED`,
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
-`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
+`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
 
 ## J. Socket (svforb `/savers` namespace)
 Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits

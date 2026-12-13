@@ -75,7 +75,7 @@ Section numbers: "SPEC §" = SPEC.md; "Brief §" = Technology Development Brief 
 | §10 (10.1) | Orders, collection verification, receipt acknowledgement | SPEC §8.2–§8.3; S8; V2, V4; BA5, A5, A6 |
 | §11 | Saveful Connect integration | SPEC §10.2; S11; BA1 (Donate Now), BA6 |
 | §12 | Make Food Count integration | SPEC §10.3; S11 |
-| §13 (13.1–13.5) | Business insights, multi-site, desktop reporting | SPEC §12; S12, PB1; BA7, PF1 (Departments: D14) |
+| §13 (13.1–13.5) | Business insights, multi-site, desktop reporting | SPEC §12; S12, PB1; BA7, PF1 (Departments = Groups/Clusters/Territories: R-RPT-14, S5, S7, S12, PB1, PF1) |
 | §14 | Consumer experience (C01 Feed home, tab bar) | SPEC §6, D9; A0, A1 |
 | §15 | Discovering food, search, filters | SPEC §6; S6, V1; A1–A3 |
 | §16 | Notifications and geolocation | SPEC §9, §14; V3, V6; A9 |
@@ -83,10 +83,10 @@ Section numbers: "SPEC §" = SPEC.md; "Brief §" = Technology Development Brief 
 | §18 | Make and My Kitchen integration | SPEC §8.7; V1 (meal ideas), V4; A3, A6 |
 | §19 | My Orders and food ratings | SPEC §8.1, §8.7; S10; V2, V5; A5, A6 |
 | §20 | Consumer savings and impact | SPEC §8.7 R-PST-04; V7; A8 |
-| §21 (21.1–21.2) | Revenue model, pricing, module switching and billing | SPEC §3, §11; S1, S2, PB3; billing S16 ⏸ (D12) |
+| §21 (21.1–21.2) | Revenue model, pricing, module switching and billing | SPEC §3, §11; S1, S2, PB3; billing R-MOD-06/07 → S16, PF5 |
 | §22 | Payment processing and settlement | SPEC §8.5; ARCHITECTURE §5; S4, S7–S9 |
 | §23 | Cancellations, refunds, no-shows | SPEC §5.9, §8.4; S9, S11; BA4, BA6, A5 |
-| §24 (24.1) | Saveful administration, desktop admin | SPEC §13; PB2, PB3; PF4, PF5 (communications: D14) |
+| §24 (24.1) | Saveful administration, desktop admin | SPEC §13; PB2, PB3; PF4, PF5 (communications: waiting on CLIENT_QUESTIONS Q6) |
 | §25 | Marketplace analytics (capture from launch) | SPEC §12 R-RPT-12/13; S13, V7; W1–W2, A9 |
 | §26 | Global marketplace requirements | SPEC §3; S1 |
 | §27 | Core technical requirements | SPEC §2, §14; ARCHITECTURE §4; S0, S15, V0 |

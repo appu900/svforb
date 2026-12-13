@@ -29,7 +29,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S13 | Admin (D05, D06, Savers admin tabs) [P tasks 1–4], statements, analytics API for D04 | §21.2, §24, §25 | portal admin, india-web | ☐ |
 | S14 | Listing efficiency: recurring, bulk, CSV import, image library, defaults, notification prefs | §8.2, §8.3, §10 | app/portal extras | ☐ |
 | S15 | Hardening: full e2e E1–E20, contract check, load test, OpenAPI, QA, deployment | §29, §32 | release | ☐ |
-| S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05 | D06/D07 | ⏸ needs decision |
+| S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05..07 | D06/D07 | ⬜ (client answered Dec 2026) |
 
 **[P] = portal-owned.** Tasks tagged [P] are built by the Saveful-enterPrise engineer (see
 `3-saveful-enterprise.md` PB1–PB3) and reviewed by Basir: S12 D-only endpoints (`outcomes`, `needs-attention`,
@@ -222,6 +222,9 @@ SPEC §5.2–§5.7, R-LST-01..34. Screens B05A–B10, B08A/B, B09.
 Tasks
 1. Prisma: `SaversListing` (with raw-SQL GIST index on `location`, partial index `WHERE status='LIVE'`, CHECK
    constraint on quantities), `ListingDeclaration`, `ListingEvent`, enum `SaversListingStatus`, `FoodDateType`.
+   Add `snapshotGroupId`, `snapshotClusterId`, `snapshotTerritoryId` (`Int?`, no FKs, indexed) and stamp them at
+   create from `EnterpriseScopeService.snapshotForSite(siteId)`, exactly like `food.listing.service.ts:241`, so
+   moving a site to another group later never rewrites past reports (R-RPT-14).
 2. Pure `listing.rules.ts`: validate (R-LST-01..06, R-LST-10), `useByInstant(foodDate, foodDateTime, siteTz,
    marketRule)`, `derivedStatus`, `remaining`, B09 tab mapping. Table-driven specs including DST changes in
    Australia/Melbourne and use-by without time.
@@ -294,7 +297,8 @@ Foundation #4. SPEC §7, §8.1, R-ORD-01..11, R-INV-05. CONTRACT §C checkout/pa
 
 Tasks
 1. Prisma: `SaversOrder`, `SaversOrderLine`, `OrderEvent`, `StockReservation`, `CollectionCode`,
-   `CollectionAuthorisation`, enums for all states (SPEC §8.1). `orders/order-state-machine.ts` with a transition
+   `CollectionAuthorisation`, enums for all states (SPEC §8.1). `SaversOrder` carries `snapshotGroupId`,
+   `snapshotClusterId`, `snapshotTerritoryId` (indexed, no FKs), copied from the listing at checkout (R-RPT-14). `orders/order-state-machine.ts` with a transition
    table keyed by `module` (only SAVERS rows now) and a `transition(order, event)` guard used everywhere.
 2. `POST /internal/savers/checkout`: Idempotency-Key (R-ORD-05); validate lines (same site, compatible windows,
    R-ORD-01), fulfilment type (DELIVERY → `SAVERS_DELIVERY_NOT_SUPPORTED`), terms (R-ORD-02), purchase limits (R-ORD-04),
@@ -472,7 +476,11 @@ SPEC §12 R-RPT-01..11, CONTRACT B.7.
 Tasks
 1. `savers/insights/` query layer: one `InsightsQuery` (scope resolution → site ids, period in site tz, filters)
    used by every endpoint, with every filter the app **and** portal need from day one: `siteId|all`, `from/to`,
-   `state`, `categoryKey`, `kind`, `status`, `sort`, `prior` (previous equal-length period), and a **platform**
+   `state`, `categoryKey`, `kind`, `status`, `sort`, `prior` (previous equal-length period), the enterprise
+   structure filters `groupId`, `clusterId`, `territoryId` (the client's "departments" = existing enterprise Groups /
+   Clusters / Territories, R-RPT-14: filter on the orders' and listings' `snapshot*Id` columns, as
+   `mfc-insights.service.ts:280` does; validate the id belongs to the caller's org; only for enterprise orgs, else
+   400 `SAVERS_ENTERPRISE_ONLY`; intersect with the caller's reach from `EnterpriseScopeService.getAllowedSiteIds`), and a **platform**
    scope (all orgs, per currency) for admin. Basir builds the full DTO here, so PB1 never edits this layer. SQL via
    Prisma `$queryRaw` with parameterised CTEs (cohort, sold, collected, buyers). Put
    **definitions** in `insights.definitions.ts` with the R-RPT text so app/web show the same tooltips.
@@ -492,6 +500,9 @@ Accept when
 - `savers:contract:write` run for `business/insights-*.json` and `business/payments.json`.
 - First-time/repeat mutual exclusivity spec; gift recipients not counted; no-shows excluded from food saved; sold ≠
   collected; CSV totals equal JSON totals.
+- Structure filters: an enterprise fixture with 2 groups × 2 clusters returns per-group totals that sum to the
+  enterprise total; moving a site to another group after an order keeps that order in the old group; a group id
+  of another org → 404; a non-enterprise org passing `groupId` → 400 `SAVERS_ENTERPRISE_ONLY`.
 
 ---
 
@@ -552,18 +563,59 @@ Accept when: all gates in TESTING §1–§5 pass on a DB the user confirmed; QA 
 
 ---
 
-## S16 — Module billing & monthly tax invoice (⏸ waiting for a decision; do not start)
-Brief §21.2: fees are charged per site where a module is on, from next month, with **one monthly tax invoice per
-organisation** listing each site and module. Today `src/modules/billing/` bills a Stripe subscription per **plan**
-with a site quantity (`syncSiteQuantity`, `buildRecurringPriceData`). S2 only *previews* the module fee.
+## S16 — Module billing & monthly tax invoice
+**Sessions:** S16a tasks 1–3 (data, billing code, opt-in) · S16b tasks 4–6 (upgrades, downgrades, monthly invoice) ·
+S16c task 7 (failed payments). SPEC R-MOD-05..07, D12. Client answers: `CLIENT_QUESTIONS.md` Q1–Q3 (Dec 2026).
 
-Proposed (confirm before building):
-1. On the 1st of each month (org tz), a `module-billing` job computes `previewMonthlyFee()` for the org and sets the
-   org's Stripe subscription items to one item per (site, priceKey), with `proration_behavior: none`. Stripe then
-   issues one invoice per org with a line per site and module (Stripe Billing tax invoice, GST inclusive per market).
-2. Migration path: orgs on legacy plans stay on plan billing until moved by platform admin (flag
-   `Organisation.billingModel PLAN|MODULES`, default PLAN). No existing subscription changes automatically.
-3. Savers commission stays on the S13 monthly statement (not on the subscription invoice).
-Accept when: a Stripe test-mode org with 8 sites gets one invoice matching D06 `$882`; switching a module mid-month
-changes next month only; legacy PLAN orgs untouched (regression spec on `billing.service.spec.ts`).
+What exists today (read first): `src/modules/billing/` bills one Stripe subscription per org for a **plan**, with a
+site quantity (`syncSiteQuantity`, `buildRecurringPriceData`). `changePlan` already **upgrades immediately**
+(`applyImmediateChange`, `proration_behavior: 'always_invoice'`) and **schedules downgrades for period end**
+(`scheduleChangeAtPeriodEnd`, Stripe subscription schedules). `stripe-webhook.service.ts` `onInvoiceFailed` marks the
+subscription `PAST_DUE` but tells nobody. S16 reuses all of this; it does not build a second billing system.
 
+Client rules (binding):
+- **Opt-in only (Q1):** orgs on a plan stay on it. They move to module billing only when they choose to.
+- **Charged at the start of the month (Q2).** Turning a module on mid-month: access straight away and the extra is
+  charged straight away. Turning one off mid-month: no refund; it stays on until the end of the month already paid,
+  then switches off.
+- **One invoice per org per month (Q2 + intro):** multi-site and enterprise orgs get every site on one invoice.
+- **Billing code per site:** Saveful fills it in at set-up; it appears on that site's invoice lines.
+- **Failed payment (Q3):** notify the business that the payment failed and ask them to check their card details.
+
+Tasks
+1. Prisma: `Organisation.billingModel BillingModel { PLAN, MODULES } @default(PLAN)` (backfill PLAN for everyone);
+   `Site.billingCode String?` (≤ 40 chars, free text); `SiteModule.offFrom DateTime?` (scheduled switch-off).
+2. Billing code: `PUT /admin/sites/:siteId/billing-code` `{ billingCode, reason }` (PlatformAdminGuard, audit
+   `MODULES`), also accepted in the existing admin site-create/update DTO. Read-only for enterprise users
+   (`GET /savers/modules` returns it per site). **[P → PF5]** the portal field.
+3. Opt-in: `POST /billing/modules/switch` (org admin / enterprise SUPER_ADMIN) with `{ confirm: true }` → returns a
+   preview first when `confirm` is false (`previewMonthlyFee()` + what the current plan costs). On confirm: release any
+   plan schedule (`releaseSchedule`), replace the subscription items with one item per (site, `ModulePriceKey`)
+   from task 5, set `billingModel = MODULES`, audit. Platform admin can do the same for an org on request
+   (`POST /admin/organisations/:orgId/billing/modules-switch` `{ reason }`). PLAN orgs are never touched by any job.
+4. Upgrades (MODULES orgs): `ModuleSwitchService.apply` turning MFC/CONNECT **on** for a site (or MFC_CONNECT
+   replacing a single module) → access immediately and update the subscription item with
+   `proration_behavior: 'always_invoice'`, the same call style as `applyImmediateChange`, so Stripe charges the rest of the
+   current month now. The SAVERS module is free (commission only) and never touches billing.
+5. Downgrades (MODULES orgs): turning a paid module **off** → set `SiteModule.offFrom` = first day of next month in the
+   org timezone, keep access until then (`ModuleAccessService.isEffective` treats `offFrom > now` as on), and put the
+   item change in a subscription schedule phase starting that day (reuse `scheduleChangeAtPeriodEnd` helpers). No
+   refund, no credit. Turning it back on before `offFrom` clears the schedule. A job at 00:05 org time applies `offFrom`.
+6. Monthly invoice: subscription billing anchor = the 1st of the month (org timezone) at opt-in. Each item's
+   description = `"<Site name> · <Module>"` + `" · <billingCode>"` when set, so Stripe's single tax invoice lists
+   every site and module (GST per market, as plan billing does today). Enterprise prices from `ModulePrice` org rows.
+   Savers commission stays on the S13 statement, never on this invoice.
+7. Failed payment: extend `onInvoiceFailed` (PLAN and MODULES orgs alike) to send, once per invoice attempt, an email +
+   in-app notification to the org's admins: "Your Saveful payment didn't go through. Please check your card details."
+   with a link to the existing billing page (update card). Copy goes to sign-off (no design). `invoice.paid` after a
+   failure sends "Payment received, thanks". Access rules on `PAST_DUE` stay exactly as today (do not add suspension).
+   Platform admin list `GET /admin/billing/past-due` (org, amount, since, attempts) for follow-up.
+
+Accept when
+- Opt-in: a PLAN org is unchanged by every job and endpoint until it confirms; after confirm, a Stripe test-mode org
+  with 8 sites and D06 prices gets one invoice for `$882` with 8 site lines carrying billing codes where set.
+- Mid-month upgrade on the 15th → an immediate prorated invoice and access the same minute; mid-month downgrade → no
+  credit, access until the 1st, item gone on next month's invoice; re-enabling before the 1st cancels the change.
+- `invoice.payment_failed` webhook (replayed twice) → one notification per attempt, no duplicate; `invoice.paid` → the
+  thank-you notification; `PAST_DUE` gating unchanged (regression on `billing.service.spec.ts` and the webhook spec).
+- Billing code: platform admin sets it (audited); enterprise users get 403 on write.

@@ -572,7 +572,14 @@ the retailer confirms physical availability (brief §11).
 - **R-MOD-04** Switching SAVERS off for a site hides its listings immediately (listings → PAUSED with reason
   `MODULE_OFF`); paid orders must still be collected or are cancelled+refunded by the business.
 - **R-MOD-05** Monthly fee preview (D06/D07): per site, MFC+CONNECT on = combined price, else sum; SAVERS = 0 +
-  commission; SELL_MORE = org-level fee. Changes apply from the **next month**; no part-month charges.
+  commission; SELL_MORE = org-level fee. Under plan billing the preview is information only.
+- **R-MOD-06** Module billing (client, Dec 2026): opt-in only, existing plans stay until the org chooses; charged
+  monthly **in advance**; one invoice per org covering every site; each site may carry a Saveful-set billing code
+  shown on its lines. Turning a paid module **on** mid-month gives access at once and charges the rest of the month at
+  once (prorated, as plan upgrades work today). Turning it **off** mid-month: no refund, it stays on until the end of
+  the paid month.
+- **R-MOD-07** Failed module/plan payment: notify the org's admins (email + in-app) to check their card details;
+  access rules for `PAST_DUE` stay as today.
   Enterprise prices per module/combined and Savers commission override are set per org (D06), effective-dated.
 - **R-FEE-01** Fee engine: `FeeSchedule(module, market, feeType, basis, calc FLAT_BPS | TIERED_MARGINAL, tiers[],
   effectiveFrom, reason)`, `OrgFeeOverride(orgId, …)`. A pure function `computeFee(schedule, base)` is used by
@@ -617,6 +624,11 @@ the retailer confirms physical availability (brief §11).
   Derived: Savers visitors = distinct users with any event; discovery-to-purchase = ORDER_PAID ÷ DISCOVER_VIEWED
   users; notification conversion = ORDER_PAID within 24 h of NOTIFICATION_OPENED ÷ opens. Retailer retention and
   listing frequency come from svforb `…/businesses`.
+- **R-RPT-14 Reporting by enterprise structure (brief §13.4 "departments").** The client's departments are the
+  enterprise **Groups, Clusters and Territories** that already exist (set up by Saveful or the enterprise admin;
+  no new set-up screen). Every Savers report for an enterprise org can be filtered by `groupId`, `clusterId` or
+  `territoryId`. Listings and orders store the site's group/cluster/territory **at creation** (`snapshot*Id`, as
+  Connect and MFC records already do), so moving a site later never changes past reports.
 
 Screens: B17 overview (sales generated, retail value sold, 6 tappable rows) · B18 Sales activity (listed, sold,
 % sold; By day / By collection window) · B19 Bags vs Items · B20 Top sellers (Bags/Items toggle) · B21 Customer
@@ -656,7 +668,7 @@ restricted: admins see `consumerRef` and an sv1 lookup link, not consumer PII, i
 | D9 | Where Tips (Hack tab) goes when Savers takes its tab slot (design: Feed · Make · Savers · Track · Nutrition) | As C01 shows: Hack stack moves to the root stack (not a tab), opened from the full-width **TIPS** row on the Feed home (C01). `/hacks` deep links keep working. Only when the `savers` redesign flag is on. |
 | D10 | Order reference format (design mocks show `SF-74291` and `SV-48213`) | `SV-` + 6 Crockford base32 chars (CONTRACT); short ref `#XXXX` for staff screens. |
 | D11 | Several listings from one shop in one checkout (brief §17 "combine compatible items") | API accepts several lines (R-ORD-01 validates same site + compatible windows); Phase 1 app UI buys **one listing per checkout**. Needs confirmation. |
-| D12 | Module billing (brief §21.2: charge per site/module, one monthly tax invoice) | Not built; fee is preview-only and existing plan billing continues. Draft svforb S16 waits for confirmation. |
+| D12 | Module billing (brief §21.2: charge per site/module, one monthly tax invoice) | **Answered by client (Dec 2026)** → R-MOD-06/07, svforb S16. Mid-month upgrades prorated like today's plan upgrades (confirm if they meant a full month). |
 | D13 | Verified consumer for checkout (sv1 has no verified flag) | An account created through sv1's existing email OTP sign-up counts as verified email; `X-Saveful-Consumer-Name` = first word of `User.name`. |
-| D14 | Admin "marketplace communications" area and "Departments" in multi-site reporting (brief §24, §13.4) | Not in Phase 1 plan; listed for confirmation. |
+| D14 | Admin "marketplace communications" area and "Departments" in multi-site reporting (brief §24, §13.4) | Departments **answered**: they are the existing enterprise Groups / Clusters / Territories, set up by Saveful or the enterprise admin → R-RPT-14 (S5, S7, S12, PB1, PF1). Communications: client will send messages and write a series; **who receives them and by which channel is still open** (CLIENT_QUESTIONS Q6). |
 

@@ -133,8 +133,10 @@ Tasks
    lowestSellThroughSite {name, sellThroughPct}}`. A single-site org gets 403 `SAVERS_MULTI_SITE_ONLY` (D03 is multi-site only).
 4. Filters on every D-tab endpoint, passed straight to S12's `InsightsQuery` DTO (it already supports them; do not
    edit the layer): `siteId=all|<id>`, `state`, `categoryKey`, `kind`, `status` (payments only),
-   `sort=SALES|SELL_THROUGH|FOOD_SAVED` (sites only), and `prior=true` adds a `prior` object with the previous
-   equal-length period's figures (for "+$2,460 vs prior 30 days").
+   `sort=SALES|SELL_THROUGH|FOOD_SAVED` (sites only), `prior=true` adds a `prior` object with the previous
+   equal-length period's figures (for "+$2,460 vs prior 30 days"), and the enterprise structure filters
+   `groupId`, `clusterId`, `territoryId` (R-RPT-14; the client's "departments"). `/sites` rows also return
+   `groupName`, `clusterName`, `territoryName` from the site's current placement.
 5. Exports: `GET /savers/insights/:section/export.csv` for `overview|outcomes|sites|customers|donations|listings` and
    `GET /savers/payments/export.csv`, using S12's `csvExport()`: UTF-8 BOM, a header comment with the filters, the same
    numbers as the JSON, and the R-RPT-10 minimum-cohort rule. `Content-Disposition` filename
@@ -151,6 +153,8 @@ Tasks
 Accept when `*.int-spec.ts` covers:
 - the E16 fixture, where D-tab totals equal the B17 overview totals;
 - the `prior` delta on a two-period fixture, and single-site 403 `SAVERS_MULTI_SITE_ONLY` on `/sites`;
+- `groupId` / `clusterId` / `territoryId` on every D-tab endpoint: per-group totals sum to the enterprise total, and
+  another org's group id → 404;
 - `sort` order, and CSV totals equal JSON totals (parse the CSV in the test);
 - import with 3 good and 2 bad rows (2 errors with row numbers, 3 products created) and the 2,001-row rejection;
 - SITE_ADMIN site scoping and view-only import 403.
@@ -208,7 +212,8 @@ CONTRACT B.8 + §E (`/admin/organisations/:orgId/modules|prices|monthly-fee-prev
 
 Tasks
 1. `GET /savers/modules` (enterprise SUPER_ADMIN or ENTERPRISE_ADMIN read; own org) → CONTRACT B.8 shape using
-   `previewMonthlyFee()`; `monthlyFeeFrom` = first day of next month in org timezone.
+   `previewMonthlyFee()`; `monthlyFeeFrom` = first day of next month in org timezone; plus `billingModel` and each
+   site's `billingCode` (read-only, from S16).
 2. `PUT /savers/modules` `{ org?, sites?: [{siteId, module, enabled}] }` (SUPER_ADMIN only; ENTERPRISE_ADMIN →
    403 `SAVERS_VIEW_ONLY`; a site of another org → 404). Calls `ModuleSwitchService.apply()` (S2), which handles the
    transaction, the audit row (`MODULES`) and the SAVERS-off hook (that site's LIVE/SCHEDULED listings → PAUSED
@@ -258,8 +263,9 @@ Accept when `npm run check` passes and the sidebar renders the badge only with t
 Routes: `app/business/savers/[tab]/page.tsx`, `app/savers/[tab]/page.tsx` (enterprise top-level), `app/site/savers/[tab]`
 (site workspace, own site only). Tabs via `UnderlineTabs`: **Overview · Sales & payouts · Sites · Listings ·
 Customers · Food donated** (Sites tab hidden for single-site orgs). Shared `SaversFilters` (Period: Today / 7 / 30 /
-90 days / custom; Site; State/territory; Category; Listing type; Status on payments; Sort on sites) synced to the URL
-query string so links are shareable.
+90 days / custom; Site; State/territory; **Group, Cluster, Territory** for enterprise orgs (R-RPT-14, reuse the
+options and labels of `components/network/FilterBar.tsx` / `useNetworkFilters`); Category; Listing type; Status on
+payments; Sort on sites) synced to the URL query string so links are shareable.
 - **Overview (D01)**: 6 KPI panels (Gross sales + delta, Net earnings, Units sold of listed, Collected % with
   no-shows/cancelled, Unique buyers + repeat %, Food saved + donated after), Sales by week bar chart (recharts, bars
   `savers-ribbon`), Food by outcome, Sell-through by category, Top sellers table, Needs attention list (each row links
@@ -274,7 +280,8 @@ query string so links are shareable.
 - **Statements** (on Sales & payouts): monthly list from `GET /savers/statements` (CONTRACT B.11) with a CSV download per row.
 - Every tab: loading skeleton, empty state, error with retry, `SAVERS_NOT_ACTIVATED` → activation CTA (PF2),
   `SAVERS_MODULE_OFF` → explanation.
-Accept when MSW tests per tab render the E16 fixture exactly; filters update the URL and refetch; single-site hides
+Accept when MSW tests per tab render the E16 fixture exactly; filters update the URL and refetch; Group/Cluster/
+Territory selects show only for enterprise orgs and send the ids; single-site hides
 Sites; Excel file has the same rows as the table; CSV button calls the right endpoint with filters.
 
 ## PF2: Browser workflows (retailer on desktop)
@@ -333,7 +340,7 @@ text, and that no consumer PII is rendered (only `consumerRef`).
 ## PF5: Platform admin: org Plan & modules (D06)
 Add `{ id: "modules", label: "Plan & modules" }` to `ORG_DETAIL_TABS` (`lib/admin.ts:288`) and its panel: enterprise
 prices (Connect, MFC, both, Savers commission override vs market rate, applies from), monthly fee breakdown lines,
-Sell More agreement (monthly fee, credited against commission, commission %, onboarding fee: PB3 `sellMoreAgreement`), modules by site switches, Cancel / Save changes with reason. `AdminPlans`
+Sell More agreement (monthly fee, credited against commission, commission %, onboarding fee: PB3 `sellMoreAgreement`), modules by site switches with a **Billing code** field per site (S16 `PUT /admin/sites/:siteId/billing-code`, reason required; also on the admin site form), billing model (`PLAN`/`MODULES`) with a "Move to module billing" action (S16 admin switch, reason) and past-due status, Cancel / Save changes with reason. `AdminPlans`
 (`AdminNavPages.tsx`) stays read-only. Accept when the D06 fixture renders `$882` and "now $1,032" from the API.
 
 ## PF6: QA & release
