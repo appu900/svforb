@@ -5,6 +5,9 @@ Stripe, firebase-admin, socket.io. API prefix `/api/v1` (prod `https://s4b.savef
 Serves the Saveful-Business app, the Saveful-enterPrise portal, sv1 (internal HMAC API) and saveful-india-web (analytics API).
 
 ## Current work: Saveful Savers
+- **Branch: all Savers work goes on `feature/savers`** (never on `main`). One commit or more per milestone, message
+  `feat(savers): <milestone id> <title>`. Merge `main` into `feature/savers` regularly to stay current. `feature/savers`
+  is merged to `main` only after this repo's QA milestone passes and Basir approves (see `docs/savers/README.md`).
 - Start every Savers session with `docs/savers/BASE_PROMPT.md`, then the milestone you were given in
   `docs/savers/MILESTONES.md` (S0–S16 + PB1–PB3, the portal endpoints). All svforb backend is Basir's.
   Every milestone ends with an API handoff for the frontend teams (`docs/savers/API_HANDOFF.md`): Swagger

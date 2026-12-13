@@ -47,6 +47,17 @@ saveful-india-web (D04).
 4. saveful-app A0–A10   (after V1; native build in A0)
 5. saveful-india-web W0–W4 (after S13 task 6 + V4)
 ```
+## Branching (agreed)
+- **One branch per repo: `feature/savers`.** Every Savers milestone, docs included, is committed there
+  (`feat(savers): S0 …`). Nothing Savers-related goes to `main` directly. (`docs/savers-milestones` is the old docs-only
+  branch, superseded by `feature/savers`.)
+- Keep it current: merge `main` → `feature/savers` regularly (at least weekly and before each QA milestone), so the
+  final merge is small.
+- **Merge `feature/savers` → `main` only when that repo's testing is done**: its QA milestone (svforb S15, sv1 V8,
+  Saveful-Business BA10, saveful-app A10, Saveful-enterPrise PF6, saveful-india-web W4) is ✅ and Basir approves.
+  Merge in the DEPLOYMENT.md rollout order (svforb → sv1 → portal + business app → consumer app → india-web), through a
+  pull request. Savers stays behind its feature flag after the merge until launch.
+
 The earliest point for an end-to-end demo: S8 + V4 + A6 (buy → swipe → business sees it live).
 
 ## How to run a milestone (any repo)

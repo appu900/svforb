@@ -472,13 +472,13 @@ apps:    npm test (pure helpers) · portal: npm run check · india-web: npm test
  <div class="cols">
   <div>
    <ol class="steps">
-    <li><div><b>Open the repo and read <code>AGENTS.md</code></b>, then <code>docs/savers/BASE_PROMPT.md</code>. Ask the AI (or yourself): "Do S7".</div></li>
+    <li><div><b>Switch to the <code>feature/savers</code> branch</b> (every repo has one; all Savers work goes there, never on <code>main</code>). Then <b>read <code>AGENTS.md</code></b>, then <code>docs/savers/BASE_PROMPT.md</code>. Ask the AI (or yourself): "Do S7".</div></li>
     <li><div><b>Read the milestone</b> in <code>docs/savers/MILESTONES.md</code>, the SPEC rules it cites, and every CONTRACT field it touches. Never invent a field.</div></li>
     <li><div><b>First milestone in a repo:</b> install and run the checks before changing anything; record what already fails.</div></li>
     <li><div><b>Build the tasks</b>, one session at a time if split. Copy screen text verbatim from the design HTML.</div></li>
     <li><div><b>Write the tests</b> under "Accept when" and the scenarios it touches. Run the repo's gate.</div></li>
     <li><div><b>Backend:</b> deliver the <b>API handoff</b>: Swagger, <code>api/&lt;milestone&gt;.md</code>, fixtures. <b>Frontend:</b> read the handoff, build the screen, connect it.</div></li>
-    <li><div><b>Report</b>, get it reviewed, tick ✅ in the master folder, run <code>scripts/sync-docs.sh</code>.</div></li>
+    <li><div><b>Report</b>, get it reviewed, tick ✅ in the master folder, run <code>scripts/sync-docs.sh</code>, commit on <code>feature/savers</code> as <code>feat(savers): S7 …</code>.</div></li>
    </ol>
   </div>
   <div>
@@ -498,6 +498,7 @@ apps:    npm test (pure helpers) · portal: npm run check · india-web: npm test
  <h3>Hard rules</h3>
  <div class="cols">
   <div class="card"><p><b>Never</b> run migrations, seeds or scripts against anything but local Docker. <code>.env</code> files may point at production.</p></div>
+  <div class="card"><p><b>One branch:</b> <code>feature/savers</code> in each repo. Merge <code>main</code> into it weekly; it goes to <code>main</code> only when that repo's QA milestone (S15, V8, BA10, A10, PF6, W4) passes, in rollout order.</p></div>
   <div class="card"><p><b>Scope only:</b> no refactors outside the milestone. Found a bug elsewhere? Report it, don't fix it.</p></div>
   <div class="card"><p><b>Ask, don't assume.</b> If the contract must change, change the master and sync, then build.</p></div>
  </div>

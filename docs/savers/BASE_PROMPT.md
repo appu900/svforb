@@ -24,7 +24,9 @@ Paste this (or point the agent at it) at the start of every Savers session, foll
   `~/Documents/saveful/savers-milestones/` first and run `scripts/sync-docs.sh`, never a repo copy only.
 - **Databases:** never run migrations, seeds, scripts or writes against a database that is not the local Docker / test
   database. `.env` files may point at production — do not use them for tests. Never print secrets or `.env` values.
-- **Git:** no commits, pushes, branches or PRs unless the user asks in this session.
+- **Git:** all Savers work lives on the branch **`feature/savers`** in every repo (never commit Savers work to `main`).
+  Check `git branch --show-current` at the start; if it isn't `feature/savers`, stop and tell the user. No commits,
+  pushes, new branches or PRs unless the user asks in this session.
 - **Money and time:** integer minor units; site timezone for anything shown to people; UTC in storage.
 - **Security:** auth guard on every new route; role/site scoping on every query; no consumer PII in svforb or in
   business-facing responses; HMAC on internal routes; idempotency on money/stock POSTs.

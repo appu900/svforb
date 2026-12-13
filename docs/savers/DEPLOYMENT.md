@@ -6,6 +6,7 @@ Each repo's last milestone (S15, V8, BA10, A10, PF6, W4) completes its section h
 dashboard steps, rollback. Values are **never** written in this file: only names and where they are set.
 
 ## Rollout order
+0. Per repo: QA milestone ✅ → pull request `feature/savers` → `main` (merge `main` in first, gate green) → deploy.
 1. svforb: migrations (additive) → deploy with `SAVERS_ENABLED=false` → Stripe webhooks + Connect configured → flag on
    for staging, then production.
 2. sv1: indexes created (savers collections) → deploy with `SAVERS_ENABLED=false` → keys exchanged with svforb → flag on.
