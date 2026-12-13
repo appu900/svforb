@@ -30,7 +30,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S14 | Listing efficiency: recurring, bulk, CSV import, image library, defaults, notification prefs | §8.2, §8.3, §10 | app/portal extras | ☐ |
 | S15 | Hardening: full e2e E1–E20, contract check, load test, OpenAPI, QA, deployment | §29, §32 | release | ☐ |
 | S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05..07 | D06/D07 | ☐ (client answered Dec 2026) |
-| PB3 | Portal endpoints: modules & enterprise prices — build right after S2 | §21.2, §24 | portal PF3, PF5 | ☐ |
+| PB3 | Portal endpoints: modules & enterprise prices — build right after S2 | §21.2, §24 | portal PF3, PF5 | ✅ 2026-12-13 `298b1a6`: gate green, handoff `api/PB3.md` (E19 completes in S5) |
 | PB1 | Portal endpoints: D-tab data, exports, product CSV import — after S12 + S14c | §13 | portal PF1, PF2 import | ☐ |
 | PB2 | Portal endpoints: admin Savers APIs + market settings — after S13 | §24 | portal PF4 | ☐ |
 

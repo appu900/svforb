@@ -156,6 +156,13 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 - Both also return `billingModel: "PLAN"|"MODULES"`, each site's `billingCode` (read-only) and, per site module,
   `offFrom` when a switch-off is scheduled (R-MOD-06). Under MODULES, a paid module turned on returns
   `chargedNowMinor` (the prorated amount invoiced immediately).
+- Full response (PB3): `{ billingModel, scope: "SINGLE"|"MULTI"|"ENTERPRISE", currency, timezone,
+  org: { SAVERS, CONNECT, MFC, SELL_MORE }, sites: [{ siteId, name, billingCode, modules: { MFC, CONNECT, SAVERS },
+  priceKey: MFC|CONNECT|MFC_CONNECT|null, monthlyFeeMinor|null }], sellMore: { enabled, monthlyFeeMinor|null },
+  prices: { MFC, CONNECT, MFC_CONNECT, SELL_MORE } (org price each, minor units or null when not set),
+  monthlyFeeMinor, monthlyFeeFrom, complete }`. Fees are priced from `monthlyFeeFrom`. `monthlyFeeMinor: null` on a
+  line, with `complete: false`, means "price not set" (enterprise before D06 prices), never $0. Read: enterprise
+  SUPER_ADMIN or ENTERPRISE_ADMIN (sites limited to reach); write: SUPER_ADMIN only. Non-enterprise org → 403.
 - `POST /billing/modules/switch` `{ confirm: boolean }` (org admin / enterprise SUPER_ADMIN, S16) → `confirm:false`:
   `{ currentMonthlyMinor, newMonthlyMinor, lines[] }` preview; `confirm:true`: `{ billingModel: "MODULES", nextInvoiceOn }`.
 
@@ -258,6 +265,15 @@ Multi-currency: totals are returned **per currency**; never summed across curren
   sellMoreAgreement?: { monthlyFeeMinor, creditAgainstCommission, commissionBps, onboardingFeeMinor },
   effectiveFrom (1st of a future month), reason }` (append-only; GET returns current + scheduled) ·
   `GET /admin/organisations/:orgId/monthly-fee-preview`
+  - `PUT …/modules` body = B.8 PUT + `reason` (required); both return the B.8 shape.
+  - `GET|POST …/prices` → `{ scope, timezone, defaults: { …priceKey: minor }, current: { items: [{ priceKey, siteId|null,
+    amountMinor, currency, effectiveFrom, reason }], saversCommissionBps: { rateBps, effectiveFrom, reason }|null,
+    sellMoreAgreement: { …terms, effectiveFrom, reason }|null }, scheduled: { items[], saversCommissionBps[],
+    sellMoreAgreements[] } }`. POST errors: 400 `SAVERS_INVALID_PRICE` (effectiveFrom not the 1st of a future month,
+    nothing to change, per-site SELL_MORE, duplicate item), 400 `SAVERS_REASON_REQUIRED`, 404 `SAVERS_FORBIDDEN_SITE`.
+  - `monthly-fee-preview?asOf=` → `{ scope, currency, timezone, asOf, monthlyFeeFrom, current: Lines, next: Lines,
+    changeMinor }`, `Lines = { pricesAsOf, sites[] (as B.8), sellMore, totalMinor, complete }`; same switches,
+    `current` priced at `asOf`, `next` at `monthlyFeeFrom`.
 - `POST /admin/savers/recalls` (Saveful-initiated recall)
 - `POST /admin/savers/outbox/:id/replay` (re-send a DEAD outbox event to sv1; reason required)
 
