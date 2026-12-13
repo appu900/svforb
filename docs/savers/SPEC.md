@@ -249,8 +249,9 @@ ENDED with remaining > 0 ──► outcome choice (B16): RELISTED (new listing) 
 - **R-LST-30** Price and quantity change apply to **unpurchased** stock only. One **Save Changes** action.
   `newQuantityTotal ≥ sold + reserved` (`SAVERS_QTY_BELOW_COMMITTED`). Paid orders keep their price.
 - **R-LST-31** Pause hides from consumers; paid orders stay. Resume re-checks R-LST-03/04.
-- **R-LST-32** Withdraw unsold food: sets `quantityTotal = sold + reserved` (reserved still honoured until expiry),
-  records a `StockMovement(WITHDRAWN)` and an outcome; audit trail.
+- **R-LST-32** Withdraw unsold food: `quantityWithdrawn` absorbs every unsold, unreserved unit so `remaining = 0`;
+  `quantityTotal` keeps what was listed (decided in S5) and reserved units are still honoured until expiry; records a
+  `StockMovement(WITHDRAWN)` and an outcome; audit trail.
 - **R-LST-33** Donate remaining food → §10.2 (Connect handoff).
 - **R-LST-34** Every change writes `ListingEvent` (actor, before/after JSON).
 

@@ -133,6 +133,51 @@ B.1 details (added in S4, additive):
 - Site defaults: `GET/PUT /savers/sites/:siteId/settings` `{ defaultWindowStartLocal, defaultWindowEndLocal,
   collectionInstructions, collectionHours }`
 
+
+B.3 details (added in S5, additive):
+- **Ids**: `:id` and `id` are the listing's public id (cuid); `productId` is the product's public id.
+- **Create** fills any product field left out from `productId` (name, description, categoryKey, foodType, imageUrl,
+  allergens, mayContainAllergens, dietary, typicalContents, storage, both prices). Required otherwise: `siteId, kind,
+  name, description, categoryKey, foodType, storage, referencePriceMinor, saverPriceMinor, quantityTotal,
+  collectionStart, collectionEnd, foodDateType`; items also `allergens` (`[]` = "None"). `availableFrom` null/absent =
+  now. `foodDate` is the site-local `YYYY-MM-DD` (null for `NOT_APPLICABLE`); `foodDateTime` is a site-local
+  `"HH:mm"` use-by time, null = the market rule (AU 23:59). `saveAsProduct` is stored on the draft and applied at
+  publish (creates a SITE product, or updates the listed one; head office only for shared library products).
+  Creates a `DRAFT`; static rules are checked at create (prices, quantity, window, use-by), the rest at publish.
+- **Listing response** (`GET :id`, and every write): `{ id, siteId, productId, kind, name, description, imageUrl,
+  categoryKey, foodType, allergens, mayContainAllergens, dietary, typicalContents, storage, instructions,
+  referencePriceMinor, saverPriceMinor, currency, savingMinor, savingPct, quantityTotal, sold, reserved, withdrawn,
+  remaining, maxPerCustomer, batchNumber, availableFrom, collectionStart, collectionEnd, foodDateType, foodDate,
+  foodDateTime, status, derivedStatus, pausedReason, saveAsProduct, publishedAt, endedAt, version, warnings,
+  createdAt, updatedAt }`. `status` ∈ `DRAFT|SCHEDULED|LIVE|PAUSED|SOLD_OUT|ENDED|WITHDRAWN|REMOVED`; `derivedStatus`
+  = `status`, or `PARTIALLY_SOLD` for LIVE with sold > 0 and remaining > 0. `pausedReason` ∈
+  `BUSINESS|MODULE_OFF|ADMIN_SUSPENDED|STORE_CLOSED`. `remaining = quantityTotal − sold − reserved − withdrawn`.
+  `warnings` may contain `OUTSIDE_COLLECTION_HOURS` (R-LST-03 warns, never blocks).
+- **List** rows: `{ id, siteId, kind, name, imageUrl, categoryKey, referencePriceMinor, saverPriceMinor, currency,
+  quantityTotal, sold, reserved, withdrawn, remaining, availableFrom, collectionStart, collectionEnd, status,
+  derivedStatus, pausedReason, version }` + `pagination`; `pageSize` ≤ 100 (default 25); `siteId` optional (every
+  site in reach); `tab` default `ACTIVE`, plus `DRAFT` for unpublished drafts. Order: ACTIVE/PAUSED/SOLD_OUT by
+  collectionEnd ascending, SCHEDULED by availableFrom, ENDED newest first, DRAFT last edited first.
+- **Publish** → `LIVE` (availableFrom ≤ now) or `SCHEDULED`. Errors: 400 `SAVERS_DECLARATION_REQUIRED`,
+  `SAVERS_TERMS_REQUIRED` (old `termsVersion`, or the organisation has not accepted the current terms), rule codes,
+  `SAVERS_INVALID_WINDOW` when the window is over; 403 `SAVERS_NOT_ACTIVATED` (organisation not ACTIVE/suspended, or
+  the site not selected in B00), `SAVERS_MODULE_OFF`; 409 `SAVERS_MARKET_NOT_LIVE`, `SAVERS_PAYOUT_NOT_READY`,
+  `SAVERS_INSUFFICIENT_STOCK` (tracked product), or not a draft. The same R-LST-10 gate applies to resume and to
+  edits of published listings.
+- **PATCH**: published listings accept only `saverPriceMinor`, `quantityTotal` (+ `version`); drafts accept every
+  create field except `siteId, productId, kind`. 409 `SAVERS_VERSION_CONFLICT` (`details.version` = current), 400
+  `SAVERS_QTY_BELOW_COMMITTED` (`details.minimum` = sold + reserved + withdrawn). A quantity equal to that minimum makes
+  the listing `SOLD_OUT`; raising it again makes it `LIVE`.
+- **pause** (LIVE/SCHEDULED/SOLD_OUT → PAUSED, reason BUSINESS) · **resume** (re-checks R-LST-10, window, use-by; 403
+  when Saveful paused it, `ADMIN_SUSPENDED`) · **withdraw-unsold** (R-LST-32: `withdrawn` absorbs every unsold,
+  unreserved unit, `quantityTotal` is unchanged; `WITHDRAWN` if nothing was sold or reserved, else `ENDED`) ·
+  **duplicate** (201, a new DRAFT with the same fields; edit the times before publishing). All return the listing.
+- **estimate** needs the site in reach and its market LIVE (409 `SAVERS_MARKET_NOT_LIVE`); `estimatedFeeMinor` =
+  round(saver × estimatedFeeBps / 10000 + estimatedFeeFixedMinor).
+- **Who**: anyone who may list at the site (owner, head office, SITE_ADMIN and STAFF at their sites); view-only
+  Enterprise Admin reads only (403 `SAVERS_VIEW_ONLY`); out of reach or another organisation → 404 (create:
+  `SAVERS_FORBIDDEN_SITE`); charity, farmer-consumer and driver → 404. No paid plan needed. Not cached.
+
 ### B.4 Store closure (B10.1)
 - `GET /savers/sites/:siteId/close-preview` → `{ ordersToRefund: [{orderId, reference, shortRef, lines, grossMinor}],
   listingsToPause: [{id, name}], feeChargedToBusinessMinorEstimate }`
@@ -335,7 +380,7 @@ Envelope: `{ "eventId": "uuid", "type": "…", "occurredAt": "…", "version": 1
 | `savers.issue.updated` | issueId, orderId, purchaserRef, status, resolution?, refundMinor? | Push "Problem report outcome" |
 | `savers.gift.updated` | orderId, purchaserRef, recipientRef?, state | Push to purchaser (accepted/declined/collected/expired) |
 | `savers.gift.reminder_due` | orderId, purchaserRef | Push unclaimed reminder |
-| `savers.listing.published` | listingId, siteRef, orgId, lat, lng, categoryKey, foodType, kind, saverPriceMinor, referencePriceMinor, collectionStart, collectionEnd, siteTimezone, isRelist, isNewRetailer | Discovery notification matcher |
+| `savers.listing.published` | listingId (listing public id), siteRef (svforb site id as a string), orgId, lat, lng, categoryKey, foodType, kind, saverPriceMinor, referencePriceMinor, collectionStart, collectionEnd, siteTimezone, isRelist, isNewRetailer | Discovery notification matcher |
 | `savers.listing.restocked` | same fields as `savers.listing.published` (emitted when remaining goes 0 → >0 on a LIVE listing) | "Back in stock" matcher |
 | `savers.recall.issued` | recallId, orderIds[], purchaserRefs[], productName, reason, instructions, businessName | Push + email recall alert |
 

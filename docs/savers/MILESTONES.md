@@ -18,7 +18,7 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S2 | Module registry & switches, monthly fee preview (foundation #1) | §4.2, §21.2, §35 | D06/D07, S4 | ✅ 2026-12-13 `940f959`: gate green, handoff `api/S2.md` |
 | S3 | Product & stock record, My Products, taxonomy (foundation #3) | §8, §35 | app B04–B05 | ✅ 2026-12-13 `3a7fb51`: gate green, handoff `api/S3.md` |
 | S4 | Payment provider abstraction, Stripe Connect, activation B00, business saved method (#7) | §4.4, §22, §35 | S5, app B00 | ✅ 2026-12-13 `1a5b95f`: gate green, handoff `api/S4.md` |
-| S5 | Listings: create, validate, publish, lifecycle, manage (B05–B10) | §7, §9 | app B03–B10 | ☐ |
+| S5 | Listings: create, validate, publish, lifecycle, manage (B05–B10) | §7, §9 | app B03–B10 | ✅ 2026-12-13 `90fb210`: gate green, handoff `api/S5.md` |
 | S6 | Internal API (HMAC), consumers, discovery, outbox → sv1 | §15, §27 | sv1 V1 | ☐ |
 | S7 | Checkout, reservations, payments, order paid (foundation #4) | §17, §22 | sv1 V2, app B11 | ☐ |
 | S8 | Collections, codes, redemption, no-shows, payouts, realtime | §10, §21, §22 | app B11–B15 | ☐ |
@@ -267,7 +267,8 @@ Tasks
    with versioned key ids (`SV1_2026A`, `INDIA_WEB_2026A`). Rotation adds a second key id for the same client, and
    the old one is removed once callers switch; `@InternalClient('SV1'|'INDIA_WEB')` decorator; consumer context
    from `X-Saveful-Consumer` (`Consumer` upsert by `consumerRef`, update `displayName`).
-2. Prisma: `Consumer`, `OutboxEvent`, `InternalApiKey` (optional — env keys are enough for v1; table for rotation).
+2. Prisma: `Consumer`, `InternalApiKey` (optional — env keys are enough for v1; table for rotation). `OutboxEvent`
+   and `OutboxService.add(tx, …)` already exist (created in S5 so listings could write events): build the dispatcher on them.
 3. Discovery: `GET /internal/savers/discover` with PostGIS `ST_DWithin`/`ST_Distance` over LIVE listings in LIVE
    markets, all CONTRACT filters, sort options, pagination; card DTO (R-DSC-02); hides sold-out/paused/ended
    (R-DSC-04). `GET /internal/savers/listings/:publicId` (detail with site address/lat/lng, allergens, dates,

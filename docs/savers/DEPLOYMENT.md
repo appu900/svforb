@@ -66,6 +66,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 
 | Milestone | Migration | Rollback |
 |---|---|---|
+| S5 | `20261217090000_savers_listings`: `savers_listings` (GIST index on `location`, partial index on LIVE rows, CHECKs on quantities, prices and window), `listing_declarations`, `listing_events`, `outbox_events` | see below |
 | S4 | `20261216090000_savers_activation_payments`: `savers_activations`, `savers_sites`, `payout_accounts`, `payment_records`, `business_payment_methods`; `stripe_webhook_events.source` (default `BILLING`), unique key moved from `(stripeEventId)` to `(source, stripeEventId)` | see below |
 
 S4 rollback (the old unique index can only come back once no event id is stored under two sources):
@@ -79,6 +80,16 @@ DROP TYPE "StripeWebhookSource", "SaversActivationStatus", "PaymentProviderKey",
 DELETE FROM _prisma_migrations WHERE migration_name = '20261216090000_savers_activation_payments';
 ```
 Deploy the previous svforb build **before** running it (the S4 billing webhook code filters on `source`).
+
+S5 rollback (run before S4's; deploy the S4 build first):
+```sql
+DROP TABLE listing_events, listing_declarations, savers_listings, outbox_events;
+DROP TYPE "SaversListingStatus", "FoodDateType", "PauseReason", "ListingDeclarationKind", "OutboxStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261217090000_savers_listings';
+```
+S5 adds the BullMQ queue `savers-listings` (prefix `{svforb}`): delayed go-live / end / expiring-notice jobs and a
+repeatable 5-minute sweep (`savers-listing-sweep`). No new environment variables. Outbox rows accumulate as
+`PENDING` until S6's dispatcher is deployed.
 
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
