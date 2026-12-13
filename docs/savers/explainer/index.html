@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saveful Savers developer guide</title>
+<meta name="claude:search" content="An onboarding guide for developers joining the Saveful Savers build: what the product does, the six code repositories, how they talk, how an order and its money move, and how milestones are built and tested. Hand-drawn system, sequence and state diagrams, an interactive payout calculator and a browsable milestone list. Also called an architecture overview, engineering handbook or project primer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#FFF9F1,#15111b);--ink:light-dark(#1D1B20,#f3eff7);--mut:light-dark(#5E5966,#b9b1c4);
+--egg:light-dark(#4B2176,#c7a6f0);--eggf:#4B2176;--blue:light-dark(#0060C7,#6fb1ff);--green:light-dark(#317248,#7fd19b);
+--red:light-dark(#B3261E,#ff8a80);--card:light-dark(#FFFCFA,#1f1927);--line:light-dark(#e6dccf,#352c40);
+--tint:light-dark(#E6F2FF,#17263a);--mint:light-dark(#E1F7E0,#163021);--etint:light-dark(#F1EAF8,#2a1f38);--otint:light-dark(#FFEBD6,#3a2a17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(32px,4.5vw,72px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,54px);line-height:1.05;margin:0 0 14px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:clamp(28px,3.4vw,40px);line-height:1.08;margin:0 0 12px;font-weight:800}
+h3{font-size:20px;margin:26px 0 6px;font-weight:700}
+p{margin:0 0 12px;max-width:72ch}
+.lead{font-size:19px;color:var(--mut);max-width:62ch}
+a{color:var(--blue)}
+code{font-size:.9em;background:var(--etint);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--egg);background:light-dark(#4B2176,#241a31)}
+nav.toc .scroll{display:flex;gap:4px;padding:8px max(5vw,16px);max-width:1240px;margin:0 auto}
+nav.toc a{flex:none;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:8px 12px;border-radius:999px}
+nav.toc a:hover,nav.toc a:focus-visible{background:rgba(255,255,255,.16);outline:none}
+.hero{background:var(--eggf);color:#fff;background:light-dark(#4B2176,#20172b)}
+.hero .lead{color:#e4d8f2}
+.hero .grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:900px){.hero .grid{grid-template-columns:minmax(0,1fr)}}
+.facts{display:flex;flex-wrap:wrap;gap:22px;margin-top:22px}
+.facts div{font-size:14px;color:#e4d8f2}.facts b{display:block;font-size:30px;color:#fff;line-height:1.1}
+figure{margin:18px 0 8px}
+figcaption{font-size:14px;color:var(--mut);margin-top:8px;max-width:80ch}
+.hero figcaption{color:#d9cbe9}
+svg{max-width:100%;height:auto;display:block}
+.dia{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(10px,2vw,22px)}
+.hero .dia{background:#fff;color:#1D1B20;border:0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.card h3{margin-top:0}
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--tint);color:var(--blue);margin:0 6px 6px 0}
+.tag.g{background:var(--mint);color:var(--green)}.tag.e{background:var(--etint);color:var(--egg)}.tag.o{background:var(--otint);color:light-dark(#8a4b00,#ffc27a)}
+.alt{background:light-dark(#fff,#1a1522)}
+.blueband{background:light-dark(#0060C7,#0d2a4d);color:#fff}
+.blueband .lead,.blueband p{color:#dbeaff}.blueband h3{color:#fff}
+.blueband .card{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#fff}
+.blueband .dia{background:#fff;color:#1D1B20}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:700;color:var(--mut);font-size:14px}
+.steps{display:grid;gap:10px;counter-reset:s;padding:0;list-style:none;margin:10px 0}
+.steps li{counter-increment:s;display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px;align-items:start}
+.steps li::before{content:counter(s);width:32px;height:32px;border-radius:50%;background:var(--egg);color:light-dark(#fff,#15111b);display:grid;place-items:center;font-weight:800;font-size:15px}
+.calc{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:24px;align-items:start}
+@media(max-width:820px){.calc{grid-template-columns:minmax(0,1fr)}}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+input[type=number]{width:100%;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.1);color:#fff;min-height:44px}
+input:focus-visible,button:focus-visible{outline:3px solid #ffd84a;outline-offset:2px}
+.bar{display:flex;height:54px;border-radius:12px;overflow:hidden;margin:10px 0 14px;background:rgba(255,255,255,.12)}
+.bar span{display:grid;place-items:center;font-weight:700;font-size:13px;color:#fff;white-space:nowrap;overflow:hidden}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.out div{background:rgba(255,255,255,.1);border-radius:12px;padding:12px 14px;font-size:14px}
+.out b{display:block;font-size:26px;line-height:1.15}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.tabs button{font:inherit;font-weight:700;font-size:14px;min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--egg);color:light-dark(#fff,#15111b);border-color:transparent}
+.ms{display:grid;gap:8px}
+.ms div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.ms b{color:var(--egg)}
+.phase{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
+@media(max-width:600px){.phase{grid-template-columns:minmax(0,1fr)}}
+.phase h4{margin:0;font-size:16px}.phase small{color:var(--mut);display:block}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.layer{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.layer div{border-radius:12px;padding:12px 16px;color:#fff;font-weight:600}
+.layer small{display:block;font-weight:400;opacity:.92}
+.warn{border-left:4px solid var(--red);padding:10px 14px;background:light-dark(#fdecea,#3a1a1a);border-radius:8px}
+footer{font-size:14px;color:var(--mut)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:700;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="hero band">
+ <div class="in grid">
+  <div>
+   <h1>Saveful Savers: how it works and how we build it</h1>
+   <p class="lead">Restaurants sell their surplus food at a discount; Saveful app users buy it and collect it. This guide takes you from zero context to building and testing features across all six repositories.</p>
+   <div class="facts">
+    <div><b>6</b>repositories</div>
+    <div><b>77</b>milestones</div>
+    <div><b>22</b>must-pass test scenarios</div>
+    <div><b>1</b>source of truth for money: svforb</div>
+   </div>
+  </div>
+  <figure>
+   <div class="dia">
+   <svg viewBox="0 0 640 400" role="img" aria-label="System map: the business app and web portal talk to svforb; the consumer app talks to sv1; sv1 and svforb exchange signed calls and events; svforb moves money through Stripe; india-web reads analytics from svforb and Mongo.">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5E5966"/></marker>
+    <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0060C7"/></marker></defs>
+    <g font-family="Figtree,sans-serif" font-size="12.5">
+     <text x="20" y="22" font-weight="800" fill="#317248">RESTAURANT SIDE</text>
+     <text x="620" y="22" text-anchor="end" font-weight="800" fill="#4B2176">CUSTOMER SIDE</text>
+     <rect x="20" y="36" width="150" height="56" rx="12" fill="#E3F3E8" stroke="#317248"/>
+     <text x="95" y="60" text-anchor="middle" font-weight="700">Saveful-Business</text><text x="95" y="78" text-anchor="middle" fill="#5E5966">mobile app · Expo</text>
+     <rect x="190" y="36" width="150" height="56" rx="12" fill="#E3F3E8" stroke="#317248"/>
+     <text x="265" y="60" text-anchor="middle" font-weight="700">Saveful-enterPrise</text><text x="265" y="78" text-anchor="middle" fill="#5E5966">web portal · Next.js</text>
+     <rect x="470" y="36" width="150" height="56" rx="12" fill="#F1EAF8" stroke="#4B2176"/>
+     <text x="545" y="60" text-anchor="middle" font-weight="700">saveful-app</text><text x="545" y="78" text-anchor="middle" fill="#5E5966">consumer app · Expo</text>
+     <rect x="60" y="170" width="250" height="92" rx="14" fill="#0060C7"/>
+     <text x="185" y="198" text-anchor="middle" font-weight="800" font-size="17" fill="#fff">svforb</text>
+     <text x="185" y="218" text-anchor="middle" fill="#dbeaff">listings · stock · orders</text>
+     <text x="185" y="235" text-anchor="middle" fill="#dbeaff">payments · payouts · reports</text>
+     <text x="185" y="252" text-anchor="middle" fill="#dbeaff">NestJS + PostgreSQL</text>
+     <rect x="440" y="170" width="180" height="92" rx="14" fill="#4B2176"/>
+     <text x="530" y="198" text-anchor="middle" font-weight="800" font-size="17" fill="#fff">sv1</text>
+     <text x="530" y="218" text-anchor="middle" fill="#e4d8f2">customers · My Kitchen</text>
+     <text x="530" y="235" text-anchor="middle" fill="#e4d8f2">savings · push</text>
+     <text x="530" y="252" text-anchor="middle" fill="#e4d8f2">NestJS + MongoDB</text>
+     <rect x="60" y="324" width="150" height="52" rx="12" fill="#fff" stroke="#5E5966"/>
+     <text x="135" y="346" text-anchor="middle" font-weight="700">Stripe Connect</text><text x="135" y="363" text-anchor="middle" fill="#5E5966">card · Apple/Google Pay</text>
+     <rect x="420" y="324" width="200" height="52" rx="12" fill="#fff" stroke="#5E5966"/>
+     <text x="520" y="346" text-anchor="middle" font-weight="700">saveful-india-web</text><text x="520" y="363" text-anchor="middle" fill="#5E5966">D04 Savers analytics</text>
+     <line x1="95" y1="92" x2="130" y2="168" stroke="#5E5966" stroke-width="1.6" marker-end="url(#ah)"/>
+     <line x1="265" y1="92" x2="235" y2="168" stroke="#5E5966" stroke-width="1.6" marker-end="url(#ah)"/>
+     <text x="182" y="130" text-anchor="middle" fill="#5E5966">business JWT</text>
+     <line x1="545" y1="92" x2="545" y2="168" stroke="#5E5966" stroke-width="1.6" marker-end="url(#ah)"/>
+     <text x="553" y="134" fill="#5E5966">customer JWT</text>
+     <line x1="438" y1="196" x2="314" y2="196" stroke="#0060C7" stroke-width="2.2" marker-end="url(#ahb)"/>
+     <text x="376" y="188" text-anchor="middle" fill="#0060C7" font-weight="700">signed calls</text>
+     <line x1="314" y1="238" x2="438" y2="238" stroke="#0060C7" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#ahb)"/>
+     <text x="376" y="256" text-anchor="middle" fill="#0060C7" font-weight="700">events</text>
+     <line x1="135" y1="264" x2="135" y2="322" stroke="#5E5966" stroke-width="1.6" marker-end="url(#ah)" marker-start="url(#ah)"/>
+     <text x="143" y="298" fill="#5E5966">charges · transfers · webhooks</text>
+     <line x1="300" y1="264" x2="440" y2="330" stroke="#5E5966" stroke-width="1.6" marker-start="url(#ah)"/>
+     <text x="350" y="318" fill="#5E5966">signed reads</text>
+     <line x1="530" y1="264" x2="530" y2="322" stroke="#5E5966" stroke-width="1.6" stroke-dasharray="3 3" marker-end="url(#ah)"/>
+     <text x="538" y="298" fill="#5E5966">same Mongo</text>
+    </g>
+   </svg>
+   </div>
+   <figcaption>Restaurants work through svforb; customers work through sv1. The two backends never share a database: sv1 asks svforb for food and orders with signed requests, and svforb tells sv1 what happened with events.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="toc" aria-label="Sections"><div class="scroll">
+ <a href="#context">Context</a><a href="#repos">Repositories</a><a href="#words">Words</a><a href="#orders">An order's life</a><a href="#money">Money</a><a href="#billing">Billing &amp; departments</a><a href="#reliability">Reliability</a><a href="#plan">Build plan</a><a href="#milestones">Milestones</a><a href="#testing">Testing</a><a href="#workflow">Your workflow</a><a href="#example">Worked example</a><a href="#blockers">Open items</a>
+</div></nav>
+
+<section class="band" id="context"><div class="in">
+ <h2>The products you are extending</h2>
+ <p class="lead">Savers is not a new app. It is a new module added to two products that already exist and are live.</p>
+ <div class="cols">
+  <div class="card"><span class="tag e">consumer</span><h3>Saveful app</h3>
+   <p>A cooking and food-waste app for households. Tabs today: <b>Feed</b> (home), <b>Make</b> (recipes), <b>Hack</b> (tips), <b>Track</b> (impact) and <b>Nutrition</b>. <b>My Kitchen</b> keeps an inventory of what's in your fridge so recipes can use it up.</p>
+   <p>Savers adds a <b>Savers tab</b> in place of Hack, where people find discounted food nearby, pay in the app and collect it.</p></div>
+  <div class="card"><span class="tag g">business</span><h3>Saveful for Business</h3>
+   <p>A product for food businesses, sold as plans. <b>Saveful Connect</b> lets them donate surplus food to charities. <b>Make Food Count</b> measures their food waste. Organisations have one or many <b>sites</b> (shops); enterprises have head offices.</p>
+   <p>Savers adds a way to <b>sell</b> surplus food to the public before it goes to waste: Saver Bags (mystery bags) and Saver Items (specific products).</p></div>
+  <div class="card"><span class="tag">this round</span><h3>What we are building now</h3>
+   <p>Savers end to end, plus seven <b>shared foundations</b> (module switches, fee engine, product and stock record, extendable orders, one verification, reporting by outcome, saved business payment method) so a later module, <b>Sell More</b> (business-to-business), adds without rework.</p>
+   <p>Source of every requirement: the client's Technology Development Brief v1.8 and 92 screen designs (B = business, C = consumer, D = desktop).</p></div>
+ </div>
+ <h3>Who uses what</h3>
+ <table class="stack"><thead><tr><th>Person</th><th>Uses</th><th>Does</th></tr></thead><tbody>
+  <tr><td>Restaurant staff</td><td>Saveful-Business app</td><td>List food, see who is collecting, verify a 6-digit code, hand over food, donate leftovers</td></tr>
+  <tr><td>Head office / enterprise admin</td><td>Saveful-enterPrise portal</td><td>Reports across sites (D01–D03), switch modules per site (D07), do everything staff can do in a browser</td></tr>
+  <tr><td>Customer</td><td>Saveful app</td><td>Find, pay, collect with a live swipe, send as a gift, rate, see savings</td></tr>
+  <tr><td>Saveful team</td><td>Portal admin + india-web</td><td>Commission and market settings (D05), prices per organisation (D06), refunds, recalls, marketplace analytics (D04)</td></tr>
+ </tbody></table>
+</div></section>
+
+<section class="band alt" id="repos"><div class="in">
+ <h2>Six repositories, each with one job</h2>
+ <p class="lead">Know which repo owns a piece of data before you write a line: that tells you where the code goes and who you must talk to.</p>
+ <div class="scroll"><table class="stack"><thead><tr><th>Repo</th><th>Stack</th><th>Owns</th><th>Talks to</th><th>Milestones</th><th>Built by</th></tr></thead><tbody>
+  <tr><td><b>svforb</b></td><td>NestJS 11, Prisma 7, PostgreSQL + PostGIS, BullMQ/Redis, Stripe, socket.io · <code>/api/v1</code></td><td>Listings, stock, orders, collection codes, payments, payouts, refunds, reports, admin, modules and fees</td><td>Stripe; sends events to sv1; serves the business app, portal, sv1 and india-web</td><td>S0–S16</td><td>Basir</td></tr>
+  <tr><td><b>sv1</b></td><td>NestJS 11, Mongoose/MongoDB, BullMQ, push (FCM/Expo) · <code>/api</code></td><td>Customer accounts, favourites, saved locations, My Kitchen, savings, notifications, funnel analytics</td><td>Calls svforb with signed requests; receives svforb events</td><td>V0–V8</td><td>Basir</td></tr>
+  <tr><td><b>Saveful-Business</b></td><td>Expo 54, React Native, zustand</td><td>Restaurant screens B00–B24</td><td>svforb only (+ socket for live updates)</td><td>BA0–BA10</td><td>Frontend team</td></tr>
+  <tr><td><b>Saveful-enterPrise</b></td><td>Next.js 16.3.1, React 19, Tailwind v4</td><td>Desktop D01–D03, D05–D07, admin menu, browser versions of B-flows</td><td>svforb only</td><td>PB0–PB3 (its svforb endpoints) + PF0–PF6</td><td>One portal engineer, backend + frontend</td></tr>
+  <tr><td><b>saveful-app</b></td><td>Expo 58, RN 0.88, RTK Query, twrnc</td><td>Customer screens C01–C15</td><td>sv1 only, never svforb</td><td>A0–A10</td><td>Frontend team</td></tr>
+  <tr><td><b>saveful-india-web</b></td><td>Next.js 16.1.1 (API routes + UI together)</td><td>D04 Savers analytics for the Saveful team; web fallback for Savers links</td><td>svforb analytics API (signed) + the shared Mongo</td><td>W0–W4</td><td>Frontend team</td></tr>
+ </tbody></table></div>
+ <div class="warn" style="margin-top:18px"><b>Privacy rule that shapes everything:</b> svforb stores no customer name, email, phone or address. A customer is only <code>usr_&lt;sv1 user id&gt;</code> there (the <code>consumerRef</code>), plus a first name for gifts. Restaurants never see customer contact details.</div>
+</div></section>
+
+<section class="band" id="words"><div class="in">
+ <h2>Words you'll hear every day</h2>
+ <div class="cols">
+  <div class="card"><h3>Listing</h3><p>One offer of food at one site: quantity, Saver price, reference (normal) price, collection window, food date, allergens. States: draft → scheduled → live → paused / sold out → ended (or withdrawn / removed).</p></div>
+  <div class="card"><h3>Collection window</h3><p>The time range the customer picks the food up, e.g. today 3–5 pm in the <b>site's</b> time zone. Times are stored in UTC and shown in the site zone.</p></div>
+  <div class="card"><h3>Reservation</h3><p>When checkout starts, stock is held for 10 minutes so two people can't buy the last bag. Unpaid → released.</p></div>
+  <div class="card"><h3>Redemption</h3><p>The single moment an order becomes <b>collected</b>: by the customer's swipe, or by staff entering the 6-digit code. Happens exactly once, and triggers the payout.</p></div>
+  <div class="card"><h3>Module & market</h3><p>A <b>module</b> (Savers, Connect, Make Food Count, Sell More) is switched on per organisation and off per site. A <b>market</b> is a country's settings: currency, tax, commission, timers. AU is live first.</p></div>
+  <div class="card"><h3>Minor units</h3><p>All money is integer cents (<code>600</code> = $6.00). Never floats. Rounding is half-up on integers.</p></div>
+  <div class="card"><h3>Outbox event</h3><p>A row svforb writes in the same database transaction as a change ("order paid"), then delivers to sv1 with retries until accepted.</p></div>
+  <div class="card"><h3>Idempotency key</h3><p>A unique id the client sends with any money or stock request. Sending it twice gives the same result, never a second charge.</p></div>
+  <div class="card"><h3>Group, cluster, territory</h3><p>How an enterprise organises its sites for reporting (e.g. group "Food &amp; Beverages", cluster "Taj Hotels", territory "Victoria"). Three independent labels per site. The client's "departments".</p></div>
+  <div class="card"><h3>R-xxx-nn</h3><p>A business rule id in <code>SPEC.md</code> (e.g. R-COL-05 = atomic redemption). Milestones cite them; tests prove them.</p></div>
+ </div>
+</div></section>
+
+<section class="band alt" id="orders"><div class="in">
+ <h2>An order's life, from tap to payout</h2>
+ <p class="lead">Every arrow below is code you will write or call. Follow one order through the system.</p>
+ <figure><div class="dia scroll">
+ <svg viewBox="0 0 980 560" role="img" aria-label="Sequence of a purchase: the app calls sv1, which calls svforb to reserve stock and create a Stripe payment; the app confirms with Stripe; Stripe's webhook tells svforb, which marks the order paid and writes an event; sv1 receives the event and sends a push and receipt; the business app sees the new order live." style="min-width:760px">
+  <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Figtree,sans-serif" font-size="12.5" fill="currentColor">
+   <g font-weight="700" text-anchor="middle">
+    <rect x="30" y="10" width="130" height="34" rx="8" fill="var(--etint)" stroke="var(--egg)"/><text x="95" y="32">saveful-app</text>
+    <rect x="215" y="10" width="130" height="34" rx="8" fill="var(--etint)" stroke="var(--egg)"/><text x="280" y="32">sv1</text>
+    <rect x="410" y="10" width="150" height="34" rx="8" fill="var(--tint)" stroke="var(--blue)"/><text x="485" y="32">svforb</text>
+    <rect x="625" y="10" width="130" height="34" rx="8" fill="var(--card)" stroke="currentColor"/><text x="690" y="32">Stripe</text>
+    <rect x="815" y="10" width="140" height="34" rx="8" fill="var(--mint)" stroke="var(--green)"/><text x="885" y="32">Business app</text>
+   </g>
+   <g stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 4"><line x1="95" y1="44" x2="95" y2="550"/><line x1="280" y1="44" x2="280" y2="550"/><line x1="485" y1="44" x2="485" y2="550"/><line x1="690" y1="44" x2="690" y2="550"/><line x1="885" y1="44" x2="885" y2="550"/></g>
+   <g stroke="currentColor" stroke-width="1.5" marker-end="url(#a2)">
+    <line x1="95" y1="80" x2="276" y2="80"/><line x1="280" y1="112" x2="481" y2="112"/>
+    <line x1="485" y1="160" x2="686" y2="160"/><line x1="690" y1="184" x2="489" y2="184"/>
+    <line x1="485" y1="214" x2="99" y2="214"/>
+    <line x1="95" y1="262" x2="686" y2="262"/>
+    <line x1="690" y1="300" x2="489" y2="300"/>
+    <line x1="485" y1="390" x2="284" y2="390"/>
+    <line x1="485" y1="424" x2="881" y2="424"/>
+    <line x1="280" y1="470" x2="99" y2="470"/>
+    <line x1="95" y1="510" x2="276" y2="510"/><line x1="280" y1="530" x2="481" y2="530"/>
+   </g>
+   <text x="100" y="74">POST /savers/checkout + Idempotency-Key</text>
+   <text x="285" y="106">signed POST /internal/savers/checkout</text>
+   <text x="492" y="136" fill="var(--blue)" font-weight="700">lock listing row · reserve qty · order PENDING_PAYMENT</text>
+   <text x="492" y="154">create PaymentIntent</text>
+   <text x="500" y="200">client secret</text>
+   <text x="300" y="208">order id, total, client secret, hold expires in 10 min</text>
+   <text x="100" y="256">customer confirms card / Apple Pay / Google Pay in the Stripe SDK</text>
+   <text x="500" y="294">webhook payment_intent.succeeded (deduped)</text>
+   <rect x="380" y="310" width="210" height="64" rx="8" fill="var(--tint)" stroke="var(--blue)"/>
+   <text x="485" y="330" text-anchor="middle" font-weight="700">one transaction</text>
+   <text x="485" y="347" text-anchor="middle">AWAITING_COLLECTION · 6-digit code</text>
+   <text x="485" y="364" text-anchor="middle">outbox savers.order.paid</text>
+   <text x="300" y="384">event batch (signed, retried)</text>
+   <text x="560" y="418">socket order.created + push SAVERS_NEW_ORDER</text>
+   <text x="104" y="464">push "Order confirmed" + receipt email</text>
+   <text x="100" y="504">payment-status (backup check)</text>
+   <text x="300" y="524">server re-checks Stripe</text>
+  </g>
+ </svg></div>
+ <figcaption>The app never trusts its own "payment succeeded": it always asks the server (<code>payment-status</code>), and the server listens to Stripe's webhook. Whichever arrives first runs the same idempotent handler, so the order is marked paid exactly once.</figcaption></figure>
+
+ <h3>Collection: two doors into one room</h3>
+ <figure><div class="dia scroll">
+ <svg viewBox="0 0 980 300" role="img" aria-label="Collection: the customer swipe and the staff code handover both call one atomic redeem; it marks the order collected once, starts the payout, writes the collected event and, after a staff handover, waits for the customer to acknowledge receipt before adding food to My Kitchen." style="min-width:760px">
+  <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Figtree,sans-serif" font-size="12.5" fill="currentColor">
+   <rect x="20" y="30" width="220" height="70" rx="12" fill="var(--etint)" stroke="var(--egg)"/>
+   <text x="130" y="58" text-anchor="middle" font-weight="700">A · Customer swipes (C10)</text><text x="130" y="78" text-anchor="middle">at the counter, live screen</text>
+   <rect x="20" y="180" width="220" height="70" rx="12" fill="var(--mint)" stroke="var(--green)"/>
+   <text x="130" y="208" text-anchor="middle" font-weight="700">B · Staff enter code (B13–B14)</text><text x="130" y="228" text-anchor="middle">5 wrong tries → 15 min lock</text>
+   <rect x="330" y="100" width="250" height="90" rx="14" fill="var(--blue)"/>
+   <text x="455" y="128" text-anchor="middle" font-weight="800" fill="#fff">RedemptionService.redeem</text>
+   <text x="455" y="148" text-anchor="middle" fill="#dbeaff">one conditional UPDATE … RETURNING</text>
+   <text x="455" y="166" text-anchor="middle" fill="#dbeaff">only one caller can ever win</text>
+   <g stroke="currentColor" stroke-width="1.6" marker-end="url(#a3)"><path d="M240 65 C290 65 290 130 326 130" fill="none"/><path d="M240 215 C290 215 290 160 326 160" fill="none"/>
+   <line x1="580" y1="120" x2="676" y2="60"/><line x1="580" y1="145" x2="676" y2="145"/><line x1="580" y1="170" x2="676" y2="230"/></g>
+   <rect x="680" y="34" width="280" height="50" rx="10" fill="var(--card)" stroke="currentColor"/><text x="820" y="56" text-anchor="middle" font-weight="700">payout: transfer to the restaurant</text><text x="820" y="74" text-anchor="middle">idempotency key payout:{orderId}</text>
+   <rect x="680" y="120" width="280" height="50" rx="10" fill="var(--card)" stroke="currentColor"/><text x="820" y="142" text-anchor="middle" font-weight="700">event savers.order.collected</text><text x="820" y="160" text-anchor="middle">→ sv1 savings, C11 celebration</text>
+   <rect x="680" y="206" width="280" height="72" rx="10" fill="var(--otint)" stroke="currentColor"/><text x="820" y="228" text-anchor="middle" font-weight="700">door B only: receipt pending</text><text x="820" y="246" text-anchor="middle">customer taps "I received my food"</text><text x="820" y="264" text-anchor="middle">→ then My Kitchen + recipes</text>
+  </g>
+ </svg></div>
+ <figcaption>The restaurant is paid the moment food is handed over, whichever door was used. After a staff handover, the customer confirms receipt separately (now or later from My Orders); that never delays the payout, it only unlocks My Kitchen and recipe suggestions.</figcaption></figure>
+
+ <h3>Order states</h3>
+ <figure><div class="dia scroll">
+ <svg viewBox="0 0 980 250" role="img" aria-label="Order states: pending payment becomes payment failed or awaiting collection; awaiting collection becomes collected, no-show or cancelled by consumer, business or admin. Refunds and issues are tracked separately." style="min-width:760px">
+  <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Figtree,sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+   <rect x="20" y="100" width="170" height="46" rx="23" fill="var(--etint)" stroke="var(--egg)"/><text x="105" y="128" font-weight="700">PENDING_PAYMENT</text>
+   <rect x="20" y="190" width="170" height="46" rx="23" fill="none" stroke="var(--red)"/><text x="105" y="218" fill="var(--red)" font-weight="700">PAYMENT_FAILED</text>
+   <rect x="300" y="100" width="210" height="46" rx="23" fill="var(--tint)" stroke="var(--blue)"/><text x="405" y="128" font-weight="700">AWAITING_COLLECTION</text>
+   <rect x="640" y="14" width="160" height="42" rx="21" fill="var(--mint)" stroke="var(--green)"/><text x="720" y="40" font-weight="700" fill="var(--green)">COLLECTED</text>
+   <rect x="640" y="80" width="160" height="42" rx="21" fill="none" stroke="var(--red)"/><text x="720" y="106" font-weight="700" fill="var(--red)">NO_SHOW</text>
+   <rect x="640" y="146" width="320" height="42" rx="21" fill="none" stroke="currentColor"/><text x="800" y="172" font-weight="700">CANCELLED_BY_CONSUMER / BUSINESS / ADMIN</text>
+   <g stroke="currentColor" stroke-width="1.5" marker-end="url(#a4)" fill="none">
+    <line x1="105" y1="146" x2="105" y2="186"/><line x1="190" y1="123" x2="296" y2="123"/>
+    <path d="M510 112 C580 112 580 35 636 35"/><line x1="510" y1="118" x2="636" y2="101"/><path d="M510 134 C580 134 580 167 636 167"/>
+   </g>
+   <text x="243" y="114">paid</text><text x="138" y="172">failed or 10 min passed</text>
+   <text x="575" y="62">redeem</text><text x="580" y="98">window + 30 min</text><text x="578" y="196">≥ 2 h before window (customer)</text>
+  </g>
+ </svg></div>
+ <figcaption>Final states never change. Refunds, issues, payouts, receipt acknowledgement and gift status are separate fields (<code>refundState</code>, <code>issueState</code>, <code>payoutState</code>, <code>receiptAckState</code>, <code>giftState</code>), so a collected order can still be partly refunded. Each order carries a <code>module</code> column so Sell More can add its own longer process later.</figcaption></figure>
+</div></section>
+
+<section class="band blueband" id="money"><div class="in">
+ <h2>Where every cent goes</h2>
+ <p class="lead">Stripe Connect, "separate charges and transfers": the customer pays Saveful, and Saveful transfers the restaurant's share when the food is collected (or becomes a no-show).</p>
+ <div class="calc">
+  <div>
+   <label for="price">Customer pays ($)</label><input id="price" type="number" min="1" step="0.5" value="10">
+   <label for="fee">Stripe processing fee (cents)</label><input id="fee" type="number" min="0" step="1" value="50">
+   <label for="comm">Saveful commission (% of net)</label><input id="comm" type="number" min="0" max="100" step="1" value="20">
+   <label for="don">Donated share of Saveful's commission (%)</label><input id="don" type="number" min="0" max="100" step="1" value="10">
+   <p style="font-size:14px;margin-top:14px">AU launch values: 20% commission, 10% of it donated to Thankful for Farmers. The real fee comes from Stripe per payment; the brief's example uses 50c.</p>
+  </div>
+  <div>
+   <div class="bar" id="bar" aria-hidden="true"></div>
+   <div class="out" id="out" aria-live="polite"></div>
+   <h3>Rules behind the numbers</h3>
+   <ul>
+    <li>Commission is taken from the <b>net</b> amount, after the processing fee (<code>allocate()</code> in svforb S1, pure function, table-tested).</li>
+    <li>Donations come only from Saveful's share, never from the restaurant's.</li>
+    <li>Every rate is <b>copied into the order</b> when it's created, so a settings change tomorrow never changes today's orders.</li>
+    <li>Customer cancels ≥ 2 hours before the window: full refund, Saveful absorbs the fee. Business-caused refund: the business pays the fee.</li>
+    <li>Prices shown to customers include GST; business prices exclude GST.</li>
+   </ul>
+  </div>
+ </div>
+</div></section>
+
+<section class="band alt" id="billing"><div class="in">
+ <h2>Monthly billing and departments: what the client decided</h2>
+ <p class="lead">Savers itself is free for businesses (Saveful earns commission per order). Connect and Make Food Count are paid monthly. In December 2026 the client answered how that billing must work and what "departments" means in reports.</p>
+ <div class="cols">
+  <div class="card"><span class="tag">client answer</span><h3>Opt-in only</h3><p>Businesses already paying for a plan keep it until <b>they choose</b> to move. In code: <code>Organisation.billingModel</code> is <code>PLAN</code> by default and becomes <code>MODULES</code> only when the org confirms (or a Saveful admin does it on request, with a reason).</p></div>
+  <div class="card"><span class="tag">client answer</span><h3>One invoice, every site</h3><p>Charged at the <b>start</b> of each month. Multi-site and enterprise orgs get <b>one</b> Stripe invoice with a line per site and module. Each site can carry a <b>billing code</b> that Saveful types in at set-up; it prints on that site's lines.</p></div>
+  <div class="card"><span class="tag">client answer</span><h3>Failed payment</h3><p>Email and in-app message to the org's admins: "Your Saveful payment didn't go through. Please check your card details." Access rules stay as they are today; Saveful admins get a past-due list.</p></div>
+ </div>
+ <h3>Turning a module on or off in the middle of the month</h3>
+ <figure><div class="dia scroll">
+ <svg viewBox="0 0 980 250" role="img" aria-label="Timeline of one month. Turning a module on on the 15th gives access immediately and charges the remaining days straight away. Turning a module off on the 15th gives no refund; access continues until the 1st of next month, when it switches off and drops off the next invoice." style="min-width:760px">
+  <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Figtree,sans-serif" font-size="12.5" fill="currentColor">
+   <text x="120" y="24" text-anchor="middle" font-weight="700">1st: invoice paid in advance</text>
+   <text x="470" y="24" text-anchor="middle" font-weight="700">15th: change made</text>
+   <text x="840" y="24" text-anchor="middle" font-weight="700">1st of next month</text>
+   <g stroke="currentColor" stroke-opacity=".35" stroke-dasharray="4 4"><line x1="120" y1="34" x2="120" y2="240"/><line x1="470" y1="34" x2="470" y2="240"/><line x1="840" y1="34" x2="840" y2="240"/></g>
+   <text x="20" y="78" font-weight="800" fill="var(--green)">ON</text>
+   <rect x="120" y="58" width="350" height="34" rx="6" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+   <text x="295" y="80" text-anchor="middle">module not on yet</text>
+   <rect x="470" y="58" width="370" height="34" rx="6" fill="var(--mint)" stroke="var(--green)"/>
+   <text x="655" y="80" text-anchor="middle" font-weight="700">access straight away</text>
+   <rect x="845" y="58" width="125" height="34" rx="6" fill="var(--mint)" stroke="var(--green)"/>
+   <text x="907" y="80" text-anchor="middle">on next invoice</text>
+   <path d="M470 98 L470 118 L560 118" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#a6)"/>
+   <text x="566" y="122">charged now for the days left (prorated)</text>
+   <text x="20" y="178" font-weight="800" fill="var(--red)">OFF</text>
+   <rect x="120" y="158" width="720" height="34" rx="6" fill="var(--tint)" stroke="var(--blue)"/>
+   <text x="295" y="180" text-anchor="middle">paid month</text>
+   <text x="655" y="180" text-anchor="middle" font-weight="700">still on: already paid, no refund</text>
+   <rect x="845" y="158" width="125" height="34" rx="6" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+   <text x="907" y="180" text-anchor="middle">switched off</text>
+   <text x="470" y="216" text-anchor="middle">SiteModule.offFrom = 1st of next month (org time zone)</text>
+  </g>
+ </svg></div>
+ <figcaption>This is how today's plan upgrades and downgrades already work in svforb (<code>applyImmediateChange</code> with <code>always_invoice</code>, <code>scheduleChangeAtPeriodEnd</code> with Stripe subscription schedules), so milestone S16 reuses that code. Whether an upgrade charges only the days left or a full month is follow-up question Q7; the default is days left.</figcaption></figure>
+ <h3>"Departments" are Groups, Clusters and Territories</h3>
+ <div class="cols">
+  <div><p>The brief asked for reports by department. The client confirmed these are the enterprise <b>Groups</b> and <b>Clusters</b> (plus <b>Territories</b>) that already exist in svforb, set up by Saveful or the enterprise admin. Nothing new to set up; Savers reports just learn to filter by them.</p>
+  <p>The important detail: a Savers listing and order save the site's group, cluster and territory <b>when they're created</b> (<code>snapshotGroupId</code>, <code>snapshotClusterId</code>, <code>snapshotTerritoryId</code>), copying the pattern Connect listings and Make Food Count records already use. If a site moves to another group next year, last year's report still shows it where it was.</p></div>
+  <div class="card"><table class="stack"><thead><tr><th>Where</th><th>What changes</th></tr></thead><tbody>
+   <tr><td>svforb S5, S7</td><td>Stamp the snapshot ids on listings and orders</td></tr>
+   <tr><td>svforb S12</td><td><code>groupId</code>, <code>clusterId</code>, <code>territoryId</code> filters in <code>InsightsQuery</code></td></tr>
+   <tr><td>Portal PB1</td><td>Filters on every D-tab endpoint; group names on the Sites table</td></tr>
+   <tr><td>Portal PF1</td><td>Group / Cluster / Territory dropdowns for enterprise orgs</td></tr>
+   <tr><td>Rule</td><td>R-RPT-14; a non-enterprise org gets <code>SAVERS_ENTERPRISE_ONLY</code></td></tr>
+  </tbody></table></div>
+ </div>
+</div></section>
+
+<section class="band" id="reliability"><div class="in">
+ <h2>The four patterns that keep money and stock correct</h2>
+ <p class="lead">Most production bugs in a marketplace are double charges, oversold stock and lost messages. These patterns are why ours can't happen.</p>
+ <div class="cols">
+  <div class="card"><span class="tag">S7 · E1</span><h3>Locked reservations</h3><p>Checkout locks the listing row (<code>SELECT … FOR UPDATE</code>, in id order to avoid deadlocks) and increases <code>quantityReserved</code>. 20 people racing for 5 bags: exactly 5 orders, 15 get <code>SAVERS_INSUFFICIENT_STOCK</code>.</p></div>
+  <div class="card"><span class="tag">S7 · E3</span><h3>Idempotency everywhere</h3><p>Every money or stock POST carries an <code>Idempotency-Key</code>, generated once per tap and reused on retry. Stripe webhooks are deduped by event id. Payout transfers use <code>payout:{orderId}</code>, so retries can never pay twice.</p></div>
+  <div class="card"><span class="tag">S8 · E4</span><h3>Atomic redemption</h3><p>One SQL <code>UPDATE … WHERE status='AWAITING_COLLECTION' RETURNING</code>. If it changes zero rows, someone else already collected (or the order was cancelled) and the caller gets the real state.</p></div>
+  <div class="card"><span class="tag">S6 · E18</span><h3>Transactional outbox</h3><p>An event is a row written in the <b>same transaction</b> as the change. A worker sends batches to sv1 every 5 s with backoff (1 min to 6 h, 12 attempts, then DEAD and an alert; admins can replay). sv1 stores each event id and ignores repeats.</p></div>
+ </div>
+ <h3>How a signed (HMAC) request works</h3>
+ <figure><div class="dia scroll">
+ <svg viewBox="0 0 980 170" role="img" aria-label="HMAC signing: the caller builds a canonical string from method, path, timestamp, nonce and body hash, signs it with a shared secret, and sends headers; svforb checks the key, the time window, that the nonce is unused, and the signature." style="min-width:760px">
+  <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Figtree,sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+   <rect x="10" y="40" width="220" height="90" rx="12" fill="var(--etint)" stroke="var(--egg)"/>
+   <text x="120" y="64" font-weight="700">canonical string</text><text x="120" y="84">METHOD ⏎ path?query ⏎</text><text x="120" y="102">timestamp ⏎ nonce ⏎</text><text x="120" y="120">sha256(raw body)</text>
+   <rect x="280" y="55" width="180" height="60" rx="12" fill="var(--card)" stroke="currentColor"/><text x="370" y="80" font-weight="700">HMAC-SHA256</text><text x="370" y="99">with shared secret</text>
+   <rect x="510" y="40" width="200" height="90" rx="12" fill="var(--card)" stroke="currentColor"/><text x="610" y="64" font-weight="700">headers</text><text x="610" y="84">X-Saveful-Key-Id, -Timestamp</text><text x="610" y="102">-Nonce, -Signature</text><text x="610" y="120">-Consumer: usr_…</text>
+   <rect x="760" y="30" width="210" height="110" rx="12" fill="var(--tint)" stroke="var(--blue)"/><text x="865" y="54" font-weight="700">svforb guard checks</text><text x="865" y="74">key id is active</text><text x="865" y="92">|now − time| ≤ 300 s</text><text x="865" y="110">nonce unused (Redis 10 min)</text><text x="865" y="128">signature matches</text>
+   <g stroke="currentColor" stroke-width="1.5" marker-end="url(#a5)"><line x1="230" y1="85" x2="276" y2="85"/><line x1="460" y1="85" x2="506" y2="85"/><line x1="710" y1="85" x2="756" y2="85"/></g>
+  </g>
+ </svg></div>
+ <figcaption>Any failed check returns 401 <code>INTERNAL_AUTH_INVALID</code>. svforb, sv1 and india-web each have a test that must reproduce the same fixed test vector (<code>contracts/fixtures/hmac.json</code>), so all three sign identically. Key ids are versioned (<code>SV1_2026A</code>) so keys can be rotated with no downtime.</figcaption></figure>
+ <h3>Other rules you must follow</h3>
+ <div class="cols">
+  <div class="card"><p><b>Time:</b> store UTC, compute and show in the site's IANA zone. Tests cover the April daylight-saving change in Melbourne.</p></div>
+  <div class="card"><p><b>Permissions:</b> org admin, enterprise super admin, view-only enterprise admin, site admin, staff, platform admin. Another org's data returns 404, not 403.</p></div>
+  <div class="card"><p><b>Feature flags:</b> everything is hidden behind a Savers flag per repo (<code>SAVERS_ENABLED</code>, the app's <code>savers</code> rollout rule) until launch.</p></div>
+ </div>
+</div></section>
+
+<section class="band alt" id="plan"><div class="in">
+ <h2>Build plan: who builds what, in which order</h2>
+ <p class="lead">Backends go first because every screen needs real APIs. Frontends start as soon as the endpoints they call exist; until then they test against example responses.</p>
+ <div id="phases"></div>
+ <p style="margin-top:16px"><b>First end-to-end demo:</b> svforb S8 + sv1 V4 + app A6: a customer buys, swipes, and the restaurant sees it collected live.</p>
+</div></section>
+
+<section class="band" id="milestones"><div class="in">
+ <h2>Every milestone, by repository</h2>
+ <p class="lead">Each milestone is sized to be built and tested in one session (large ones are split into sessions such as S8a / S8b / S8c). Its file lists exact tasks and "Accept when" tests.</p>
+ <div class="tabs" id="tabs" role="group" aria-label="Choose repository"></div>
+ <div class="ms" id="ms"></div>
+</div></section>
+
+<section class="band alt" id="testing"><div class="in">
+ <h2>How we prove nothing is broken</h2>
+ <p class="lead">A milestone is done only when its tests pass. Tests never touch a production database: everything runs against Docker on your machine.</p>
+ <div class="cols">
+  <div>
+   <div class="layer">
+    <div style="background:#4B2176">Unit tests<small>Pure rules: fees, allocation, time windows, status labels, filter serialisation. Fast, run on every change.</small></div>
+    <div style="background:#0060C7">Integration tests (<code>*.int-spec.ts</code>)<small>Real PostgreSQL/PostGIS on port 5433 or Mongo replica set on 27018, through real guards and transactions.</small></div>
+    <div style="background:#317248">Scenarios E1–E22<small>The hard cases: races, duplicate webhooks, refunds after payout, events out of order, staff handover then late acknowledgement.</small></div>
+    <div style="background:#5E5966">Contract tests<small>All repos use the same example JSON files written from real responses, so svforb, sv1 and the apps can't drift.</small></div>
+    <div style="background:#8a4b00">Load + manual QA<small>200 buyers at once with no overselling; the QA walk on real phones and browsers before release.</small></div>
+   </div>
+  </div>
+  <div>
+   <h3 style="margin-top:0">A few of the 22 scenarios</h3>
+   <table class="stack"><thead><tr><th>#</th><th>Scenario</th><th>Must prove</th></tr></thead><tbody id="scen"></tbody></table>
+  </div>
+ </div>
+ <h3>Local setup in one picture</h3>
+ <pre style="background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;font-size:14px"><code style="background:none">svforb:  docker compose up -d postgres-test redis   # PostGIS on 5433, Redis DB 5
+         npm run test:db:reset                     # refuses any non-local database
+         npm test && npm run test:savers:int
+sv1:     docker compose up -d mongo                # replica set on 27018, Redis DB 6
+         npm run test:savers
+apps:    npm test (pure helpers) · portal: npm run check · india-web: npm test</code></pre>
+</div></section>
+
+<section class="band" id="workflow"><div class="in">
+ <h2>Your workflow on any milestone</h2>
+ <div class="cols">
+  <div>
+   <ol class="steps">
+    <li><div><b>Open the repo and read <code>AGENTS.md</code></b>, then <code>docs/savers/BASE_PROMPT.md</code>. Ask the AI (or yourself): "Do S7".</div></li>
+    <li><div><b>Read the milestone</b> in <code>docs/savers/MILESTONES.md</code>, the SPEC rules it cites, and every CONTRACT field it touches. Never invent a field.</div></li>
+    <li><div><b>First milestone in a repo:</b> install and run the checks before changing anything; record what already fails.</div></li>
+    <li><div><b>Build the tasks</b>, one session at a time if split. Copy screen text verbatim from the design HTML.</div></li>
+    <li><div><b>Write the tests</b> under "Accept when" and the scenarios it touches. Run the repo's gate.</div></li>
+    <li><div><b>Backend:</b> write fixtures (<code>savers:contract:write</code>) so frontend teams test against real shapes.</div></li>
+    <li><div><b>Report</b>, get it reviewed, tick ✅ in the master folder, run <code>scripts/sync-docs.sh</code>.</div></li>
+   </ol>
+  </div>
+  <div>
+   <h3 style="margin-top:0">Where the documents live</h3>
+   <table class="stack"><thead><tr><th>File</th><th>Read it for</th></tr></thead><tbody>
+    <tr><td><code>SPEC.md</code></td><td>Business rules R-xxx, statuses, money, open decisions</td></tr>
+    <tr><td><code>CONTRACT.md</code></td><td>Every endpoint, event and error code (binding)</td></tr>
+    <tr><td><code>ARCHITECTURE.md</code></td><td>Data model, HMAC, Stripe flows, deep links</td></tr>
+    <tr><td><code>DESIGN.md</code></td><td>Colour tokens and where each screen's files are</td></tr>
+    <tr><td><code>TESTING.md</code> · <code>QA.md</code></td><td>Gates, Docker, scenarios, release walk</td></tr>
+    <tr><td><code>TRACEABILITY.md</code></td><td>Screen or brief section → rule → milestone</td></tr>
+    <tr><td><code>NEEDS_FROM_OTHERS.md</code> · <code>CLIENT_QUESTIONS.md</code></td><td>Inputs we are waiting for</td></tr>
+   </tbody></table>
+   <p style="margin-top:12px;font-size:15px">Master copies: <code>~/Documents/saveful/savers-milestones/</code>. Each repo gets a synced copy in <code>docs/savers/</code>. Edit the master only, then sync.</p>
+  </div>
+ </div>
+ <h3>Hard rules</h3>
+ <div class="cols">
+  <div class="card"><p><b>Never</b> run migrations, seeds or scripts against anything but local Docker. <code>.env</code> files may point at production.</p></div>
+  <div class="card"><p><b>Scope only:</b> no refactors outside the milestone. Found a bug elsewhere? Report it, don't fix it.</p></div>
+  <div class="card"><p><b>Ask, don't assume.</b> If the contract must change, change the master and sync, then build.</p></div>
+ </div>
+</div></section>
+
+<section class="band alt" id="example"><div class="in">
+ <h2>Worked example: one feature across four repos</h2>
+ <p class="lead">"I received my food": after a staff handover, the customer confirms receipt, and only then does food go into their My Kitchen. This is how a single feature crosses the system.</p>
+ <div class="cols">
+  <div class="card"><span class="tag">svforb · S8</span><h3>1. Server route and event</h3><p><code>POST /internal/savers/orders/:id/acknowledge-receipt</code>: only the food recipient, only when <code>receiptAckState = PENDING</code>. Sets ACKNOWLEDGED and writes outbox <code>savers.order.receipt_acknowledged</code>. Idempotent; never touches the payout.</p><p><b>Test:</b> twice → one event; swipe orders reject it (E21).</p></div>
+  <div class="card"><span class="tag e">sv1 · V2</span><h3>2. Proxy</h3><p><code>POST /api/savers/orders/:id/acknowledge-receipt</code> signs and forwards with the same <code>Idempotency-Key</code>; svforb error codes pass through unchanged.</p><p><b>Test:</b> nock spec checks headers and passthrough.</p></div>
+  <div class="card"><span class="tag e">sv1 · V4</span><h3>3. Event handler</h3><p>On <code>receipt_acknowledged</code>, add each line to the recipient's My Kitchen with <code>source: 'savers'</code>. A unique index on user + order + line means a replayed event never duplicates.</p><p><b>Test:</b> replay → still one item each.</p></div>
+  <div class="card"><span class="tag e">saveful-app · A5, A6</span><h3>4. Button</h3><p>C11 shows "I received my food" first after a staff handover; My Orders shows it while pending. Skipping is allowed. Pure helper decides when to show it.</p><p><b>Test:</b> helper table + manual run on device.</p></div>
+ </div>
+ <p style="margin-top:14px">Notice the order: the <b>contract</b> came first (CONTRACT §C, §F, §G), so all four pieces could be built and tested separately against the same shapes, then joined in the end-to-end run.</p>
+</div></section>
+
+<section class="band" id="blockers"><div class="in">
+ <h2>What we're still waiting for</h2>
+ <p class="lead">The client answered billing and departments in December 2026, so S16 is now a normal milestone. Everything can start now: svforb S0, and PB0 + PF0 in the portal.</p>
+ <table class="stack"><thead><tr><th>Item</th><th>From</th><th>Blocks</th></tr></thead><tbody>
+  <tr><td>Q6: Marketplace communications: who receives Saveful's messages (businesses, app users or both) and how (email, app notification, in-app message)</td><td>Client</td><td>Admin communications tasks (not written until answered)</td></tr>
+  <tr><td>Q7: Mid-month upgrade: charge the days left or a full month? Default: days left</td><td>Client (confirm)</td><td>S16 task 4</td></tr>
+  <tr><td>Stripe: add our developer as a Developer team member and switch on Connect (test mode first)</td><td>Client</td><td>Payments and payouts (S4, S7, S8, S16)</td></tr>
+  <tr><td>Apple Developer team access (App Manager) for the Apple Pay merchant ID</td><td>Client</td><td>Apple Pay (A0, A4)</td></tr>
+ </tbody></table>
+ <p style="margin-top:12px;font-size:15px">Full answers, verbatim: <code>CLIENT_QUESTIONS.md</code>.</p>
+</div></section>
+
+<footer class="band alt"><div class="in">Built from the master milestone folder: SPEC, ARCHITECTURE, CONTRACT, TESTING and milestones 1–6. Numbers on this page are the AU launch settings in SPEC §3. Client answers included as of 13 Dec 2026.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const fmt=c=>(c<0?'-':'')+'$'+(Math.abs(c)/100).toFixed(2);
+const rhu=x=>Math.floor(x+0.5);
+function calc(){
+ const gross=Math.max(0,Math.round((+$('price').value||0)*100));
+ const fee=Math.min(gross,Math.max(0,Math.round(+$('fee').value||0)));
+ const net=gross-fee;
+ const comm=rhu(net*(Math.min(100,Math.max(0,+$('comm').value||0)))/100);
+ const don=rhu(comm*(Math.min(100,Math.max(0,+$('don').value||0)))/100);
+ const biz=net-comm, sav=comm-don;
+ const parts=[[biz,'#317248','Restaurant'],[sav,'#4B2176','Saveful'],[don,'#ffb400','Donation'],[fee,'#5E5966','Stripe']];
+ $('bar').innerHTML=parts.filter(p=>p[0]>0).map(p=>`<span style="width:${gross?p[0]/gross*100:0}%;background:${p[1]}">${p[0]/gross>.1?p[2]:''}</span>`).join('');
+ $('out').innerHTML=[['Restaurant receives',biz],['Saveful keeps',sav],['Donated',don],['Stripe fee',fee]].map(o=>`<div>${o[0]}<b>${fmt(o[1])}</b></div>`).join('');
+}
+['price','fee','comm','don'].forEach(i=>$(i).addEventListener('input',calc));calc();
+
+const phases=[
+ ['Start now','no dependencies',[['S0','svforb safety, Docker, tests'],['V0','sv1 safety, Docker, tests'],['PB0','portal engineer learns svforb'],['PF0','portal tests, tokens, API layer'],['BA0','business app foundation']]],
+ ['Foundations','svforb S1–S6',[['S1','markets, fees'],['S2','modules'],['S3','products, stock'],['S4','Stripe Connect, activation'],['S5','listings'],['S6','signed API, events'],['PB3 → PF3, PF5','modules UI'],['BA1–BA4','activation, products, listings']]],
+ ['Orders & money','svforb S7–S11 · sv1 V1–V5',[['S7','checkout, payments'],['S8','collection, payouts'],['S9','refunds, closure'],['S10','gifts, ratings'],['S11','leftovers, issues, recalls'],['V1–V5','discovery to gifts'],['A0–A7','consumer app'],['BA5, BA6','collections, leftovers'],['PF2','browser workflows']]],
+ ['Reporting & admin','svforb S12–S14 · sv1 V6–V7',[['S12','insights'],['S13','admin, statements, analytics API'],['S14','recurring, bulk, preferences'],['PB1 → PF1','dashboards'],['PB2 → PF4','admin menu'],['BA7–BA9','insights, push, efficiency'],['V6, V7','nearby alerts, savings'],['A8, A9','My Savings, notifications'],['W0–W3','D04 analytics']]],
+ ['Release','everything green',[['S15','load test, OpenAPI'],['V8','hardening'],['BA10 · A10 · PF6 · W4','QA walks'],['S16','module billing: opt-in, one invoice, billing codes']]]
+];
+$('phases').innerHTML=phases.map(p=>`<div class="phase"><div><h4>${p[0]}</h4><small>${p[1]}</small></div><div class="chips">${p[2].map(c=>`<span class="tag ${/^(V|A[0-9])/.test(c[0])?'e':/^(BA|PF|PB|W)/.test(c[0])?'g':''}">${c[0]}: ${c[1]}</span>`).join('')}</div></div>`).join('');
+
+const MS={
+ 'svforb':[['S0','Safety fixes, local Docker with PostGIS, test harness, Savers flag'],['S1','Markets, settings, fee engine, allocation maths, business verification'],['S2','Module registry and switches per org and site, monthly fee preview'],['S3','Product and stock record, My Products, taxonomy'],['S4','Payments layer, Stripe Connect onboarding, activation (B00), saved business card'],['S5','Listings: create, validate, publish, lifecycle jobs, manage'],['S6','Signed internal API, consumers, discovery (PostGIS), outbox to sv1'],['S7','Checkout, reservations, payments, order paid, saved cards'],['S8','Collections, codes, redemption, no-shows, payouts, live socket'],['S9','Cancellations, refunds, store closure, business charges, ledger, disputes'],['S10','Gifts and nominees, ratings, consumer order views, anonymise'],['S11','Leftovers, Connect donation, outcomes ledger, Make Food Count, issues, recalls'],['S12','Insights query layer incl. group / cluster / territory filters, payments report, CSV (B17–B23, D01–D03)'],['S13','Admin settings, statements, analytics API for D04'],['S14','Recurring listings, bulk listing, site defaults, notification preferences'],['S15','Full scenario suite, contract check, load test, release'],['S16','Module billing: opt-in, charged in advance, one invoice per org, billing code per site, failed-payment notices']],
+ 'Portal (PB+PF)':[['PB0','Run and test svforb locally; code map'],['PB1','D-tab endpoints, CSV exports, product CSV import (in svforb)'],['PB2','Admin Savers APIs and market settings (in svforb)'],['PB3','Module switches and enterprise prices (in svforb)'],['PF0','Portal tests, tokens, Savers API layer, sidebar NEW badge'],['PF1','Savers dashboard: six tabs, group / cluster / territory filters, exports, statements'],['PF2','Every retailer workflow in the browser'],['PF3','Sites and modules (D07)'],['PF4','Platform admin Saveful Savers menu, recalls, replay'],['PF5','Org Plan and modules tab (D06), site billing codes, move to module billing'],['PF6','QA, accessibility, release']],
+ 'sv1':[['V0','Safety, Docker Mongo, test harness, flag, two bug fixes'],['V1','Signed svforb client, discovery and offers, favourites, locations, preferences'],['V2','Checkout, payment status, orders, cancel, acknowledge receipt'],['V3','Events receiver, order notifications, receipt and recall email'],['V4','Collection, post-collection, My Kitchen auto-add, savings'],['V5','Gifts and nominees, issues, ratings, saved cards'],['V6','Nearby and favourites notification matcher'],['V7','My Savings, funnel analytics, account deletion, deep links'],['V8','Contract tests, load, alerts, release']],
+ 'Saveful-Business':[['BA0','Foundation: env, tests, theme, API client, site store, deep link, socket'],['BA1','Business home card, B02 operational home, activation (B00)'],['BA2','My Products'],['BA3','Create listing flow (B05–B08)'],['BA4','My listings, manage, close for today'],['BA5','Collections and handover, live updates'],['BA6','Leftovers, donate, customer issues, recalls'],['BA7','Savers insights and payments, CSV'],['BA8','Push routing and notification preferences'],['BA9','Recurring, bulk, site defaults'],['BA10','QA walk and release']],
+ 'saveful-app':[['A0','Native setup (Stripe, calendar, keep-awake), flag, tab swap, tokens, API slice, deep links'],['A1','Feed home Savers section, explore, filters, locations'],['A2','Map (OpenStreetMap, like the business app)'],['A3','Offer detail and favourites'],['A4','Checkout and payment: card, Apple Pay, Google Pay, saved card'],['A5','My Orders, receipt, acknowledge receipt, cancel, report issue, saved cards'],['A6','Collect my food: live swipe screen, C11, Let\'s cook'],['A7','Someone collecting, gifts, resend and switch'],['A8','My Savings in Track'],['A9','Notifications, preferences, funnel events'],['A10','QA and release']],
+ 'saveful-india-web':[['W0','Foundation: test script, tokens, env, signed svforb client'],['W1','API routes: KPIs, sales, outcomes, engagement, markets, funnel, export'],['W2','D04 Savers tab UI'],['W3','Web fallback for Savers links (gifts, offers)'],['W4','QA and release']]
+};
+let cur='svforb';
+function renderTabs(){$('tabs').innerHTML=Object.keys(MS).map(k=>`<button type="button" data-k="${k}" aria-pressed="${k===cur}">${k}</button>`).join('');
+ $('ms').innerHTML=MS[cur].map(m=>`<div><b>${m[0]}</b><span>${m[1]}</span></div>`).join('');}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=b.dataset.k;renderTabs();});
+renderTabs();
+
+const sc=[['E1','20 parallel checkouts, 5 units','5 orders, 15 refused, never oversold'],['E3','Same Stripe webhook 3 times','Paid once, one code, one event'],['E4','10 redeems at once (swipe + staff)','Exactly one collected, one payout'],['E7','Cancel 1 s before and after cutoff','Full refund vs too late'],['E10','Partial refund after payout','Correct reversal, donation recomputed'],['E18','sv1 down for 10 minutes','Events delivered once it returns'],['E21','Staff handover, customer confirms later','Payout not delayed; kitchen added once']];
+$('scen').innerHTML=sc.map(s=>`<tr><td><b>${s[0]}</b></td><td>${s[1]}</td><td>${s[2]}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
