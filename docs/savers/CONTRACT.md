@@ -97,6 +97,18 @@ B.1 details (added in S4, additive):
 - `POST /savers/products/import` (multipart CSV, web) → `{ jobId }`; `GET /savers/products/import/:jobId` →
   `{ status, rowsOk, rowsFailed, errors: [{row, field, code}] }`. CSV columns: `kind,name,description,category,
   foodType,referencePrice,saverPrice,netWeightKg,storage,allergens(;),dietary(;),sku,gtin,scope`.
+  (PB1: multipart field `file` (UTF-8 CSV ≤ 2 MB, else 413), optional field `siteId` (required when any row is SITE;
+  an empty `scope` = SITE with `siteId`, else ORG), optional `Idempotency-Key` (uuid; the same key and file → the same
+  `jobId`, another file → 409 `SAVERS_IDEMPOTENCY_CONFLICT`) → **202** `{ jobId }`. Checked up front (400): columns
+  exactly these (any order, case-insensitive), 1–2,000 rows. Who: site admin or above, not view-only (403
+  `SAVERS_VIEW_ONLY`); SITE rows need `siteId` in reach (404 `SAVERS_FORBIDDEN_SITE`); ORG rows need head office (403).
+  Values: `kind` BAG|ITEM; `category` a taxonomy key (`SANDWICHES_WRAPS`); `foodType`/`storage` enum names (spaces
+  and case ignored); prices in currency units (`12.50`, an optional `$`) → minor units; lists `;`-separated.
+  Each row is validated like `POST /savers/products` and created on its own. Status → `{ jobId, status: QUEUED|RUNNING|
+  COMPLETED|FAILED, rowsTotal, rowsOk, rowsFailed, errors: [{row, field, code}], createdAt, finishedAt }`: `row` = file
+  line (header = 1), `field` = CSV column or null, `code` = `REQUIRED`, `INVALID` or a §I code (e.g.
+  `SAVERS_INVALID_PRICE`); up to 2,000 errors kept. Poll every 2 s until COMPLETED/FAILED. Another organisation's or
+  site's job → 404.)
 - `GET /savers/taxonomy` → `{ categories: [{key,label}], foodTypes, foodDateTypes: ["USE_BY","BEST_BEFORE","NOT_APPLICABLE"], storageKinds, allergens: [{key,label}],
   dietary: [{key,label}], standardImages: [{categoryKey, url}] }` (market-aware).
   (S3: `?siteId=` picks the market; without it, the organisation's market. Allergen keys are upper case, e.g.
@@ -424,6 +436,36 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
     `totals.refundsMinor` = −Σ `adjustmentsMinor`. `donatedBySavefulMinor` = Σ donation of the rows;
     `donationRecipientName` = the latest row's recipient with a donation, else null (hide the line when 0).
   - `GET /savers/payments/export.csv` and every `export.csv` are PB1 (CSV writer `insights/csv.ts` is in S12).
+- **PB1 details (additive).** Same callers, filters and errors as the S12 routes above.
+  - `prior=true` on `overview`, `customers`, `outcomes`, `sites` adds `prior` = the same object for the previous
+    equal-length period (e.g. 1–30 Nov → 2–31 Oct); on `payments` → `prior: { netEarningsMinor, totals,
+    donatedBySavefulMinor }`; on `donations` → `prior: { totalKg, completedCount }`. Without `prior=true` there is no key.
+  - `outcomes` (kg, 3 decimals, outcome ledger R-MFC-01, `occurredAt` in the period): `soldToCustomersKg` =
+    SOLD_TO_CONSUMER, `soldToBusinessesKg` = SOLD_TO_BUSINESS (0 until Sell More), `donatedKg` = DONATED (= overview
+    `donatedKg`), `mfcRecordedKg` = DISCARDED + WITHDRAWN_TO_RETAIL + OTHER_UNCONFIRMED (the pathways GET /mfc/insights
+    shows for Savers). NO_SHOW is not food and is in none of them.
+  - `needs-attention` (counts, as of now; `from`/`to` ignored; site/state/structure/kind/category filters apply):
+    `awaitingCollectionNow` = PAID/AWAITING_COLLECTION orders whose window is open now; `listingsEndingWithStock` = LIVE
+    listings with units left whose window ends within 2 h; `leftoverNotDonated` = ENDED listings (window ended in the
+    last 7 days) with units left not relisted/donated/closed (B16); `failedPayouts` = orders with payout status FAILED;
+    `issuesToReply` = customer issues OPEN or AWAITING_BUSINESS.
+  - `sites`: 403 `SAVERS_MULTI_SITE_ONLY` when the organisation has one site. Rows = every site in the caller's reach
+    (with `groupId`/`clusterId`/`territoryId`, only sites with figures in that structure), each also with `groupName`,
+    `clusterName`, `territoryName` (current placement, null when none). `salesMinor`/`unitsSold`/`sellThroughPct` =
+    the B17 cohort per site; `collectedPct` = collected / (collected + no-show) orders whose outcome is in the period;
+    `foodSavedKg` = SOLD_TO_CONSUMER kg; `donatedKg`; `netEarningsMinor` = B22 net per site. Σ rows = overview totals.
+    `sort=SALES` (default) | `SELL_THROUGH` | `FOOD_SAVED`, descending, then name. `summary.topSite` = highest sales
+    (null when nothing sold); `lowestSellThroughSite` = lowest sell-through among sites that listed (null when none).
+  - Exports: `text/csv; charset=utf-8`, UTF-8 BOM, first line `# Saveful Savers export · from=… · to=… · …filters`,
+    then a header row; `Content-Disposition: attachment; filename="saveful-savers-<section>-<from>-<to>.csv"`
+    (`payments` for the payments export). `overview`, `outcomes`, `customers` = `metric,value` rows (the JSON fields);
+    `sites` = the rows; `donations` = `collectedAt,recipientName,foodType,units,weightKg`; `listings` = root listings of
+    the cohort (`listingId,siteName,name,kind,categoryKey,status,collectionStart,collectionEnd,saverPriceMinor,
+    referencePriceMinor,listed,sold,withdrawn`); payments = every row of the period (`status` narrows rows):
+    `date,reference,shortRef,siteName,lines ("name × qty; …"),grossMinor,feeMinor,commissionMinor,adjustmentsMinor,
+    netMinor,status,payoutRef`. Σ CSV = JSON totals. R-RPT-10: a customers export of fewer than 5 buyers has only
+    `uniqueBuyers` (comment `withheld=fewer than 5 buyers`). At most 50,000 rows (comment `truncated=…`). Cells starting
+    `= + - @` are prefixed `'`. Unknown section → 404. Excel is built client-side.
 
 ### B.8 Modules (D07, enterprise admin)
 - `GET /savers/modules` → `{ org: { SAVERS, CONNECT, MFC, SELL_MORE }, sites: [{siteId, name, modules: {…}, monthlyFeeMinor}],

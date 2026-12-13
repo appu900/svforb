@@ -1,0 +1,48 @@
+{
+  "response200": {
+    "rows": [
+      {
+        "siteId": 1,
+        "siteName": "Melbourne",
+        "state": "VIC",
+        "groupName": null,
+        "clusterName": null,
+        "territoryName": null,
+        "salesMinor": 48000,
+        "unitsSold": 80,
+        "sellThroughPct": 80,
+        "collectedPct": 94,
+        "foodSavedKg": 20,
+        "donatedKg": 14,
+        "netEarningsMinor": 36800
+      },
+      {
+        "siteId": 3,
+        "siteName": "Richmond",
+        "state": "VIC",
+        "groupName": null,
+        "clusterName": null,
+        "territoryName": null,
+        "salesMinor": 0,
+        "unitsSold": 0,
+        "sellThroughPct": 0,
+        "collectedPct": 0,
+        "foodSavedKg": 0,
+        "donatedKg": 0,
+        "netEarningsMinor": 0
+      }
+    ],
+    "summary": {
+      "sitesSold": 1,
+      "sitesDonated": 1,
+      "topSite": {
+        "name": "Melbourne",
+        "salesMinor": 48000
+      },
+      "lowestSellThroughSite": {
+        "name": "Melbourne",
+        "sellThroughPct": 80
+      }
+    }
+  }
+}

@@ -287,6 +287,16 @@ DELETE FROM _prisma_migrations WHERE migration_name IN ('20270101090000_savers_r
   - New routes (business JWT, 404 while `SAVERS_ENABLED=false`): `GET/POST/PATCH/DELETE /savers/recurring-rules`,
     `POST /savers/listings/:id/confirm`, `POST /savers/listings/bulk`, `GET/PUT /savers/sites/:siteId/settings`,
     `GET/PUT /savers/notification-preferences`. No new environment variables.
+- **PB1 (portal D-tabs, exports, product CSV import), what changes in production:** no migration (the
+  `product_import_jobs` table came with S14c). New routes (business JWT, 404 while `SAVERS_ENABLED=false`):
+  `GET /savers/insights/{outcomes,needs-attention,sites}`, `GET /savers/insights/:section/export.csv`
+  (`overview|outcomes|sites|customers|donations|listings`), `GET /savers/payments/export.csv`,
+  `POST /savers/products/import` (multipart, ≤ 2 MB, ≤ 2,000 rows) and `GET /savers/products/import/:jobId`.
+  `prior=true` is accepted on overview, customers, donations, payments, outcomes and sites. Imports run as
+  `savers-product-import` jobs on the existing `savers-listings` queue (job id `savers-product-import-<id>`, one attempt);
+  the existing 5-minute `listing.sweep` also restarts an import whose enqueue was lost (QUEUED > 2 min) or whose worker
+  stopped (RUNNING, untouched for 10 min). The uploaded CSV is kept in the job row only until it finishes. Exports are
+  capped at 50,000 rows (the header comment says `truncated=…` when cut). No new environment variables.
 - S13 adds `GET /savers/statements`, `GET /savers/statements/:id/export.csv` (business JWT) and
   `GET /internal/analytics/savers/{kpis,sales-series,order-outcomes,by-market,businesses,purchasers,export.csv}`
   (HMAC, client `INDIA_WEB`); all 404 while `SAVERS_ENABLED=false`. No new environment variables: saveful-india-web
@@ -526,3 +536,5 @@ sweep failed` errors (S13 follow-up);
 `Recurring rule … not generated` / `Recurring occurrence … not closed` errors, `listing.recurring_sweep` job failures or
 lag, many occurrences SKIPPED with a `SAVERS_*` reason for one rule, `Savers … email to one user failed` warnings and
 `Bulk listing: draft … not removed` errors (S14).
+`Product import … stopped` / `Product import sweep failed` errors, `product_import_jobs` rows RUNNING for more than 15
+minutes, and p95 of `GET /savers/insights/*/export.csv` / `payments/export.csv` above 5 s (PB1).

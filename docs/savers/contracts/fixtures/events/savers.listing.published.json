@@ -1,7 +1,7 @@
 {
   "events": [
     {
-      "eventId": "4df6531c-4f70-4b9c-a689-f9130dd72728",
+      "eventId": "cbfd9d82-e983-4c1a-bc07-27f5fa89dc4a",
       "type": "savers.listing.published",
       "occurredAt": "2026-11-30T00:00:00.000Z",
       "version": 1,
@@ -13,7 +13,7 @@
         "siteRef": "site_1",
         "foodType": "READY_TO_EAT",
         "isRelist": false,
-        "listingId": "cmxmgl5vw00001zrfwduq9mpd",
+        "listingId": "cmxmh8irf0000ggrfhaz0gkkf",
         "categoryKey": "BAKERY",
         "siteTimezone": "Australia/Melbourne",
         "collectionEnd": "2026-11-30T06:00:00.000Z",

@@ -1,0 +1,9 @@
+{
+  "response200": {
+    "awaitingCollectionNow": 1,
+    "listingsEndingWithStock": 2,
+    "leftoverNotDonated": 1,
+    "failedPayouts": 1,
+    "issuesToReply": 1
+  }
+}

@@ -27,11 +27,11 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S11 | Remaining food, Connect handoff, outcomes ledger (#6), MFC, issues, recalls | §11, §12, §23 | app B16, B23, B24 | ✅ 2026-12-14 `4e81cad` (S11a), `9b68e5a` (S11b), `b697059` (S11c): gate green, handoff `api/S11.md` |
 | S12 | Insights, payments reporting, CSV (B17–B23; D-only parts in PB1) | §13, §22 | app B17–B23, portal D01–D03 | ✅ 2026-12-14 `1f30805` (S12a+b+c together): gate green, E16 exact, p95 ≤ 310 ms on 200k orders, handoff `api/S12.md` |
 | S13 | Admin services (endpoints in PB2), statements, analytics API for D04 | §21.2, §24, §25 | portal admin, india-web | ✅ 2026-12-14 `ae7366d` (tasks 5–6; tasks 1–4 are built and accepted in PB2): gate green, statements = B22 per month/currency in org tz, analytics = insights, handoff `api/S13.md` |
-| S14 | Listing efficiency: recurring, bulk, CSV import, image library, defaults, notification prefs | §8.2, §8.3, §10 | app/portal extras | ✅ 2026-12-14 `9d27457` (S14a+b+c): gate green, generation 24 h ahead in site tz (DST-tested), bulk ≤ 50 per-row errors, prefs PUSH|EMAIL|BOTH|OFF, handoff `api/S14.md` |
+| S14 | Listing efficiency: recurring, bulk, CSV import, image library, defaults, notification prefs | §8.2, §8.3, §10 | app/portal extras | ✅ 2026-12-14 `9d27457` (S14a+b+c): gate green, generation 24 h ahead in site tz (DST-tested), bulk ≤ 50 per-row errors, prefs PUSH/EMAIL/BOTH/OFF, handoff `api/S14.md` |
 | S15 | Hardening: full e2e E1–E20, contract check, load test, OpenAPI, QA, deployment | §29, §32 | release | ☐ |
 | S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05..07 | D06/D07 | ☐ (client answered Dec 2026) |
 | PB3 | Portal endpoints: modules & enterprise prices — build right after S2 | §21.2, §24 | portal PF3, PF5 | ✅ 2026-12-13 `298b1a6`: gate green, handoff `api/PB3.md` (E19 completes in S5) |
-| PB1 | Portal endpoints: D-tab data, exports, product CSV import — after S12 + S14c | §13 | portal PF1, PF2 import | ☐ |
+| PB1 | Portal endpoints: D-tab data, exports, product CSV import — after S12 + S14c | §13 | portal PF1, PF2 import | ✅ 2026-12-14 `4c0180d`: gate green, D-tab totals = B17 (E16), CSV = JSON, import 3 ok / 2 errors, handoff `api/PB1.md` |
 | PB2 | Portal endpoints: admin Savers APIs + market settings — after S13 | §24 | portal PF4 | ☐ |
 
 **All svforb backend is Basir's**, including the portal-only endpoints PB1–PB3 (bottom of this file). Suggested

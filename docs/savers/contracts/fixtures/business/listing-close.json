@@ -1,6 +1,6 @@
 {
   "response200": {
-    "id": "cmxmgk1470006cnrf1abjoyes",
+    "id": "cmxmh7f3x0006q9rfu877cvbn",
     "siteId": 1,
     "kind": "BAG",
     "name": "Bakery Bag",
@@ -45,7 +45,7 @@
     "publishedAt": "2026-11-29T22:00:00.000Z",
     "endedAt": "2026-11-30T00:00:00.000Z",
     "warnings": [],
-    "createdAt": "2026-12-13T23:11:31.495Z",
-    "updatedAt": "2026-12-13T23:11:31.508Z"
+    "createdAt": "2026-12-13T23:29:42.717Z",
+    "updatedAt": "2026-12-13T23:29:42.731Z"
   }
 }

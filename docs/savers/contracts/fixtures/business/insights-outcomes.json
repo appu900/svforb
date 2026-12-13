@@ -1,0 +1,8 @@
+{
+  "response200": {
+    "soldToCustomersKg": 20,
+    "soldToBusinessesKg": 0,
+    "donatedKg": 14,
+    "mfcRecordedKg": 3
+  }
+}

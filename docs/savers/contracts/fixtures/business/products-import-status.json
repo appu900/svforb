@@ -1,0 +1,23 @@
+{
+  "response200": {
+    "jobId": "<jobId>",
+    "status": "COMPLETED",
+    "rowsTotal": 5,
+    "rowsOk": 3,
+    "rowsFailed": 2,
+    "errors": [
+      {
+        "row": 3,
+        "code": "SAVERS_INVALID_PRICE",
+        "field": "saverPrice"
+      },
+      {
+        "row": 5,
+        "code": "INVALID",
+        "field": "category"
+      }
+    ],
+    "createdAt": "<iso>",
+    "finishedAt": "<iso>"
+  }
+}
