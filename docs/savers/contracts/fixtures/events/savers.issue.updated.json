@@ -1,0 +1,11 @@
+{
+  "data": {
+    "status": "AWAITING_ADMIN",
+    "issueId": "cmxmc4jvw0003orrfnzns2oe3",
+    "orderId": "cmxmc4jun0001orrf2mrwozoo",
+    "purchaserRef": "usr_665f1c2ab3d4e5f6a7b8c9d0"
+  },
+  "type": "savers.issue.updated",
+  "version": 1,
+  "occurredAt": "2026-11-30T00:00:00.000Z"
+}

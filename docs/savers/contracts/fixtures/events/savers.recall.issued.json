@@ -1,0 +1,20 @@
+{
+  "data": {
+    "reason": "Undeclared sesame",
+    "orderIds": [
+      "cmxmc4kb2000morrfhjm1dggk",
+      "cmxmc4kbp000oorrfzxqd2172"
+    ],
+    "recallId": "cmxmc4kf5000sorrfb9otxanc",
+    "productName": "Bakery Bag",
+    "businessName": "Local Bakery",
+    "instructions": "Do not eat. Return it to the shop for a refund.",
+    "purchaserRefs": [
+      "usr_665f1c2ab3d4e5f6a7b8c9d0",
+      "usr_665f1c2ab3d4e5f6a7b8c9d1"
+    ]
+  },
+  "type": "savers.recall.issued",
+  "version": 1,
+  "occurredAt": "2026-11-30T04:30:00.000Z"
+}

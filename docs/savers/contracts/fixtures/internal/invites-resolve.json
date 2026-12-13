@@ -1,12 +1,12 @@
 {
   "response200": {
-    "inviteId": "cmxmb6p0r00033brfh4u4q4ib",
+    "inviteId": "cmxmc4h8q0003orrfdh8dy8f7",
     "kind": "GIFT",
     "status": "READY",
     "senderName": "Sam",
     "recipientName": "Alex",
     "message": "Enjoy the pastries!",
-    "orderReference": "SV-0MTMC3",
+    "orderReference": "SV-MVJZCC",
     "collectionStart": "2026-11-30T04:00:00.000Z",
     "collectionEnd": "2026-11-30T06:00:00.000Z",
     "siteTimezone": "Australia/Melbourne",
@@ -47,13 +47,13 @@
     "message": "This invitation is no longer available."
   },
   "response200Nominee": {
-    "inviteId": "cmxmb6pr4000o3brf4l6vx7iy",
+    "inviteId": "cmxmc4hvv000oorrf4bmv5c4c",
     "kind": "NOMINEE",
     "status": "READY",
     "senderName": "Sam",
     "recipientName": "Alex",
     "message": null,
-    "orderReference": "SV-R2JVBQ",
+    "orderReference": "SV-2NHECQ",
     "collectionStart": "2026-11-30T04:00:00.000Z",
     "collectionEnd": "2026-11-30T06:00:00.000Z",
     "siteTimezone": "Australia/Melbourne",

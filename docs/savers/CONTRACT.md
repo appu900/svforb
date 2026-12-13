@@ -292,6 +292,27 @@ other listing routes (writes: view-only → 403 `SAVERS_VIEW_ONLY`). Not cached.
 - `POST /savers/issues/:id/reply` `{ message }` · `POST /savers/issues/:id/accept-refund`
 - `POST /savers/recalls` `{ batchNumber, productId?, reason, instructions }` → `{ affectedOrders, removedListings }`
 
+**B.6 details (S11c, R-ORD-33..36; additive).** Business JWT, SPEC §2: SITE_ADMIN or above (head office, group /
+cluster / site enterprise admins, a site's SITE_ADMIN) at the issue's site or the recalled sites; STAFF → 403. The
+view-only Enterprise Admin reads issues in its reach but cannot reply, accept or recall (403 `SAVERS_VIEW_ONLY`).
+Another organisation's issue or a site out of reach → 404. The consumer's contact details and ref are never returned.
+- `GET /savers/issues` is paginated (`page`, `pageSize` ≤ 100, default 25), newest first: `{ rows, pagination: { page,
+  pageSize, total, totalPages } }`. `status=OPEN` = not yet resolved (any of OPEN, AWAITING_BUSINESS, AWAITING_ADMIN);
+  no `status` = all. Row: `{ id, orderId, orderShortRef: "#XXXX", siteId, lines: [{ name, quantity }], reason,
+  details, photoUrls (presigned, 15 minutes), reportedAt, proposedRefundMinor|null, currency, status, businessReply|null,
+  businessRepliedAt|null, businessAcceptedAt|null }`. `status`: `OPEN` (just reported) → `AWAITING_BUSINESS` (Saveful
+  proposed a refund) → `AWAITING_ADMIN` (business replied or accepted; Saveful decides) → `RESOLVED`. `reason`: see C12.2.
+- `reply` `{ message }` (1–1000): while `OPEN` or `AWAITING_BUSINESS` → `AWAITING_ADMIN`; 200 the row. Otherwise 409
+  `SAVERS_ISSUE_NOT_ACTIONABLE`.
+- `accept-refund` (no body): only `AWAITING_BUSINESS` with `proposedRefundMinor` set → `AWAITING_ADMIN` with
+  `businessAcceptedAt`; 200 the row; a repeat returns it. No proposal, or resolved → 409 `SAVERS_ISSUE_NOT_ACTIONABLE`.
+  Saveful pays the refund when it resolves the issue (§E resolve).
+- Recall: the batch's listings that have not ended (at the sites the caller manages; only `productId`'s, a product public id, when
+  given) become `REMOVED`; paid orders with a line of the batch are alerted (`savers.recall.issued`); those still
+  awaiting collection are cancelled with a full refund (`savers.order.cancelled` too; refund reason RECALL). Response
+  also has `recallId` and `cancelledOrders`. Blank `reason` → 400 `SAVERS_REASON_REQUIRED`; unknown product → 404.
+  Audited. A second recall of the same batch removes nothing more and alerts again.
+
 ### B.7 Insights & payments (B17–B23) — same query layer feeds D01–D03
 Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey=&kind=BAG|ITEM|ALL&groupId=&clusterId=&territoryId=`
 (structure filters for enterprise orgs only, R-RPT-14; a non-enterprise org → 400 `SAVERS_ENTERPRISE_ONLY`, another org's id → 404).
@@ -371,8 +392,8 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 | `POST /internal/savers/invites/:inviteId/revoke` | |
 | `GET /internal/savers/invites/resolve?token=` | Gift/nominee landing (C09) — price never returned for GIFT |
 | `POST /internal/savers/invites/accept` `{ token }` · `POST /internal/savers/invites/decline` `{ token }` | C09.1 / C09.2 |
-| `POST /internal/savers/orders/:publicId/issues` `{ reason, details, photoUploadIds[] }` | C12.2 |
-| `POST /internal/savers/uploads/presign` `{ contentType }` | Issue photo upload |
+| `POST /internal/savers/orders/:publicId/issues` `{ reason, details, photoUploadIds[] }` | C12.2 → 200 `{ id, orderId, status, reason, reportedAt }` (S11c). `reason`: `NOT_AS_DESCRIBED` (Food not as described), `MISSING_ITEMS`, `QUALITY_OR_SAFETY` (Quality or food safety), `SHOP_CLOSED_OR_NOT_FOUND` (Shop closed or couldn't find my order), `OTHER` (Something else); `details` 1–1000; `photoUploadIds` ≤ 3, optional. Purchaser only, paid orders only (else 404); from payment until `collectionEnd + issueReportWindowHours`, then 409 `SAVERS_ISSUE_WINDOW_CLOSED` (`details.closedAt`). One unresolved issue per order: a repeat returns it. The order's `issue.state` becomes `OPEN` (label `ISSUE_REPORTED`) |
+| `POST /internal/savers/uploads/presign` `{ contentType }` | Issue photo upload → 200 `{ uploadId, uploadUrl }` (S11c): PUT the file to `uploadUrl` (5 minutes, same Content-Type; JPEG, PNG, WebP, HEIC/HEIF), then send `uploadId` in `photoUploadIds`. Private to the consumer: another consumer's `uploadId` → 400 |
 | `PUT /internal/savers/order-lines/:lineId/rating` `{ score }` | Five-fork rating → `{ lineId, score }` (C.8) |
 | `GET /internal/savers/payment-methods` · `DELETE /internal/savers/payment-methods/:id` | Saved cards (Account): `[{ id, brand, last4, expMonth, expYear }]`; built in S7 |
 | `POST /internal/savers/consumers/anonymise` | Account deletion (R-SEC-02) → `{ anonymisedAt, cancelledOrders }` (C.9) |
@@ -619,7 +640,8 @@ Multi-currency: totals are returned **per currency**; never summed across curren
   - `monthly-fee-preview?asOf=` → `{ scope, currency, timezone, asOf, monthlyFeeFrom, current: Lines, next: Lines,
     changeMinor }`, `Lines = { pricesAsOf, sites[] (as B.8), sellMore, totalMinor, complete }`; same switches,
     `current` priced at `asOf`, `next` at `monthlyFeeFrom`.
-- `POST /admin/savers/recalls` (Saveful-initiated recall)
+- `POST /admin/savers/recalls` (Saveful-initiated recall) `{ organisationId, batchNumber, productId?, reason, instructions }`
+  → the B.6 recall response; every site of the organisation (S11c). Unknown organisation → 404.
 - `POST /admin/savers/outbox/:id/replay` `{ reason }` (re-send a DEAD outbox event to sv1; `:id` = eventId) → 200 the outbox
   item `{ id, type, status: PENDING, attempts: 0, lastError: null }`; 400 `SAVERS_REASON_REQUIRED`; 404 unknown; 409 not DEAD
 
@@ -638,12 +660,12 @@ Envelope: `{ "eventId": "uuid", "type": "…", "occurredAt": "…", "version": 1
 | `savers.order.no_show` | orderId, purchaserRef | Push "No-show" |
 | `savers.order.cancelled` | orderId, purchaserRef, by: CONSUMER\|BUSINESS\|ADMIN, reason (null when none given), refundMinor | Push (store closed and refunded / cancelled) |
 | `savers.order.refunded` | orderId, purchaserRef, refundMinor, totalRefundedMinor, partial (sent when the provider confirms the refund; a failed refund sends nothing) | Push "Refund processed"; adjust savings |
-| `savers.issue.updated` | issueId, orderId, purchaserRef, status, resolution?, refundMinor? | Push "Problem report outcome" |
+| `savers.issue.updated` | issueId, orderId, purchaserRef, status, resolution?, refundMinor? | Push "Problem report outcome" when `status` is `RESOLVED`; other statuses (sent on every change after the report, S11c) need no push |
 | `savers.gift.updated` | orderId, purchaserRef, recipientRef?, state | Push to purchaser (accepted/declined/expired). Sent for `ACCEPTED` and `DECLINED` (with `recipientRef`, the consumer who acted) and `EXPIRED` (no `recipientRef`; not for a cancelled order). Collection is told by `savers.order.collected` (no `COLLECTED` gift event; S10a) |
 | `savers.gift.reminder_due` | orderId, purchaserRef | Push unclaimed reminder |
 | `savers.listing.published` | listingId (listing public id), siteRef (`"site_" + id`, §A), orgId, lat, lng, categoryKey, foodType, kind, saverPriceMinor, referencePriceMinor, collectionStart, collectionEnd, siteTimezone, isRelist, isNewRetailer | Discovery notification matcher |
 | `savers.listing.restocked` | same fields as `savers.listing.published` (emitted when remaining goes 0 → >0 on a LIVE listing) | "Back in stock" matcher |
-| `savers.recall.issued` | recallId, orderIds[], purchaserRefs[], productName, reason, instructions, businessName | Push + email recall alert |
+| `savers.recall.issued` | recallId, orderIds[], purchaserRefs[], productName, reason, instructions, businessName | Push + email recall alert. `purchaserRefs` = purchasers and gift recipients, once each (S11c); sent only when some order is affected |
 
 Ordering is not guaranteed; handlers must be idempotent and tolerate out-of-order (check current state via
 internal API when needed).
@@ -690,7 +712,7 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 `SAVERS_CODE_LOCKED` (429), `SAVERS_RECEIPT_ACK_NOT_REQUIRED` (409), `SAVERS_CANCEL_TOO_LATE`, `SAVERS_INVITE_INVALID`, `SAVERS_INVITE_EXPIRED`,
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
-`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
+`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
 
 ## J. Socket (svforb `/savers` namespace)
 Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits

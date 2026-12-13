@@ -133,6 +133,7 @@ Release steps (expand first, then deploy code):
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
 | S11a | `20261228090000_savers_remaining_connect`: `savers_connect_links` (unique `foodListingId`; index `(saversListingId)`; FKs to `savers_listings` and `food_listings`, both restrict), `savers_listings."quantityNoShowReleased"` (int, default 0), `food_outcomes."recipientOrganisationId"` (int, nullable) | see below |
+| S11c | `20261229090000_savers_issues_recalls`: enums `SupportIssueReason`, `SupportIssueStatus`; tables `support_issues` (FKs to `savers_orders` and `consumers`, both restrict; partial unique one unresolved issue per order; indexes by org / site / status / consumer) and `savers_recalls`; `consumer_flags."reviewedAt"`, `"reviewedByUserId"` (nullable); indexes `savers_listings (organisationId, batchNumber)`, `savers_order_lines (batchNumber)` | see below |
 | S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
@@ -206,6 +207,31 @@ S8c: no migration and no new environment variables. Deploy notes:
 - `savers-orders` queue gains a delayed `order.window_starting` job per site and window start (15 min before; push
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
+
+S11c rollback (run before S11a's; deploy the S11b build first). Reported issues and recall records are lost; orders
+cancelled by a recall stay cancelled and refunded.
+```sql
+DROP TABLE support_issues;
+DROP TABLE savers_recalls;
+DROP TYPE "SupportIssueStatus";
+DROP TYPE "SupportIssueReason";
+ALTER TABLE consumer_flags DROP COLUMN "reviewedAt", DROP COLUMN "reviewedByUserId";
+DROP INDEX "savers_listings_organisationId_batchNumber_idx";
+DROP INDEX "savers_order_lines_batchNumber_idx";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261229090000_savers_issues_recalls';
+```
+- S11c adds routes (404 while `SAVERS_ENABLED=false`): business `GET /savers/issues`, `POST /savers/issues/:id/reply`,
+  `/accept-refund`, `POST /savers/recalls`; admin `POST /admin/savers/recalls`; sv1 (HMAC)
+  `POST /internal/savers/uploads/presign`, `POST /internal/savers/orders/:publicId/issues`. New outbox event types
+  `savers.issue.updated` and `savers.recall.issued` (sv1 V3/V5 handle them); new business push `SAVERS_ISSUE_RAISED`.
+  No new environment variables.
+- **Issue photos are private.** They are uploaded to the existing `AWS_S3_BUCKET` under `savers/issues/` and read only
+  through 15-minute presigned links. Before go-live, check the bucket policy: if it makes objects public (product
+  photos are read by plain URL), exclude `savers/issues/*` from that public-read rule. The svforb IAM user also needs
+  `s3:GetObject` on `savers/issues/*` (it already has `PutObject`).
+- A recall removes the batch's listings, cancels and refunds every order still awaiting collection (refunds through
+  the existing refund queue) and alerts all buyers. It is audited (`SAVERS_RECALL_ISSUED`,
+  `SAVERS_RECALL_ISSUED_BY_SAVEFUL`).
 
 S11b: no migration, no new environment variables, jobs or events. `GET /mfc/insights` gains an additive `savers` field
 (null unless the organisation activated Savers); the existing app and portal ignore unknown fields. Rollback: deploy
@@ -406,4 +432,6 @@ expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job);
 `Gift sweep:` warnings (an invite expiry or reminder failed; retried next minute) and `order.gift_sweep` job lag (S10a);
 5xx on `POST /internal/savers/consumers/anonymise` and `savers anonymise: order not cancelled` warnings (S10b);
 `Savers donation outcome failed` / `… sweep failed` errors, `Could not cancel Connect listing … after a failed
-donation` errors (an orphan Connect listing to cancel by hand) and `listing.donation_outcome_sweep` job failures (S11a).
+donation` errors (an orphan Connect listing to cancel by hand) and `listing.donation_outcome_sweep` job failures (S11a);
+`SAVERS_ISSUE_RAISED for … not sent` warnings, `Recall of …: … not removed / not cancelled` warnings (check the order by
+hand) and 5xx on `POST /internal/savers/orders/:id/issues` (S11c).

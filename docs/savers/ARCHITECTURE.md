@@ -210,13 +210,17 @@ model BusinessCharge    { id, organisationId, orderId?, reason, amountMinor, sta
 model LedgerEntry       { id, orderId?, organisationId?, type, amountMinor, currency, providerRef?, createdAt }
 
 // ---- issues, flags, recalls, outcomes, connect link ----
-model SupportIssue      { id, publicId, orderId, consumerId, reason, details, photoUrls String[], status
-                          /*OPEN|AWAITING_BUSINESS|AWAITING_ADMIN|RESOLVED*/, proposedRefundMinor?,
-                          businessReply?, businessAcceptedAt?, resolution?, resolvedByUserId?, businessCaused?,
-                          timestamps }
-model ConsumerFlag      { id, consumerId, reason /*NO_SHOWS|ISSUES*/, count, status /*OPEN|REVIEWED*/, note?, timestamps }
-model SaversRecall      { id, organisationId, batchNumber, productId?, reason, instructions, createdByUserId,
-                          affectedOrderCount, createdAt }
+model SupportIssue      { id, publicId, orderId, consumerId, organisationId, siteId /*copied from the order*/, reason,
+                          details, photoKeys String[] /*private S3 keys, S11c*/, status
+                          /*OPEN|AWAITING_BUSINESS|AWAITING_ADMIN|RESOLVED*/, proposedRefundMinor?, proposedAt?,
+                          businessReply?, businessRepliedAt?, businessAcceptedAt?, resolution?, refundMinor?,
+                          resolvedByUserId?, resolvedAt?, businessCaused?, timestamps
+                          /* one unresolved issue per order (partial unique) */ }
+model ConsumerFlag      { id, consumerId, reason /*NO_SHOWS|ISSUES*/, count, status /*OPEN|REVIEWED*/, note?,
+                          reviewedAt?, reviewedByUserId? /*S11c*/, timestamps }
+model SaversRecall      { id, publicId, organisationId, batchNumber, productId?, reason, instructions,
+                          initiatedBy /*BUSINESS|ADMIN*/, createdByUserId, siteIds Int[], removedListingCount,
+                          affectedOrderCount, cancelledOrderCount, createdAt }
 model FoodOutcome       { id, module ModuleKey, pathway OutcomePathway, siteId, organisationId,
                           sourceType, sourceId, rootListingId?, units Int, weightKg Decimal(10,3)?,
                           weightBasis /*MEASURED|ESTIMATED|UNKNOWN*/, valueMinor?, recipientOrganisationId? /*S11*/, occurredAt,
