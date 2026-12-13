@@ -195,10 +195,16 @@ export class OrderCancellationService {
    * Admin remove (portal PB2; SPEC "admin remove → REMOVED"): the listing is removed, then every paid order with it
    * still awaiting collection is cancelled by ADMIN with a full refund. Returns how many orders were cancelled.
    */
-  async removeListing(listingPublicId: string, reason: string, adminUserId: number, businessCaused = false): Promise<{ listing: SaversListing; cancelledOrders: number }> {
+  async removeListing(
+    listingPublicId: string,
+    reason: string,
+    adminUserId: number,
+    businessCaused = false,
+    audit?: (tx: Tx, before: SaversListing, after: SaversListing) => Promise<void>,
+  ): Promise<{ listing: SaversListing; cancelledOrders: number }> {
     const found = await this.prisma.saversListing.findUnique({ where: { publicId: listingPublicId }, select: { id: true } });
     if (!found) throw new NotFoundException('Listing not found');
-    const listing = await this.listings.remove(found.id, reason, adminUserId);
+    const listing = await this.listings.remove(found.id, reason, adminUserId, audit);
     const open = await this.prisma.saversOrder.findMany({
       where: { status: SaversOrderStatus.AWAITING_COLLECTION, lines: { some: { listingId: listing.id } } },
       select: { id: true },

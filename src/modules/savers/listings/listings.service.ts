@@ -854,7 +854,13 @@ export class ListingsService {
    * releases its unsold units (recorded as WITHDRAWN stock movements). Paid orders are not touched here:
    * OrderCancellationService.removeListing cancels them. Already removed → returned unchanged; other final → 409.
    */
-  async remove(listingId: number, reason: string, actorUserId: number | null): Promise<SaversListing> {
+  async remove(
+    listingId: number,
+    reason: string,
+    actorUserId: number | null,
+    /** PB2: the admin audit row, written in this transaction (so it is never kept for a remove that failed) */
+    audit?: (tx: Tx, before: SaversListing, after: SaversListing) => Promise<void>,
+  ): Promise<SaversListing> {
     const after: AfterCommit = [];
     const now = this.clock.now();
     const result = await this.prisma.$transaction(async (tx) => {
@@ -881,6 +887,7 @@ export class ListingsService {
         { status: locked.status, quantityWithdrawn: locked.quantityWithdrawn },
         { status: changed.status, quantityWithdrawn: changed.quantityWithdrawn, units, reason },
       );
+      if (audit) await audit(tx, locked, changed);
       this.emitAfter(after, changed);
       return changed;
     });
