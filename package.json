@@ -24,6 +24,8 @@
     "test:savers:int": "jest -c test/jest-int.json --runInBand",
     "test:savers:e2e": "jest -c test/jest-e2e-savers.json --runInBand --passWithNoTests",
     "savers:dev-fixtures": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/savers-dev-fixtures.ts",
+    "savers:seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-savers.ts",
+    "test:db:seed-savers": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed-savers.ts",
     "dev:fixtures": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/dev-fixtures.ts",
     "backfill:multi-hq-sites": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/backfill-multi-charity-hq-sites.ts",
     "docs:openapi": "nest build && node dist/scripts/generate-openapi.js"

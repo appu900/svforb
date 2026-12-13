@@ -3,16 +3,23 @@
  * Only ever used under test/setup-env.ts, which has already refused any non-test DATABASE_URL.
  */
 import { randomUUID } from 'crypto';
-import { OrgType, Organisation, PlatformRole, Prisma, PrismaClient, User } from '@prisma/client';
+import { OrgType, Organisation, PlatformRole, Prisma, PrismaClient, Site, User } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createPgPool } from '../../src/infra/prisma/create-pg-pool';
 import { assertTestDatabaseUrl } from '../../scripts/assert-test-db';
 
 /**
- * Savers tables, children before parents. Empty in S0: each milestone that adds a Savers
- * table appends it here so `truncateSavers()` keeps every spec isolated.
+ * Savers tables, children before parents. Each milestone that adds a Savers table appends it here
+ * so `truncateSavers()` keeps every spec isolated. `markets` is left out on purpose: sites reference
+ * it, so truncating it would cascade into `sites`; specs re-seed markets with `seedSavers()` (idempotent).
  */
-export const SAVERS_TABLES: readonly string[] = [];
+export const SAVERS_TABLES: readonly string[] = [
+  // S1
+  'org_fee_overrides',
+  'organisation_verifications',
+  'fee_schedules',
+  'market_setting_versions',
+];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
@@ -68,6 +75,24 @@ export function createPlatformAdmin(
   overrides: Partial<Prisma.UserUncheckedCreateInput> = {},
 ): Promise<User> {
   return createUser(prisma, { platformRole: PlatformRole.PLATFORM_ADMIN, ...overrides });
+}
+
+export function createSite(
+  prisma: PrismaClient,
+  organisationId: number,
+  overrides: Partial<Prisma.SiteUncheckedCreateInput> = {},
+): Promise<Site> {
+  return prisma.site.create({
+    data: {
+      organisationId,
+      organisationName: `Test Site ${unique()}`,
+      address: '1 Test Street, Sydney NSW 2000',
+      contactName: 'Test Contact',
+      contactEmail: `site-${unique()}@example.test`,
+      contactMobile: '',
+      ...overrides,
+    },
+  });
 }
 
 export function createOrganisation(

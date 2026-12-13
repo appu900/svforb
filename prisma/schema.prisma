@@ -418,6 +418,11 @@ model Organisation {
   exclusiveListings       FoodListing[]                   @relation("ExclusiveToOrg")
   consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharityOrg")
 
+  /// Savers (S1): IANA zone for org-level display. Null → first site timezone → market default.
+  timezone     String?
+  verification OrganisationVerification?
+  feeOverrides OrgFeeOverride[]
+
   @@index([region])
   @@index([organizationType])
   @@map("organisations")
@@ -598,10 +603,15 @@ model Site {
   acceptsChilledFood      Boolean?
   consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharitySite")
 
+  /// Savers market (R-MKT-01). Null = no market yet → SAVERS_MARKET_NOT_LIVE. Set by platform admin for NZ/UK.
+  marketCode String?
+  market     Market? @relation(fields: [marketCode], references: [code])
+
   @@unique([organisationId, siteCode])
   @@index([organisationId])
   @@index([organisationId, isActive])
   @@index([lastActivityAt])
+  @@index([marketCode])
   @@map("sites")
 }
 
@@ -1291,6 +1301,9 @@ enum AuditArea {
   AUTH
   CONSOLIDATED_COLLECTIONS
   MAKE_FOOD_COUNT
+  SAVERS
+  MODULES
+  COMMERCIAL_SETTINGS
 }
 
 enum ReportFormat {
@@ -2649,4 +2662,181 @@ model IdempotencyKey {
 
   @@index([createdAt])
   @@map("idempotency_keys")
+}
+
+// ===== Saveful Savers & marketplace core =====
+// ARCHITECTURE §3. Additive only. Money in integer minor units; rates in basis points.
+
+// ---- markets & fees (foundation 2) ----
+
+enum MarketStatus {
+  DRAFT
+  LIVE
+  NOT_SET_UP
+}
+
+/// Marketplace modules (foundation 1). S2 adds the registry table keyed by this enum.
+enum ModuleKey {
+  MFC
+  CONNECT
+  SAVERS
+  SELL_MORE
+}
+
+enum FeeType {
+  COMMISSION
+  MONTHLY
+  ONBOARDING
+}
+
+/// What a fee is calculated on.
+enum FeeBasis {
+  /// Savers commission: net transaction value after the processing fee (SPEC §3).
+  NET_TRANSACTION
+  /// Sell More commission: accepted value excluding GST and freight.
+  GROSS_EX_TAX
+  PER_MONTH
+  ONE_OFF
+}
+
+enum FeeCalc {
+  FLAT_BPS
+  TIERED_MARGINAL
+  FIXED
+}
+
+model Market {
+  id              Int          @id @default(autoincrement())
+  /// "AU", "NZ", "UK"
+  code            String       @unique
+  name            String
+  currency        String
+  taxName         String
+  taxRateBps      Int
+  timezoneDefault String
+  status          MarketStatus @default(NOT_SET_UP)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+
+  settings     MarketSettingVersion[]
+  feeSchedules FeeSchedule[]
+  sites        Site[]
+
+  @@map("markets")
+}
+
+/// Effective-dated market settings (SPEC §3, R-MKT-03). Append-only: a change is a new row.
+model MarketSettingVersion {
+  id              Int      @id @default(autoincrement())
+  marketId        Int
+  market          Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  effectiveFrom   DateTime @db.Timestamptz(3)
+  reason          String
+  changedByUserId Int?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  commissionBps             Int
+  donationEnabled           Boolean
+  donationShareBps          Int
+  donationRecipientName     String?
+  estimatedFeeBps           Int
+  estimatedFeeFixedMinor    Int
+  cancellationCutoffMinutes Int
+  noShowGraceMinutes        Int
+  reservationTtlSeconds     Int
+  issueReportWindowHours    Int
+  purchaseLimitsEnabled     Boolean
+  defaultMaxPerCustomer     Int?
+  minBagDiscountBps         Int?
+  minItemDiscountBps        Int?
+  minOrderTotalMinor        Int?
+  noShowFlagThreshold       Int
+  issueFlagThreshold        Int
+  flagWindowDays            Int
+  /// [{ key, label }]
+  allergenLabels            Json
+  /// { noTimeUseByMeans: "23:59" }
+  dateRules                 Json
+
+  /// One version per instant, so the resolver is deterministic. Also serves the resolver's lookup.
+  @@unique([marketId, effectiveFrom])
+  @@map("market_setting_versions")
+}
+
+/// Fee engine (R-FEE-01). effectiveFrom null = stored but not active (Sell More until launch).
+model FeeSchedule {
+  id              Int       @id @default(autoincrement())
+  module          ModuleKey
+  marketId        Int
+  market          Market    @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  feeType         FeeType
+  basis           FeeBasis
+  calc            FeeCalc
+  rateBps         Int?
+  amountMinor     Int?
+  /// TIERED_MARGINAL: [{ upToMinor: number | null, rateBps }] ascending; null = no upper bound.
+  tiers           Json?
+  effectiveFrom   DateTime? @db.Timestamptz(3)
+  reason          String
+  createdByUserId Int?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([module, marketId, feeType, effectiveFrom])
+  @@map("fee_schedules")
+}
+
+/// Per-organisation override of a fee (D06 enterprise pricing). Beats the market schedule.
+model OrgFeeOverride {
+  id              Int          @id @default(autoincrement())
+  organisationId  Int
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  module          ModuleKey
+  feeType         FeeType
+  calc            FeeCalc
+  rateBps         Int?
+  amountMinor     Int?
+  tiers           Json?
+  effectiveFrom   DateTime     @db.Timestamptz(3)
+  reason          String
+  createdByUserId Int?
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, module, feeType, effectiveFrom])
+  @@map("org_fee_overrides")
+}
+
+// ---- verification (foundation 5) ----
+
+enum AbnStatus {
+  UNCHECKED
+  VALID
+  INVALID
+}
+
+enum SellMoreVerificationStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// Business verification, stored once per organisation (R-ACT-03) and reused by Sell More.
+model OrganisationVerification {
+  id                         Int                        @id @default(autoincrement())
+  organisationId             Int                        @unique
+  organisation               Organisation               @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  abn                        String?
+  abnStatus                  AbnStatus                  @default(UNCHECKED)
+  gstRegistered              Boolean?
+  /// [{ state, number }]
+  foodRegistrations          Json                       @default("[]")
+  insuranceConfirmedAt       DateTime?                  @db.Timestamptz(3)
+  insuranceConfirmedByUserId Int?
+  /// [{ kind, url, uploadedAt }]
+  documents                  Json                       @default("[]")
+  sellMoreStatus             SellMoreVerificationStatus @default(NONE)
+  createdAt                  DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                   @updatedAt @db.Timestamptz(3)
+
+  @@map("organisation_verifications")
 }
