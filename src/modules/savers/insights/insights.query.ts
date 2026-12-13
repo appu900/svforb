@@ -85,6 +85,46 @@ export interface DonationRow {
   collectedAt: Date;
 }
 
+/** PB1 D03: per-site figures the cohort does not carry (net earnings, collection rate, food saved, donated). */
+export interface SiteFigures {
+  netMinor: number;
+  collected: number;
+  noShow: number;
+  foodSavedKg: number;
+  donatedKg: number;
+}
+
+/** PB1 D01 "needs attention": counts in scope, as of now. */
+export interface NeedsAttention {
+  awaitingCollectionNow: number;
+  listingsEndingWithStock: number;
+  leftoverNotDonated: number;
+  failedPayouts: number;
+  issuesToReply: number;
+}
+
+/** PB1 D01: a LIVE listing with stock whose window closes within this time is "ending with stock left". */
+export const ENDING_SOON_MS = 2 * 60 * 60 * 1000;
+/** PB1 D01: an ENDED listing with units left is "food left over, not yet donated" for this long after it ended. */
+export const LEFTOVER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** PB1 listings export: one row per root listing in the cohort. */
+export interface ListingExportRow {
+  listingId: string;
+  siteName: string;
+  name: string;
+  kind: string;
+  categoryKey: string;
+  status: string;
+  collectionStart: Date;
+  collectionEnd: Date;
+  saverPriceMinor: number;
+  referencePriceMinor: number;
+  listed: number;
+  sold: number;
+  withdrawn: number;
+}
+
 /** Orders that count as sold (R-RPT-02): paid or later, not cancelled; fully refunded ones are excluded separately. */
 const SOLD = Prisma.sql`o."status" IN ('PAID','AWAITING_COLLECTION','COLLECTED','NO_SHOW') AND o."refundState" <> 'FULL'`;
 
@@ -744,5 +784,153 @@ export class InsightsQuery {
       total = n(c?.total);
     }
     return { rows: rows.map((r) => ({ consumerRef: r.ref, orders: n(r.orders), firstOrderAt: r.first })), total };
+  }
+
+  // ─── PB1 portal D-tabs (additive: the methods above are unchanged) ─────────
+
+  /**
+   * D03 per-site figures, each with the same definition as the totals: net earnings from the payments CTE (final
+   * outcome in the period), collection rate over collected + no-show orders whose outcome is in the period, food
+   * saved (SOLD_TO_CONSUMER kg) and donated kg from the outcome ledger.
+   */
+  async siteFigures(scope: InsightsScope, period: InsightsPeriod = scope.period): Promise<Map<number, SiteFigures>> {
+    const out = new Map<number, SiteFigures>();
+    if (this.empty(scope)) return out;
+    this.assertCurrency(scope);
+    const row = (siteId: number) => {
+      let r = out.get(siteId);
+      if (!r) {
+        r = { netMinor: 0, collected: 0, noShow: 0, foodSavedKg: 0, donatedKg: 0 };
+        out.set(siteId, r);
+      }
+      return r;
+    };
+    const net = await this.raw<{ siteId: number; net: bigint }[]>`
+      ${this.paymentsCte(scope, period)}
+      SELECT p."siteId", COALESCE(SUM(p.net), 0)::bigint AS net FROM p GROUP BY p."siteId"`;
+    for (const r of net) row(r.siteId).netMinor = n(r.net);
+
+    const { from, to } = this.bounds(scope, period);
+    const collectionWhere = [
+      ...this.where('o', scope),
+      Prisma.sql`o."status" IN ('COLLECTED','NO_SHOW')`,
+      Prisma.sql`o."collectionStart" >= ${from} - interval '7 days' AND o."collectionStart" < ${to}`,
+      Prisma.sql`COALESCE(o."collectedAt", o."noShowAt") >= ${from} AND COALESCE(o."collectedAt", o."noShowAt") < ${to}`,
+      ...this.orderHasMatchingLine(scope),
+    ];
+    const collection = await this.raw<{ siteId: number; collected: bigint; noShow: bigint }[]>`
+      SELECT o."siteId",
+             COUNT(*) FILTER (WHERE o."status" = 'COLLECTED')::bigint AS collected,
+             COUNT(*) FILTER (WHERE o."status" = 'NO_SHOW')::bigint AS "noShow"
+      FROM "savers_orders" o
+      WHERE ${Prisma.join(collectionWhere, ' AND ')}
+      GROUP BY o."siteId"`;
+    for (const r of collection) {
+      row(r.siteId).collected = n(r.collected);
+      row(r.siteId).noShow = n(r.noShow);
+    }
+
+    const food = await this.raw<{ siteId: number; saved: Prisma.Decimal | null; donated: Prisma.Decimal | null }[]>`
+      SELECT f."siteId",
+             SUM(f."weightKg") FILTER (WHERE f."pathway" = 'SOLD_TO_CONSUMER'::"OutcomePathway") AS saved,
+             SUM(f."weightKg") FILTER (WHERE f."pathway" = 'DONATED'::"OutcomePathway") AS donated
+      FROM "food_outcomes" f
+      LEFT JOIN "savers_listings" l ON l."id" = f."rootListingId"
+      WHERE ${Prisma.join(this.outcomeWhere(scope, period), ' AND ')}
+        AND f."pathway" IN ('SOLD_TO_CONSUMER'::"OutcomePathway", 'DONATED'::"OutcomePathway")
+      GROUP BY f."siteId"`;
+    for (const r of food) {
+      row(r.siteId).foodSavedKg = n(r.saved);
+      row(r.siteId).donatedKg = n(r.donated);
+    }
+    return out;
+  }
+
+  /**
+   * D01 "needs attention", as of `now` (instants, so every site's own timezone is respected): orders in their
+   * collection window and not collected yet; LIVE listings with stock whose window closes within ENDING_SOON_MS;
+   * ENDED listings (last LEFTOVER_LOOKBACK_MS) with units left that were not moved on (B16); orders whose payout
+   * failed; customer issues waiting for the business (OPEN or AWAITING_BUSINESS). Counts only, every currency.
+   */
+  async needsAttention(scope: InsightsScope, now: Date): Promise<NeedsAttention> {
+    const zero: NeedsAttention = { awaitingCollectionNow: 0, listingsEndingWithStock: 0, leftoverNotDonated: 0, failedPayouts: 0, issuesToReply: 0 };
+    if (this.empty(scope)) return zero;
+    const o = [...this.where('o', scope, false), ...this.orderHasMatchingLine(scope)];
+    const l = [...this.where('l', scope, false), ...this.lineFilter('l', scope)];
+    const left = Prisma.sql`(l."quantityTotal" - l."quantitySold" - l."quantityReserved" - l."quantityWithdrawn") > 0`;
+    const and = (c: Prisma.Sql[]) => (c.length ? Prisma.sql`AND ${Prisma.join(c, ' AND ')}` : Prisma.empty);
+    const soon = new Date(now.getTime() + ENDING_SOON_MS);
+    const since = new Date(now.getTime() - LEFTOVER_LOOKBACK_MS);
+    const [r] = await this.raw<Record<keyof NeedsAttention, bigint>[]>`
+      SELECT
+        (SELECT COUNT(*) FROM "savers_orders" o
+          WHERE o."status" IN ('PAID','AWAITING_COLLECTION') AND o."collectionEnd" > ${now} AND o."collectionStart" <= ${now} ${and(o)}
+        )::bigint AS "awaitingCollectionNow",
+        (SELECT COUNT(*) FROM "savers_listings" l
+          WHERE l."status" = 'LIVE' AND l."collectionEnd" > ${now} AND l."collectionEnd" <= ${soon} AND ${left} ${and(l)}
+        )::bigint AS "listingsEndingWithStock",
+        (SELECT COUNT(*) FROM "savers_listings" l
+          WHERE l."status" = 'ENDED' AND l."collectionEnd" > ${since} AND l."collectionEnd" <= ${now} AND ${left} ${and(l)}
+        )::bigint AS "leftoverNotDonated",
+        (SELECT COUNT(*) FROM "savers_orders" o WHERE o."payoutState" = 'FAILED' ${and(o)})::bigint AS "failedPayouts",
+        (SELECT COUNT(*) FROM "support_issues" i JOIN "savers_orders" o ON o."id" = i."orderId"
+          WHERE i."status" IN ('OPEN','AWAITING_BUSINESS') ${and(o)}
+        )::bigint AS "issuesToReply"`;
+    if (!r) return zero;
+    return {
+      awaitingCollectionNow: n(r.awaitingCollectionNow),
+      listingsEndingWithStock: n(r.listingsEndingWithStock),
+      leftoverNotDonated: n(r.leftoverNotDonated),
+      failedPayouts: n(r.failedPayouts),
+      issuesToReply: n(r.issuesToReply),
+    };
+  }
+
+  /**
+   * Listings export: root listings of the cohort (R-RPT-01), newest window first, at most `limit`. `sold` is the
+   * listing's own sold counter (units on PAID-or-later orders, refunds and cancellations put back).
+   */
+  async listingRows(scope: InsightsScope, limit: number): Promise<ListingExportRow[]> {
+    if (this.empty(scope)) return [];
+    const rows = await this.raw<
+      {
+        publicId: string;
+        siteName: string | null;
+        name: string;
+        kind: string;
+        categoryKey: string;
+        status: string;
+        collectionStart: Date;
+        collectionEnd: Date;
+        saverPriceMinor: number;
+        referencePriceMinor: number;
+        quantityTotal: number;
+        quantitySold: number;
+        quantityWithdrawn: number;
+      }[]
+    >`
+      SELECT l."publicId", COALESCE(s."name", s."organisationName") AS "siteName", l."name", l."kind"::text AS kind,
+             l."categoryKey", l."status"::text AS status, l."collectionStart", l."collectionEnd",
+             l."saverPriceMinor", l."referencePriceMinor", l."quantityTotal", l."quantitySold", l."quantityWithdrawn"
+      FROM "savers_listings" l
+      JOIN "sites" s ON s."id" = l."siteId"
+      WHERE ${Prisma.join(this.listingCohortWhere(scope, scope.period), ' AND ')}
+      ORDER BY l."collectionStart" DESC, l."id" DESC
+      LIMIT ${limit}`;
+    return rows.map((r) => ({
+      listingId: r.publicId,
+      siteName: r.siteName ?? '',
+      name: r.name,
+      kind: r.kind,
+      categoryKey: r.categoryKey,
+      status: r.status,
+      collectionStart: r.collectionStart,
+      collectionEnd: r.collectionEnd,
+      saverPriceMinor: r.saverPriceMinor,
+      referencePriceMinor: r.referencePriceMinor,
+      listed: r.quantityTotal,
+      sold: r.quantitySold,
+      withdrawn: r.quantityWithdrawn,
+    }));
   }
 }

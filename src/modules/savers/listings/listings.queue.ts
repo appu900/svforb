@@ -13,6 +13,8 @@ import {
 
 export interface ListingJob {
   listingId: number;
+  /** PB1 product import jobs only */
+  importJobId?: number;
 }
 
 export interface ScheduleInput {
@@ -84,6 +86,19 @@ export class ListingsQueue implements OnModuleInit {
       } catch (err) {
         this.logger.warn(`Could not schedule ${name} for listing ${l.id}: ${(err as Error).message}`);
       }
+    }
+  }
+
+  /** PB1 product CSV import. Never throws: the listing sweep starts a job whose enqueue was lost. */
+  async enqueueImport(jobId: number): Promise<void> {
+    try {
+      await this.queue.add(SAVERS_LISTING_JOBS.PRODUCT_IMPORT, { listingId: 0, importJobId: jobId } satisfies ListingJob, {
+        ...SAVERS_LISTING_JOB_OPTIONS,
+        attempts: 1,
+        jobId: `savers-product-import-${jobId}`,
+      });
+    } catch (err) {
+      this.logger.warn(`Could not enqueue product import ${jobId}: ${(err as Error).message}`);
     }
   }
 }

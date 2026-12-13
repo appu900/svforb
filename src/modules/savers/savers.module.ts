@@ -81,6 +81,11 @@ import { DiscoveryService } from './discovery/discovery.service';
 import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
 import { MfcModule } from '../make-food-count/mfc.module';
 import { SaversInsightsController } from './insights/insights.controller';
+import { PortalExportsService } from './insights/portal/portal-exports.service';
+import { SaversPortalInsightsController } from './insights/portal/portal-insights.controller';
+import { PortalInsightsService } from './insights/portal/portal-insights.service';
+import { SaversProductImportController } from './products/import/product-import.controller';
+import { ProductImportService } from './products/import/product-import.service';
 import { SaversStatementsController } from './statements/statements.controller';
 import { StatementService } from './statements/statement.service';
 import { InsightsQuery } from './insights/insights.query';
@@ -142,6 +147,8 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     SaversStoreClosureController,
     // S12: B17–B23 insights and payments
     SaversInsightsController,
+    SaversPortalInsightsController,
+    SaversProductImportController,
     SaversStatementsController,
   ],
   providers: [
@@ -199,6 +206,9 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     InsightsQuery,
     InsightsScopeService,
     InsightsService,
+    PortalInsightsService,
+    PortalExportsService,
+    ProductImportService,
     SaversAnalyticsService,
     StatementService,
   ],

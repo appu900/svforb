@@ -21,6 +21,7 @@ import {
 } from './insights.dto';
 import { InsightsService } from './insights.service';
 import { InsightsScopeService } from './insights-scope';
+import { priorScope } from './portal/portal-insights.service';
 
 const ERR_400 = 'Validation (dates, period > 366 days, from after to); SAVERS_ENTERPRISE_ONLY: group/cluster/territory on a non-enterprise org';
 const ERR_403 = 'Staff (SITE_ADMIN or above, or the view-only Enterprise Admin, only)';
@@ -60,7 +61,9 @@ export class SaversInsightsController {
   @ApiResponse({ status: 200, type: SaversInsightsOverviewDto })
   @errors()
   async overview(@Req() req: SaversRequest, @Query() query: SaversInsightsQueryDto) {
-    return this.insights.overview(await this.scope(req, query));
+    const scope = await this.scope(req, query);
+    const out = await this.insights.overview(scope);
+    return query.prior ? { ...out, prior: await this.insights.overview(priorScope(scope)) } : out;
   }
 
   @Get('insights/sales-activity')
@@ -93,7 +96,9 @@ export class SaversInsightsController {
   @ApiResponse({ status: 200, type: SaversCustomersDto })
   @errors()
   async customers(@Req() req: SaversRequest, @Query() query: SaversInsightsQueryDto) {
-    return this.insights.customers(await this.scope(req, query));
+    const scope = await this.scope(req, query);
+    const out = await this.insights.customers(scope);
+    return query.prior ? { ...out, prior: await this.insights.customers(priorScope(scope)) } : out;
   }
 
   @Get('insights/donations')
@@ -101,7 +106,11 @@ export class SaversInsightsController {
   @ApiResponse({ status: 200, type: SaversDonationsDto })
   @errors()
   async donations(@Req() req: SaversRequest, @Query() query: SaversPagedInsightsQueryDto) {
-    return this.insights.donations(await this.scope(req, query), query);
+    const scope = await this.scope(req, query);
+    const out = await this.insights.donations(scope, query);
+    if (!query.prior) return out;
+    const prior = await this.insights.donations(priorScope(scope), { page: 1, pageSize: 1 });
+    return { ...out, prior: { totalKg: prior.totalKg, completedCount: prior.completedCount } };
   }
 
   @Get('payments')
@@ -112,6 +121,10 @@ export class SaversInsightsController {
   @ApiResponse({ status: 200, type: SaversPaymentsDto })
   @errors()
   async payments(@Req() req: SaversRequest, @Query() query: SaversPagedInsightsQueryDto) {
-    return this.insights.payments(await this.scope(req, query), query);
+    const scope = await this.scope(req, query);
+    const out = await this.insights.payments(scope, query);
+    if (!query.prior) return out;
+    const prior = await this.insights.paymentTotals(priorScope(scope));
+    return { ...out, prior };
   }
 }

@@ -117,6 +117,8 @@ export class SaversInsightsOverviewDto {
   @ApiProperty({ description: 'R-RPT-07, whole percent' }) repeatPct!: number;
   @ApiProperty({ description: 'R-RPT-06' }) netEarningsMinor!: number;
   @ApiProperty({ description: 'Completed Connect donations from Savers listings (kg)' }) donatedKg!: number;
+  @ApiPropertyOptional({ type: () => SaversInsightsOverviewDto, description: 'PB1 `prior=true`: the previous equal-length period' })
+  prior?: SaversInsightsOverviewDto;
 }
 
 export class SaversActivityRowDto {
@@ -177,6 +179,8 @@ export class SaversCustomersDto {
   @ApiProperty({ type: SaversCountPctDto }) repeat!: SaversCountPctDto;
   @ApiProperty({ description: 'Sold orders per buyer, 1 decimal' }) avgPurchasesPerBuyer!: number;
   @ApiProperty() avgSpendPerBuyerMinor!: number;
+  @ApiPropertyOptional({ type: () => SaversCustomersDto, description: 'PB1 `prior=true`: the previous equal-length period' })
+  prior?: SaversCustomersDto;
 }
 
 export class SaversPaginationDto {
@@ -194,11 +198,18 @@ export class SaversDonationRowDto {
   @ApiProperty() collectedAt!: string;
 }
 
+export class SaversDonationsPriorDto {
+  @ApiProperty() totalKg!: number;
+  @ApiProperty() completedCount!: number;
+}
+
 export class SaversDonationsDto {
   @ApiProperty() totalKg!: number;
   @ApiProperty() completedCount!: number;
   @ApiProperty({ type: [SaversDonationRowDto] }) rows!: SaversDonationRowDto[];
   @ApiProperty({ type: SaversPaginationDto }) pagination!: SaversPaginationDto;
+  @ApiPropertyOptional({ type: SaversDonationsPriorDto, description: 'PB1 `prior=true`: totals of the previous equal-length period' })
+  prior?: SaversDonationsPriorDto;
 }
 
 class SaversPaymentLineDto {
@@ -231,6 +242,12 @@ class SaversPaymentTotalsDto {
   @ApiProperty() netMinor!: number;
 }
 
+export class SaversPaymentsPriorDto {
+  @ApiProperty() netEarningsMinor!: number;
+  @ApiProperty({ type: SaversPaymentTotalsDto }) totals!: SaversPaymentTotalsDto;
+  @ApiProperty() donatedBySavefulMinor!: number;
+}
+
 export class SaversPaymentsDto {
   @ApiProperty() netEarningsMinor!: number;
   @ApiProperty({ type: SaversPaymentTotalsDto }) totals!: SaversPaymentTotalsDto;
@@ -238,4 +255,6 @@ export class SaversPaymentsDto {
   @ApiProperty({ nullable: true, type: String }) donationRecipientName!: string | null;
   @ApiProperty({ type: [SaversPaymentRowDto] }) rows!: SaversPaymentRowDto[];
   @ApiProperty({ type: SaversPaginationDto }) pagination!: SaversPaginationDto;
+  @ApiPropertyOptional({ type: SaversPaymentsPriorDto, description: 'PB1 `prior=true`: totals of the previous equal-length period' })
+  prior?: SaversPaymentsPriorDto;
 }

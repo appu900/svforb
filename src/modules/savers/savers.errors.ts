@@ -48,6 +48,7 @@ export const SAVERS_ERROR = {
   ISSUE_WINDOW_CLOSED: 'SAVERS_ISSUE_WINDOW_CLOSED',
   ISSUE_NOT_ACTIONABLE: 'SAVERS_ISSUE_NOT_ACTIONABLE',
   ENTERPRISE_ONLY: 'SAVERS_ENTERPRISE_ONLY',
+  MULTI_SITE_ONLY: 'SAVERS_MULTI_SITE_ONLY',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -340,4 +341,9 @@ export function enterpriseOnly(details?: Record<string, unknown>): SaversExcepti
     'Group, cluster and territory filters are only for Enterprise organisations.',
     details,
   );
+}
+
+/** D03 sites tab: only for organisations with more than one site (CONTRACT §I, 403). */
+export function multiSiteOnly(): SaversException {
+  return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.MULTI_SITE_ONLY, 'The sites view is for businesses with more than one site.');
 }

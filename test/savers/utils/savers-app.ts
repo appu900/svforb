@@ -251,6 +251,11 @@ export class RecordingListingsQueue {
     });
     return Promise.resolve();
   }
+  imports: number[] = [];
+  enqueueImport(jobId: number): Promise<void> {
+    this.imports.push(jobId);
+    return Promise.resolve();
+  }
 }
 
 /** Records reservation expiry and no-show scheduling; specs call the services themselves. */

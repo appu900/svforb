@@ -9,6 +9,8 @@ export const SAVERS_LISTING_JOBS = {
   DONATION_OUTCOME_SWEEP: 'listing.donation_outcome_sweep',
   /** S14a: generate recurring listings 24 h ahead, settle them, skip the unconfirmed */
   RECURRING_SWEEP: 'listing.recurring_sweep',
+  /** PB1: one product CSV import (ProductImportJob id); restarted by the listing sweep if lost */
+  PRODUCT_IMPORT: 'savers-product-import',
 } as const;
 
 /** S14a: how often the recurring generator runs */

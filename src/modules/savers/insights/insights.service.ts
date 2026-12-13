@@ -194,6 +194,16 @@ export class InsightsService {
     };
   }
 
+  /** PB1 `prior=true` on payments: the period's totals only (no rows). */
+  async paymentTotals(scope: InsightsScope): Promise<{ netEarningsMinor: number; totals: SaversPaymentsDto['totals']; donatedBySavefulMinor: number }> {
+    const t = await this.query.paymentTotals(scope);
+    return {
+      netEarningsMinor: t.netMinor,
+      totals: { grossMinor: t.grossMinor, feesMinor: t.feesMinor, commissionMinor: t.commissionMinor, refundsMinor: t.refundsMinor, netMinor: t.netMinor },
+      donatedBySavefulMinor: t.donatedBySavefulMinor,
+    };
+  }
+
   /** B23 (R-CON-03): completed Connect donations of Savers food. */
   async donations(scope: InsightsScope, q: { page?: number; pageSize?: number }): Promise<SaversDonationsDto> {
     const totals = await this.query.donationTotals(scope);
