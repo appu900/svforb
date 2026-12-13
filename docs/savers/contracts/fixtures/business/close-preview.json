@@ -1,0 +1,41 @@
+{
+  "response200": {
+    "ordersToRefund": [
+      {
+        "orderId": "cmxm78aes0003s1rfc685u2ao",
+        "reference": "SV-8995TF",
+        "shortRef": "#95TF",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 1
+          }
+        ],
+        "grossMinor": 600
+      },
+      {
+        "orderId": "cmxm78afp0005s1rflif1dtpb",
+        "reference": "SV-Y2WJWH",
+        "shortRef": "#WJWH",
+        "lines": [
+          {
+            "name": "Bakery Bag",
+            "quantity": 2
+          }
+        ],
+        "grossMinor": 1200
+      }
+    ],
+    "listingsToPause": [
+      {
+        "id": "cmxm78adv0000s1rfdfkop8se",
+        "name": "Bakery Bag"
+      },
+      {
+        "id": "cmxm78ae00001s1rfuh5k57r6",
+        "name": "Late Bag"
+      }
+    ],
+    "feeChargedToBusinessMinorEstimate": 92
+  }
+}

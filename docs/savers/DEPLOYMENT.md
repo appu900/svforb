@@ -107,6 +107,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S9b | `20261224090000_savers_closure_charges`: `site_closures` (unique `(siteId, localDate)`), `business_charge_recoveries`, `business_charge_collections` (unique `idempotencyKey`, `providerPaymentId`), `admin_tasks` (partial unique `admin_tasks_open_key` on `(type, ref)` where `OPEN`); `payouts.nettedMinor`, `business_charges.recoveredMinor` / `collectionId` + indexes; `RefundReason` gains `STOCK_GONE`; CHECKs on the new amounts; 5 enum types | see below |
 | S9a | `20261223090000_savers_refunds`: `refunds` (unique `providerRefundId`, `idempotencyKey`; indexes `(orderId, createdAt)`, `(status, updatedAt)`; CHECK amount > 0), `business_charges` (unique `refundId`; indexes `(organisationId, status, createdAt)`, `(orderId)`; CHECK amount ≥ 0); 3 enum types | see below |
 | S8b | `20261222090000_savers_no_show_payouts`: `savers_orders.noShowConsumerId` + indexes `(status, collectionEnd)`, `(payoutState, updatedAt)`, `(noShowConsumerId, noShowAt)`; partial unique `consumer_flags_open_key` on `(consumerId, reason)` where `OPEN` | see below |
 | S8a | `20261221090000_savers_collections`: `food_outcomes` (unique `(sourceType, sourceId, pathway)`; CHECK units ≥ 1, weight ≥ 0), `payouts` (unique `idempotencyKey`, `providerTransferId`; partial unique `payouts_order_payout_key` on `orderId` where `kind = PAYOUT`; CHECK amount ≥ 0, attempts ≥ 0), `ledger_entries`, `consumer_flags` (CHECK count ≥ 1); `savers_orders.redemptionIdempotencyKey` + index `(siteId, collectedAt)`; 6 enum types | see below |
@@ -176,6 +177,35 @@ S8c: no migration and no new environment variables. Deploy notes:
 - `savers-orders` queue gains a delayed `order.window_starting` job per site and window start (15 min before; push
   `SAVERS_WINDOW_STARTING`).
 - Rollback: deploy the S8b build; nothing to undo in the database.
+
+S9b rollback (run before S9a's; deploy the S9a build first). Postgres cannot drop an enum value: `RefundReason`
+keeps `STOCK_GONE` (harmless to the S9a build).
+```sql
+DROP TABLE admin_tasks, site_closures, business_charge_recoveries;
+ALTER TABLE business_charges DROP CONSTRAINT "business_charges_recovered_check", DROP COLUMN "collectionId", DROP COLUMN "recoveredMinor";
+DROP INDEX IF EXISTS "business_charges_status_createdAt_idx";
+DROP TABLE business_charge_collections;
+ALTER TABLE payouts DROP CONSTRAINT "payouts_netted_check", DROP COLUMN "nettedMinor";
+DROP TYPE "BusinessChargeRecoveryMethod", "BusinessChargeCollectionStatus", "StoreClosureReason", "AdminTaskType", "AdminTaskStatus";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261224090000_savers_closure_charges';
+```
+S9b charges businesses: deploy it with the saved business payment method flow (S4) live. No new environment
+variables.
+- New routes: `GET /savers/sites/:siteId/close-preview`, `POST /savers/sites/:siteId/close-today` (business JWT,
+  SITE_ADMIN or above; 404 while `SAVERS_ENABLED=false`).
+- Payouts now subtract the organisation's open business charges (oldest first, never below 0; `payouts.nettedMinor`,
+  ledger `BUSINESS_CHARGE_NETTED`). A payout fully used up is marked PAID without a transfer.
+- `savers-payouts` queue gains an hourly repeatable job `business-charges.collect` (`savers-business-charges`): charges
+  open 30 days are charged together off-session to the organisation's saved payment method, at most once per
+  organisation, currency and UTC day (idempotency key `business-charges:{orgId}:{currency}:{date}`; Stripe metadata
+  `source = saveful-savers-business-charge`, never routed as an order payment). Direct debits that are still
+  `processing` are re-read hourly. On first deploy no charge is 30 days old yet.
+- Refund money effects changed (fixes): a payout uses only refunds Stripe confirmed; a refund never edits a PAYOUT row
+  (a later refund reverses the difference, after the transfer if it is in flight); a reversal is capped at what the
+  transfer still holds and the rest becomes a `REVERSAL_SHORTFALL` business charge; the S7b stock-gone refund is now a
+  `refunds` row with ledger rows.
+- Logs to alert on: `{"alert":"SAVERS_BUSINESS_CHARGE_FAILED",…}` (error: the saved method was declined or missing; an
+  `admin_tasks` row `BUSINESS_CHARGE_FAILED` is open for the organisation, retried daily).
 
 S9a rollback (run before S8b's; deploy the S8c build first):
 ```sql
@@ -252,4 +282,4 @@ PaymentIntents use separate charges and transfers (`transfer_group` = order refe
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
 expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and
-`savers transfer reversal failed` logs (S9a).
+`savers transfer reversal failed` logs (S9a); `SAVERS_BUSINESS_CHARGE_FAILED` and open `admin_tasks` (S9b).

@@ -184,6 +184,24 @@ B.3 details (added in S5, additive):
 - `POST /savers/sites/:siteId/close-today` `{ reason: "CLOSING_EARLY"|"RAN_OUT"|"EMERGENCY"|"OTHER", note? }`
   (Idempotency-Key) → `{ refundedOrders, pausedListings }`
 
+**B.4 details (S9b).** Business JWT; `SAVERS_ENABLED` off → 404. Not cached.
+- **Who (R-PERM-04):** SITE_ADMIN or above at a site in reach: the org owner / ORG_ADMIN (non-enterprise), Enterprise
+  Super Admin, Group / Cluster / Site Admin, or a user with site role SITE_ADMIN at that site. Staff → 403; view-only
+  Enterprise Admin → 403 `SAVERS_VIEW_ONLY`; out of reach → 404 `SAVERS_FORBIDDEN_SITE`.
+- **Today** is the site's local date. **ordersToRefund:** paid orders still awaiting collection whose window starts
+  today (not fully refunded), window order; `grossMinor` = what the customer gets back. **listingsToPause:** today's
+  LIVE, SOLD_OUT, SCHEDULED and PAUSED (by the business) listings: LIVE / SOLD_OUT / PAUSED become `PAUSED` with
+  `pausedReason: STORE_CLOSED`, SCHEDULED become `WITHDRAWN`; one paused by Saveful or module-off is left as it is.
+  **feeChargedToBusinessMinorEstimate:** Σ per order of `round(fee × refund / gross)` with the actual fee (R-PAY-04).
+- **close-today:** `reason` required (400 otherwise), `note` optional ≤ 500 chars (kept for the business and Saveful,
+  never sent to customers); `Idempotency-Key` uuid required (400). One transaction (R-CLS-01): listings paused /
+  withdrawn, then each order `CANCELLED_BY_BUSINESS` (`savers.order.cancelled` with `by: BUSINESS`, `reason` = the
+  reason code) and its full refund queued; the business pays each refund's fee share (a business charge, netted from
+  later payouts). Units of the cancelled orders go back to the paused listings, so nothing sells again until the
+  business resumes them (R-CLS-02). Response 200 `{ refundedOrders, pausedListings }` (counts). **Once per site and
+  local day:** a repeat with any key returns the first result and changes nothing. Socket `order.cancelled` per order
+  (`by: BUSINESS`) and `listing.updated`; no business push.
+
 ### B.5 Collections (B11–B15)
 - `GET /savers/collections?siteId=&date=YYYY-MM-DD` →
 ```json
