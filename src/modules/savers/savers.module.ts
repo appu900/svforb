@@ -10,6 +10,9 @@ import { NoShowService } from './collections/no-show.service';
 import { WindowStartingService } from './collections/window-starting.service';
 import { PayoutService } from './payouts/payout.service';
 import { RefundService } from './refunds/refund.service';
+import { BusinessChargesService } from './payouts/business-charges.service';
+import { SaversStoreClosureController } from './closure/store-closure.controller';
+import { StoreClosureService } from './closure/store-closure.service';
 import { OrderCancellationService } from './orders/order-cancellation.service';
 import { SAVERS_PAYOUTS_QUEUE } from './payouts/payouts.constants';
 import { PayoutsQueue } from './payouts/payouts.queue';
@@ -96,6 +99,7 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     SaversListingsController,
     SaversOutboxAdminController,
     SaversCollectionsController,
+    SaversStoreClosureController,
   ],
   providers: [
     SaversClock,
@@ -129,6 +133,8 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     PayoutService,
     RefundService,
     OrderCancellationService,
+    BusinessChargesService,
+    StoreClosureService,
     ConsumerCardsService,
     RedemptionService,
     CollectionsService,

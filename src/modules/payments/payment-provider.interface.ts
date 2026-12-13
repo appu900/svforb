@@ -98,6 +98,27 @@ export interface ReverseTransferInput {
   idempotencyKey: string;
 }
 
+/** S9b (R-PAY-04): business charges unrecovered after 30 days, charged off-session to the saved method. */
+export interface ChargeSavedMethodInput {
+  customerId: string;
+  paymentMethodId: string;
+  amountMinor: number;
+  /** ISO 4217, upper case */
+  currency: string;
+  organisationId: number;
+  /** business_charge_collections.id, in metadata */
+  collectionId: number;
+  idempotencyKey: string;
+}
+
+/** Outcome of an off-session charge: `id` is null when the provider refused before creating a payment. */
+export interface SavedMethodChargeInfo {
+  id: string | null;
+  /** succeeded | processing | requires_payment_method | requires_action | canceled | … */
+  status: string;
+  failureReason: string | null;
+}
+
 export interface CreatePaymentInput {
   amountMinor: number;
   /** ISO 4217, upper case (e.g. "AUD") */
@@ -160,6 +181,10 @@ export interface PaymentProvider {
   listPayoutTransferIds(accountId: string, payoutId: string): Promise<string[]>;
   /** S9: reverses part of a transfer; returns the reversal id. A key already used returns the first reversal. */
   reverseTransfer(input: ReverseTransferInput): Promise<string>;
+  /** S9b: charges the business's saved method off-session. A card decline is returned, not thrown. */
+  chargeSavedMethod(input: ChargeSavedMethodInput): Promise<SavedMethodChargeInfo>;
+  /** S9b: re-reads such a charge (`processing` direct debits settle later). */
+  getSavedMethodCharge(paymentId: string): Promise<SavedMethodChargeInfo>;
 }
 
 /** Stripe-style account readiness (SPEC §4 step 2). */

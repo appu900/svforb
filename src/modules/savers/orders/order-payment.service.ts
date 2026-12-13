@@ -6,6 +6,7 @@ import {
   OrderRefundState,
   PaymentFailureReason,
   PaymentRecordStatus,
+  RefundReason,
   Prisma,
   SaversListing,
   SaversListingStatus,
@@ -14,6 +15,7 @@ import {
   StockReservationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { RefundService } from '../refunds/refund.service';
 import { OrderEventName, transition } from '../../marketplace-core/orders/order-state-machine';
 import { OutboxService } from '../../outbox/outbox.service';
 import { PAYMENT_PROVIDER, PaymentInfo, PaymentProvider, PaymentSettlement } from '../../payments/payment-provider.interface';
@@ -67,6 +69,7 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
     @Inject(SAVERS_REALTIME) private readonly realtime: SaversRealtime,
     private readonly noShows: NoShowService,
     private readonly windowStarting: WindowStartingService,
+    private readonly refunds: RefundService,
   ) {}
 
   onModuleInit(): void {
@@ -199,22 +202,29 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
     this.logger.log(JSON.stringify({ msg: 'savers order payment failed', orderId, reason }));
   }
 
-  /** Full refund of a late payment whose stock is gone. Throws on provider failure, so the job retries. */
+  /**
+   * Full refund of a late payment whose stock is gone, through RefundService (S9b): a Refund row, counted at once,
+   * ledger CHARGE / FEE / REFUND when the provider confirms it. A provider failure is retried by the refund job and sweep.
+   */
   private async refundStockGone(orderId: number): Promise<void> {
-    const order = await this.prisma.saversOrder.findUniqueOrThrow({ where: { id: orderId } });
-    if (order.refundState === OrderRefundState.FULL || !order.paymentIntentId) return;
-    const { id: refundId } = await this.provider.refundPayment({
-      paymentId: order.paymentIntentId,
-      idempotencyKey: `savers-refund-stock-gone:${order.publicId}`,
-      reason: PaymentFailureReason.STOCK_GONE,
-    });
-    await this.prisma.$transaction(async (tx) => {
+    const idempotencyKey = `stock-gone:${orderId}`;
+    const refund = await this.prisma.$transaction(async (tx) => {
       const locked = await this.lockOrder(tx, orderId);
-      if (locked.refundState === OrderRefundState.FULL) return;
-      await tx.saversOrder.update({ where: { id: orderId }, data: { refundState: OrderRefundState.FULL, refundedMinor: locked.grossMinor } });
-      await this.orderEvent(tx, orderId, ORDER_EVENT.REFUNDED_STOCK_GONE, order.paymentIntentId, { refundId, amountMinor: locked.grossMinor });
+      const existing = await tx.refund.findUnique({ where: { idempotencyKey } });
+      if (existing) return existing;
+      if (locked.refundState === OrderRefundState.FULL || !locked.paymentIntentId) return null;
+      const created = await this.refunds.create(tx, locked, {
+        reason: RefundReason.STOCK_GONE,
+        businessCaused: false,
+        actor: { type: OrderActorType.SYSTEM, ref: null },
+        idempotencyKey,
+      });
+      await this.orderEvent(tx, orderId, ORDER_EVENT.REFUNDED_STOCK_GONE, locked.paymentIntentId, { refundId: created.id, amountMinor: created.amountMinor });
+      return created;
     });
-    this.logger.log(JSON.stringify({ msg: 'savers late payment refunded, stock gone', orderId: order.publicId, refundId }));
+    if (!refund) return;
+    await this.refunds.executeSafely(refund.id);
+    this.logger.log(JSON.stringify({ msg: 'savers late payment refunded, stock gone', orderId, refundId: refund.id }));
   }
 
   // ─── inside the transaction ─────────────────────────────────────────────────
@@ -338,13 +348,12 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
 
   /** CONTRACT §F `savers.order.paid` data (receipt R-ORD-10). */
   private async paidEventContext(tx: Tx, order: SaversOrder): Promise<{ data: Record<string, unknown>; units: number; timezone: string }> {
-    const [{ lines, view }, site, org, purchaser, verification] = await Promise.all([
-      orderEventLines(tx, order.id),
-      tx.site.findUniqueOrThrow({ where: { id: order.siteId }, select: { name: true, organisationName: true, timezone: true } }),
-      tx.organisation.findUniqueOrThrow({ where: { id: order.organisationId }, select: { name: true, brandName: true } }),
-      tx.consumer.findUniqueOrThrow({ where: { id: order.purchaserId }, select: { consumerRef: true } }),
-      tx.organisationVerification.findUnique({ where: { organisationId: order.organisationId }, select: { abn: true } }),
-    ]);
+    // One after the other: a transaction client runs one query at a time (pg).
+    const { lines, view } = await orderEventLines(tx, order.id);
+    const site = await tx.site.findUniqueOrThrow({ where: { id: order.siteId }, select: { name: true, organisationName: true, timezone: true } });
+    const org = await tx.organisation.findUniqueOrThrow({ where: { id: order.organisationId }, select: { name: true, brandName: true } });
+    const purchaser = await tx.consumer.findUniqueOrThrow({ where: { id: order.purchaserId }, select: { consumerRef: true } });
+    const verification = await tx.organisationVerification.findUnique({ where: { organisationId: order.organisationId }, select: { abn: true } });
     const timezone = site.timezone ?? 'UTC';
     const data = {
       orderId: order.publicId,

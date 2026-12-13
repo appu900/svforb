@@ -3822,6 +3822,8 @@ enum RefundReason {
   ISSUE_RESOLUTION
   ADMIN
   RECALL
+  /// S9b: a late payment for stock already gone (S7b)
+  STOCK_GONE
 }
 
 enum RefundStatus {
@@ -3866,23 +3868,26 @@ model FoodOutcome {
 /// Transfer of the business share to the connected account (R-PAY-01), or a reversal of one (S9, R-PAY-03).
 /// One PAYOUT per order (partial unique index); reversals are one per refund.
 model Payout {
-  id                 Int           @id @default(autoincrement())
+  id                 Int                      @id @default(autoincrement())
   orderId            Int
-  order              SaversOrder   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order              SaversOrder              @relation(fields: [orderId], references: [id], onDelete: Restrict)
   kind               PayoutKind
   payoutAccountId    Int
-  payoutAccount      PayoutAccount @relation(fields: [payoutAccountId], references: [id], onDelete: Restrict)
+  payoutAccount      PayoutAccount            @relation(fields: [payoutAccountId], references: [id], onDelete: Restrict)
   amountMinor        Int
   currency           String
-  providerTransferId String?       @unique
+  providerTransferId String?                  @unique
   providerPayoutId   String?
-  status             PayoutStatus  @default(PENDING)
+  status             PayoutStatus             @default(PENDING)
   failureCode        String?
-  attempts           Int           @default(0)
+  attempts           Int                      @default(0)
   /// `payout:{orderId}` for the PAYOUT; per refund for reversals
-  idempotencyKey     String        @unique
-  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+  idempotencyKey     String                   @unique
+  /// S9b (R-PAY-04): open business charges taken from this PAYOUT; `amountMinor` is what was left to transfer
+  nettedMinor        Int                      @default(0)
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                 @updatedAt @db.Timestamptz(3)
+  chargeRecoveries   BusinessChargeRecovery[]
 
   @@unique([orderId], map: "payouts_order_payout_key", where: raw("(kind = 'PAYOUT'::\"PayoutKind\")"))
   @@index([orderId, kind])
@@ -3939,23 +3944,140 @@ model Refund {
 
 /// S9 (R-PAY-04): the processing-fee share of a business-caused refund, netted from later payouts (S9b).
 model BusinessCharge {
-  id                Int                  @id @default(autoincrement())
+  id                Int                       @id @default(autoincrement())
   organisationId    Int
   orderId           Int?
-  order             SaversOrder?         @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  refundId          Int?                 @unique
-  refund            Refund?              @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  order             SaversOrder?              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refundId          Int?                      @unique
+  refund            Refund?                   @relation(fields: [refundId], references: [id], onDelete: Restrict)
   reason            String
   amountMinor       Int
   currency          String
-  status            BusinessChargeStatus @default(OPEN)
+  status            BusinessChargeStatus      @default(OPEN)
   settledByPayoutId Int?
-  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  /// S9b: recovered so far (netted and/or charged); NETTED or CHARGED once it equals `amountMinor`
+  recoveredMinor    Int                       @default(0)
+  /// S9b: the card collection now trying to recover it (not netted meanwhile)
+  collectionId      Int?
+  collection        BusinessChargeCollection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  createdAt         DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                  @updatedAt @db.Timestamptz(3)
+  recoveries        BusinessChargeRecovery[]
 
   @@index([organisationId, status, createdAt])
   @@index([orderId])
+  @@index([collectionId])
+  @@index([status, createdAt])
   @@map("business_charges")
+}
+
+enum BusinessChargeRecoveryMethod {
+  NETTED
+  CHARGED
+}
+
+/// S9b (R-PAY-04): one recovery of (part of) a business charge: netted from a payout or charged to the saved method.
+model BusinessChargeRecovery {
+  id           Int                          @id @default(autoincrement())
+  chargeId     Int
+  charge       BusinessCharge               @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  method       BusinessChargeRecoveryMethod
+  amountMinor  Int
+  payoutId     Int?
+  payout       Payout?                      @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  collectionId Int?
+  collection   BusinessChargeCollection?    @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  createdAt    DateTime                     @default(now()) @db.Timestamptz(3)
+
+  @@index([chargeId])
+  @@index([payoutId])
+  @@index([collectionId])
+  @@map("business_charge_recoveries")
+}
+
+enum BusinessChargeCollectionStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+/// S9b (R-PAY-04): charges unrecovered after 30 days, charged together to the organisation's saved payment method.
+model BusinessChargeCollection {
+  id                Int                            @id @default(autoincrement())
+  organisationId    Int
+  amountMinor       Int
+  currency          String
+  status            BusinessChargeCollectionStatus @default(PENDING)
+  providerPaymentId String?                        @unique
+  /// `business-charges:{organisationId}:{currency}:{YYYY-MM-DD}`: at most one attempt per organisation and day
+  idempotencyKey    String                         @unique
+  failureReason     String?
+  createdAt         DateTime                       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                       @updatedAt @db.Timestamptz(3)
+  charges           BusinessCharge[]
+  recoveries        BusinessChargeRecovery[]
+
+  @@index([organisationId, createdAt])
+  @@index([status, updatedAt])
+  @@map("business_charge_collections")
+}
+
+enum StoreClosureReason {
+  CLOSING_EARLY
+  RAN_OUT
+  EMERGENCY
+  OTHER
+}
+
+/// S9b (R-CLS-01, B10.1): "Close Savers for today", once per site and local date (a repeat returns this row).
+model SiteClosure {
+  id             Int                @id @default(autoincrement())
+  siteId         Int
+  organisationId Int
+  /// The site's local date
+  localDate      DateTime           @db.Date
+  reason         StoreClosureReason
+  note           String?
+  idempotencyKey String
+  closedByUserId Int
+  refundedOrders Int
+  pausedListings Int
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@unique([siteId, localDate])
+  @@index([organisationId, createdAt])
+  @@map("site_closures")
+}
+
+enum AdminTaskType {
+  /// S9b: a 30-day business charge could not be charged to the saved payment method
+  BUSINESS_CHARGE_FAILED
+}
+
+enum AdminTaskStatus {
+  OPEN
+  DONE
+}
+
+/// S9b: work for Saveful admins (portal PB2 lists them). One OPEN task per (type, ref); a repeat updates it.
+model AdminTask {
+  id               Int             @id @default(autoincrement())
+  type             AdminTaskType
+  status           AdminTaskStatus @default(OPEN)
+  /// e.g. `org:{organisationId}`
+  ref              String
+  organisationId   Int?
+  orderId          Int?
+  details          Json
+  resolvedAt       DateTime?       @db.Timestamptz(3)
+  resolvedByUserId Int?
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([type, ref], map: "admin_tasks_open_key", where: raw("(status = 'OPEN'::\"AdminTaskStatus\")"))
+  @@index([status, createdAt])
+  @@index([organisationId, createdAt])
+  @@map("admin_tasks")
 }
 
 model ConsumerFlag {

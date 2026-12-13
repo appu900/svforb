@@ -7,6 +7,7 @@ import { PaymentProviderKey } from '@prisma/client';
 import Stripe = require('stripe');
 import {
   AccountLink,
+  ChargeSavedMethodInput,
   CardDetails,
   ConnectedAccountState,
   CreateConnectedAccountInput,
@@ -18,6 +19,7 @@ import {
   RefundInfo,
   RefundInput,
   ReverseTransferInput,
+  SavedMethodChargeInfo,
 } from '../payment-provider.interface';
 import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
 
@@ -187,6 +189,37 @@ export class StripeConnectProvider implements PaymentProvider {
     return toRefund(refund);
   }
 
+  async chargeSavedMethod(input: ChargeSavedMethodInput): Promise<SavedMethodChargeInfo> {
+    try {
+      const intent = await this.stripe.paymentIntents.create(
+        {
+          amount: input.amountMinor,
+          currency: input.currency.toLowerCase(),
+          customer: input.customerId,
+          payment_method: input.paymentMethodId,
+          off_session: true,
+          confirm: true,
+          description: 'Saveful Savers: processing fees on refunds your business caused',
+          // Not 'saveful-savers': the order webhook routing must never see these.
+          metadata: { source: 'saveful-savers-business-charge', organisationId: String(input.organisationId), collectionId: String(input.collectionId) },
+        },
+        { idempotencyKey: input.idempotencyKey },
+      );
+      return toSavedMethodCharge(intent);
+    } catch (err) {
+      // A declined or authentication-required off-session charge: Stripe throws, with the PaymentIntent attached.
+      if (err instanceof Stripe.errors.StripeCardError) {
+        const intent = (err.raw as { payment_intent?: Stripe.PaymentIntent } | undefined)?.payment_intent;
+        return { id: intent?.id ?? null, status: intent?.status ?? 'requires_payment_method', failureReason: err.code ?? err.decline_code ?? 'card_error' };
+      }
+      throw err;
+    }
+  }
+
+  async getSavedMethodCharge(paymentId: string): Promise<SavedMethodChargeInfo> {
+    return toSavedMethodCharge(await this.stripe.paymentIntents.retrieve(paymentId));
+  }
+
   async getRefund(refundId: string): Promise<RefundInfo> {
     return toRefund(await this.stripe.refunds.retrieve(refundId));
   }
@@ -274,6 +307,10 @@ function toState(account: Stripe.Account): ConnectedAccountState {
     detailsSubmitted: Boolean(account.details_submitted),
     requirementsDue: [...due].sort(),
   };
+}
+
+function toSavedMethodCharge(intent: Stripe.PaymentIntent): SavedMethodChargeInfo {
+  return { id: intent.id, status: intent.status, failureReason: intent.last_payment_error?.code ?? null };
 }
 
 function toRefund(refund: Stripe.Refund): RefundInfo {

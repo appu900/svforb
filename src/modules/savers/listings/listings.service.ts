@@ -715,34 +715,44 @@ export class ListingsService {
     actor: ListingActor,
   ): Promise<SaversListing> {
     const after: AfterCommit = [];
-    const result = await this.prisma.$transaction(async (tx) => {
-      const locked = await this.lock(tx, listingId);
-      const repause =
-        locked.status === SaversListingStatus.PAUSED &&
-        locked.pausedReason !== null &&
-        PAUSE_STRENGTH[reason] > PAUSE_STRENGTH[locked.pausedReason];
-      if (!PAUSABLE.includes(locked.status) && !repause) return locked;
-      const updated = await tx.saversListing.update({
-        where: { id: locked.id },
-        data: {
-          status: SaversListingStatus.PAUSED,
-          pausedReason: reason,
-          version: { increment: 1 },
-        },
-      });
-      await this.event(
-        tx,
-        locked.id,
-        LISTING_EVENT.PAUSED,
-        actor.userId,
-        { status: locked.status, pausedReason: locked.pausedReason },
-        { status: updated.status, pausedReason: reason },
-      );
-      this.emitAfter(after, updated);
-      return updated;
-    });
+    const result = await this.prisma.$transaction(async (tx) =>
+      this.pauseLocked(tx, await this.lock(tx, listingId), reason, actor.userId, after),
+    );
     await runAfter(after, this.logger);
     return result;
+  }
+
+  /** {@link pause} inside the caller's transaction, the listing already locked (S9b store closure). */
+  async pauseLocked(
+    tx: Tx,
+    locked: SaversListing,
+    reason: PauseReason,
+    actorUserId: number | null,
+    after: AfterCommit,
+  ): Promise<SaversListing> {
+    const repause =
+      locked.status === SaversListingStatus.PAUSED &&
+      locked.pausedReason !== null &&
+      PAUSE_STRENGTH[reason] > PAUSE_STRENGTH[locked.pausedReason];
+    if (!PAUSABLE.includes(locked.status) && !repause) return locked;
+    const updated = await tx.saversListing.update({
+      where: { id: locked.id },
+      data: {
+        status: SaversListingStatus.PAUSED,
+        pausedReason: reason,
+        version: { increment: 1 },
+      },
+    });
+    await this.event(
+      tx,
+      locked.id,
+      LISTING_EVENT.PAUSED,
+      actorUserId,
+      { status: locked.status, pausedReason: locked.pausedReason },
+      { status: updated.status, pausedReason: reason },
+    );
+    this.emitAfter(after, updated);
+    return updated;
   }
 
   /**
@@ -866,42 +876,53 @@ export class ListingsService {
       const locked = await this.lock(tx, listing.id);
       if (isFinal(locked.status))
         throw new ConflictException('This listing has already ended.');
-      const units = remaining(locked);
-      const anySold = locked.quantitySold + locked.quantityReserved > 0;
-      const status = anySold
-        ? SaversListingStatus.ENDED
-        : SaversListingStatus.WITHDRAWN;
-      if (units > 0)
-        await this.releaseStock(
-          tx,
-          locked,
-          units,
-          StockMovementType.WITHDRAWN,
-          caller.userId,
-        );
-      const changed = await tx.saversListing.update({
-        where: { id: locked.id },
-        data: {
-          quantityWithdrawn: { increment: units },
-          status,
-          pausedReason: null,
-          endedAt: now,
-          version: { increment: 1 },
-        },
-      });
-      await this.event(
-        tx,
-        locked.id,
-        LISTING_EVENT.WITHDRAWN,
-        caller.userId,
-        { status: locked.status, quantityWithdrawn: locked.quantityWithdrawn },
-        { status, quantityWithdrawn: changed.quantityWithdrawn, units },
-      );
-      this.emitAfter(after, changed);
-      return changed;
+      return this.withdrawLocked(tx, locked, caller.userId, now, after);
     });
     await runAfter(after, this.logger);
     return this.detail(updated);
+  }
+
+  /** {@link withdrawUnsold} inside the caller's transaction, the listing locked and not final (S9b store closure). */
+  async withdrawLocked(
+    tx: Tx,
+    locked: SaversListing,
+    actorUserId: number | null,
+    now: Date,
+    after: AfterCommit,
+  ): Promise<SaversListing> {
+    const units = remaining(locked);
+    const anySold = locked.quantitySold + locked.quantityReserved > 0;
+    const status = anySold
+      ? SaversListingStatus.ENDED
+      : SaversListingStatus.WITHDRAWN;
+    if (units > 0)
+      await this.releaseStock(
+        tx,
+        locked,
+        units,
+        StockMovementType.WITHDRAWN,
+        actorUserId,
+      );
+    const changed = await tx.saversListing.update({
+      where: { id: locked.id },
+      data: {
+        quantityWithdrawn: { increment: units },
+        status,
+        pausedReason: null,
+        endedAt: now,
+        version: { increment: 1 },
+      },
+    });
+    await this.event(
+      tx,
+      locked.id,
+      LISTING_EVENT.WITHDRAWN,
+      actorUserId,
+      { status: locked.status, quantityWithdrawn: locked.quantityWithdrawn },
+      { status, quantityWithdrawn: changed.quantityWithdrawn, units },
+    );
+    this.emitAfter(after, changed);
+    return changed;
   }
 
   // ─── Shared helpers for later milestones ────────────────────────────────────
@@ -1281,19 +1302,18 @@ export class ListingsService {
     tx: Tx,
     l: SaversListing,
   ): Promise<Record<string, unknown>> {
-    const [site, earlier] = await Promise.all([
-      tx.site.findUniqueOrThrow({
-        where: { id: l.siteId },
-        select: { latitude: true, longitude: true, timezone: true },
-      }),
-      tx.saversListing.count({
-        where: {
-          organisationId: l.organisationId,
-          firstLiveAt: { not: null },
-          id: { not: l.id },
-        },
-      }),
-    ]);
+    // One after the other: a transaction client runs one query at a time (pg).
+    const site = await tx.site.findUniqueOrThrow({
+      where: { id: l.siteId },
+      select: { latitude: true, longitude: true, timezone: true },
+    });
+    const earlier = await tx.saversListing.count({
+      where: {
+        organisationId: l.organisationId,
+        firstLiveAt: { not: null },
+        id: { not: l.id },
+      },
+    });
     return {
       listingId: l.publicId,
       siteRef: toSiteRef(l.siteId),

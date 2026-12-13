@@ -19,7 +19,7 @@ import { OutboxService } from '../../outbox/outbox.service';
 import { PAYMENT_PROVIDER, PaymentProvider, RefundInfo } from '../../payments/payment-provider.interface';
 import { PaymentEventsHub, RefundEventHandler } from '../../payments/webhooks/payment-events.hub';
 import { ORDER_EVENT } from '../orders/orders.constants';
-import { LEDGER_TYPE } from '../payouts/payouts.constants';
+import { LEDGER_TYPE, REVERSAL_SHORTFALL } from '../payouts/payouts.constants';
 import { PayoutsQueue } from '../payouts/payouts.queue';
 import { idempotencyConflict, refundExceedsRemaining } from '../savers.errors';
 import { SaversClock } from '../savers-clock';
@@ -51,7 +51,6 @@ const PAID_STATUSES: readonly SaversOrderStatus[] = [
   SaversOrderStatus.CANCELLED_BY_BUSINESS,
   SaversOrderStatus.CANCELLED_BY_ADMIN,
 ];
-const TRANSFERRED: readonly PayoutStatus[] = [PayoutStatus.PROCESSING, PayoutStatus.PAID];
 const PENDING_AGE_MS = 60_000;
 const RECHECK_AGE_MS = 60 * 60_000;
 const SWEEP_BATCH = 100;
@@ -63,9 +62,11 @@ const REVERSAL_MAX_ATTEMPTS = 8;
  *     `refundedMinor` / `refundState`, so caps and later payouts see it.
  *  2. {@link execute} after commit: the provider refund (key `savers-refund:{id}`). When the provider confirms it
  *     (at once, or by the `refund.updated` webhook) {@link settle} applies the money effects once: ledger (CHARGE/FEE
- *     if the order never reached payout, REFUND, share adjustments), the recomputed split (R-PAY-03), a transfer
- *     reversal when the business was already paid more than its new share, the business charge for a
- *     business-caused refund (R-PAY-04) and outbox `savers.order.refunded`. A failed refund is uncounted again.
+ *     if the order never reached payout, REFUND, share adjustments), the recomputed split (R-PAY-03) on what is left
+ *     after the refunds the provider confirmed, a transfer reversal of what the business got above its new share (the
+ *     PAYOUT row is never edited, so a transfer in flight is never out of step), a business charge for what the
+ *     transfer no longer holds (charges netted from it), the fee-share charge for a business-caused refund (R-PAY-04)
+ *     and outbox `savers.order.refunded`. A failed refund is uncounted again and changes no money.
  * A refund the provider could not be asked for is retried by a job and by the payout sweep.
  */
 @Injectable()
@@ -132,6 +133,11 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
     return refund;
   }
 
+  /** Step 2 by the queue (store closure: many refunds after one commit, R-CLS-01). */
+  async enqueue(refundId: number): Promise<void> {
+    await this.queue.enqueueRefund(refundId);
+  }
+
   /** Step 2 without throwing: a failure is queued for retry (and the sweep covers a failed enqueue). */
   async executeSafely(refundId: number): Promise<void> {
     try {
@@ -149,6 +155,7 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
       if (refund) await this.executeReversals(refund.orderId);
       return;
     }
+    await this.ensureFee(refund.order);
     let info: RefundInfo;
     if (refund.providerRefundId) {
       info = await this.provider.getRefund(refund.providerRefundId);
@@ -223,52 +230,59 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
 
       // A cancelled order never reached payout: its charge and fee are recorded with its first refund.
       const payment = order.paymentIntentId ? await tx.paymentRecord.findUnique({ where: { providerPaymentId: order.paymentIntentId } }) : null;
+      const feeMinor = order.feeMinor ?? payment?.feeMinor ?? null;
       if ((await tx.ledgerEntry.count({ where: { orderId: order.id, type: LEDGER_TYPE.CHARGE } })) === 0) {
         await ledger(LEDGER_TYPE.CHARGE, order.grossMinor, payment?.chargeId ?? null);
-        if (order.feeMinor !== null) await ledger(LEDGER_TYPE.FEE, order.feeMinor, payment?.balanceTxnId ?? null);
+        if (feeMinor !== null) await ledger(LEDGER_TYPE.FEE, feeMinor, payment?.balanceTxnId ?? null);
       }
       await ledger(LEDGER_TYPE.REFUND, refund.amountMinor, refund.providerRefundId);
 
       // R-PAY-04: the business pays the fee share of a refund it caused (netted from later payouts, S9b).
-      if (refund.businessCaused && order.feeMinor) {
-        const share = roundHalfUp(order.feeMinor * refund.amountMinor, order.grossMinor);
+      if (refund.businessCaused && feeMinor) {
+        const share = roundHalfUp(feeMinor * refund.amountMinor, order.grossMinor);
         if (share > 0) {
           await tx.businessCharge.create({
-            data: { organisationId: order.organisationId, orderId: order.id, refundId: refund.id, reason: refund.reason, amountMinor: share, currency: order.currency },
+            data: { organisationId: order.organisationId, orderId: order.id, refundId: refund.id, reason: refund.reason, amountMinor: share, currency: order.currency, createdAt: now },
           });
         }
       }
 
-      // R-PAY-03: the split on what is left; take back what the business was paid above its new share.
+      // R-PAY-03: the split on what is left after confirmed refunds (pending ones may still fail). Before the payout
+      // there is nothing to adjust: the payout uses the same base. After it, the business gives back what it got
+      // above its new share, from the transfer while it holds enough (the reversal waits for a transfer in flight).
       const payout = await tx.payout.findFirst({ where: { orderId: order.id, kind: PayoutKind.PAYOUT } });
-      if (payout && order.feeMinor !== null) {
+      if (payout && feeMinor !== null && order.businessShareMinor !== null) {
         const split = allocate({
-          grossMinor: order.grossMinor - order.refundedMinor,
-          feeMinor: order.feeMinor,
+          grossMinor: order.grossMinor - (await succeededRefundsMinor(tx, order.id)),
+          feeMinor,
           commissionBps: order.commissionBps,
           donationEnabled: order.donationEnabled,
           donationShareBps: order.donationShareBps,
         });
-        if (TRANSFERRED.includes(payout.status)) {
+        const back = order.businessShareMinor - split.businessShareMinor;
+        if (back > 0) {
           // Every reversal row counts (failed ones are retried, never re-created).
           const reversed = await tx.payout.aggregate({ where: { orderId: order.id, kind: PayoutKind.REVERSAL }, _sum: { amountMinor: true } });
-          const kept = payout.amountMinor - (reversed._sum.amountMinor ?? 0);
-          const back = kept - split.businessShareMinor;
-          if (back > 0) {
+          const holds = Math.max(0, payout.amountMinor - (reversed._sum.amountMinor ?? 0));
+          const reverse = Math.min(back, holds);
+          if (reverse > 0) {
             await tx.payout.create({
               data: {
                 orderId: order.id,
                 kind: PayoutKind.REVERSAL,
                 payoutAccountId: payout.payoutAccountId,
-                amountMinor: back,
+                amountMinor: reverse,
                 currency: order.currency,
                 idempotencyKey: `reversal:${refund.id}`,
               },
             });
           }
-        } else {
-          // Not transferred yet: the payout goes out at the new share.
-          await tx.payout.update({ where: { id: payout.id }, data: { amountMinor: split.businessShareMinor } });
+          // Charges netted from this payout left the transfer short: the rest is owed like any business charge.
+          if (back > reverse) {
+            await tx.businessCharge.create({
+              data: { organisationId: order.organisationId, orderId: order.id, reason: REVERSAL_SHORTFALL, amountMinor: back - reverse, currency: order.currency, createdAt: now },
+            });
+          }
         }
         // A share below 0 (net ≤ 0: the fee is not covered) is the fee itself, already in the FEE row: count to 0 only.
         const commissionDown = Math.max(0, order.savefulShareMinor ?? 0) - Math.max(0, split.savefulShareMinor);
@@ -290,6 +304,9 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
           data: { refundId: refund.id, amountMinor: refund.amountMinor },
         },
       });
+      // A late payment for stock already gone was never confirmed to sv1: the app shows that refund itself (S7b).
+      if (order.status === SaversOrderStatus.PAYMENT_FAILED) return true;
+      const confirmedMinor = await succeededRefundsMinor(tx, order.id);
       const purchaser = await tx.consumer.findUniqueOrThrow({ where: { id: order.purchaserId }, select: { consumerRef: true } });
       await this.outbox.add(tx, {
         type: 'savers.order.refunded',
@@ -299,8 +316,8 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
           orderId: order.publicId,
           purchaserRef: purchaser.consumerRef,
           refundMinor: refund.amountMinor,
-          totalRefundedMinor: order.refundedMinor,
-          partial: order.refundedMinor < order.grossMinor,
+          totalRefundedMinor: confirmedMinor,
+          partial: confirmedMinor < order.grossMinor,
         },
         occurredAt: now,
       });
@@ -326,6 +343,23 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
     });
     if (failed) {
       this.logger.error(JSON.stringify({ alert: 'SAVERS_REFUND_FAILED', msg: 'savers refund failed', refundId, orderId: failed.publicId, reason }));
+    }
+  }
+
+  /** The actual fee is needed for the ledger and the fee-share charge; read it once if the paid webhook lacked it. */
+  private async ensureFee(order: SaversOrder): Promise<void> {
+    if (order.feeMinor !== null || !order.paymentIntentId) return;
+    const record = await this.prisma.paymentRecord.findUnique({ where: { providerPaymentId: order.paymentIntentId } });
+    if (record?.feeMinor !== null && record?.feeMinor !== undefined) return;
+    try {
+      const s = await this.provider.getPaymentSettlement(order.paymentIntentId);
+      if (s.feeMinor === null) return;
+      await this.prisma.paymentRecord.updateMany({
+        where: { providerPaymentId: order.paymentIntentId },
+        data: { feeMinor: s.feeMinor, chargeId: s.chargeId, balanceTxnId: s.balanceTxnId },
+      });
+    } catch (err) {
+      this.logger.warn(`Fee for order ${order.publicId} not available: ${(err as Error).message}`);
     }
   }
 
@@ -381,6 +415,12 @@ export class RefundService implements RefundEventHandler, OnModuleInit {
 export async function lockOrder(tx: Tx, orderId: number): Promise<SaversOrder | null> {
   await tx.$queryRaw`SELECT "id" FROM "savers_orders" WHERE "id" = ${orderId} FOR UPDATE`;
   return tx.saversOrder.findUnique({ where: { id: orderId } });
+}
+
+/** What the provider has given back so far (pending refunds may still fail, so splits never count them). */
+export async function succeededRefundsMinor(tx: Tx, orderId: number): Promise<number> {
+  const sum = await tx.refund.aggregate({ where: { orderId, status: RefundStatus.SUCCEEDED }, _sum: { amountMinor: true } });
+  return sum._sum.amountMinor ?? 0;
 }
 
 export function refundStateOf(grossMinor: number, refundedMinor: number): OrderRefundState {

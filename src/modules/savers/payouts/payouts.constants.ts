@@ -7,7 +7,13 @@ export const SAVERS_PAYOUT_JOBS = {
   SWEEP: 'payout.sweep',
   /** S9: sends one refund to the provider (retried with the same key). */
   REFUND: 'refund.execute',
+  /** S9b: hourly: business charges unrecovered after 30 days → the saved payment method (R-PAY-04). */
+  CHARGES: 'business-charges.collect',
 } as const;
+
+export const BUSINESS_CHARGES_EVERY_MS = 60 * 60 * 1000;
+/** R-PAY-04: netted from payouts for this long, then charged to the saved payment method. */
+export const BUSINESS_CHARGE_NET_DAYS = 30;
 
 /** ≈ 1, 2, 4 … 64 min: a transient provider error retries with the same idempotency key (R-PAY-01). */
 export const SAVERS_PAYOUT_JOB_OPTIONS = {
@@ -45,4 +51,11 @@ export const LEDGER_TYPE = {
   COMMISSION_ADJUSTMENT: 'COMMISSION_ADJUSTMENT',
   /** S9: how much the donation went down after a refund */
   DONATION_ADJUSTMENT: 'DONATION_ADJUSTMENT',
+  /** S9b: a business charge taken from a payout (providerRef = `business-charge:{id}`) */
+  BUSINESS_CHARGE_NETTED: 'BUSINESS_CHARGE_NETTED',
+  /** S9b: a business charge paid by the saved payment method (providerRef = payment id) */
+  BUSINESS_CHARGE_COLLECTED: 'BUSINESS_CHARGE_COLLECTED',
 } as const;
+
+/** BusinessCharge.reason besides RefundReason values: what a refund should have taken back but the transfer no longer held. */
+export const REVERSAL_SHORTFALL = 'REVERSAL_SHORTFALL';

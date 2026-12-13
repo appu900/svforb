@@ -126,57 +126,69 @@ export class OrderCancellationService {
 
   /** Shared cancel. Throws the order's state error when it is not awaiting collection. */
   async cancel(orderId: number, opts: CancelOptions): Promise<{ order: SaversOrder; refund: Refund | null }> {
-    const now = this.clock.now();
     const effects: AfterCommit = [];
-    const result = await this.prisma.$transaction(async (tx) => {
-      const order = await lockOrder(tx, orderId);
-      if (!order) throw new NotFoundException('Order not found');
-      if (order.status === STATUS_FOR[opts.by]) return { order, refund: null, fresh: false };
-      if (order.status !== SaversOrderStatus.AWAITING_COLLECTION) throw redemptionStateError(order);
-      if (order.refundState === OrderRefundState.FULL) throw orderRefunded();
-      if (opts.by === 'CONSUMER' && now > cancelCutoffAt(order)) throw cancelTooLate({ cancelCutoffAt: cancelCutoffAt(order).toISOString() });
-
-      const cancelled = await tx.saversOrder.update({
-        where: { id: order.id },
-        data: { status: STATUS_FOR[opts.by], cancelledAt: now, cancelReason: opts.reason },
-      });
-      await tx.collectionAuthorisation.updateMany({
-        where: { orderId, status: CollectionAuthorisationStatus.ACTIVE },
-        data: { status: CollectionAuthorisationStatus.VOID },
-      });
-      await tx.collectionCode.updateMany({ where: { orderId, status: 'ACTIVE' }, data: { status: 'VOID' } });
-      await tx.orderEvent.create({
-        data: { orderId, type: ORDER_EVENT.CANCELLED, actorType: opts.actor.type, actorRef: opts.actor.ref, data: { by: opts.by, reason: opts.reason } },
-      });
-      await this.returnStock(tx, orderId, now, effects);
-
-      const refund = await this.refunds.create(tx, cancelled, {
-        reason: opts.refundReason ?? REFUND_REASON_FOR[opts.by],
-        businessCaused: opts.by === 'BUSINESS' ? true : (opts.businessCaused ?? false),
-        actor: opts.actor,
-        idempotencyKey: cancelRefundKey(orderId),
-      });
-      const purchaser = await tx.consumer.findUniqueOrThrow({ where: { id: order.purchaserId }, select: { consumerRef: true } });
-      await this.outbox.add(tx, {
-        type: 'savers.order.cancelled',
-        aggregateType: 'SaversOrder',
-        aggregateId: order.publicId,
-        data: { orderId: order.publicId, purchaserRef: purchaser.consumerRef, by: opts.by, reason: opts.reason, refundMinor: refund.amountMinor },
-        occurredAt: now,
-      });
-      return { order: cancelled, refund, fresh: true };
-    });
+    const result = await this.prisma.$transaction((tx) => this.cancelInTx(tx, orderId, opts, effects));
     if (!result.fresh) return { order: result.order, refund: null };
-
     await runAfter(effects, this.logger);
-    const { order, refund } = result;
-    this.realtime.orderCancelled({ siteId: order.siteId, orderId: order.publicId, shortRef: shortRef(order.reference), by: opts.by });
-    if (opts.by !== 'BUSINESS') {
-      await this.notifier.orderCancelled({ organisationId: order.organisationId, siteId: order.siteId, orderId: order.publicId, reference: order.reference, by: opts.by });
+    await this.afterCancel(result.order, result.refund, opts.by, 'now');
+    return { order: result.order, refund: result.refund };
+  }
+
+  /**
+   * The cancel inside the caller's transaction (S9b store closure cancels many in one). `fresh` is false when it was
+   * already cancelled the same way. The caller runs `effects` and {@link afterCancel} after the commit.
+   */
+  async cancelInTx(tx: Tx, orderId: number, opts: CancelOptions, effects: AfterCommit): Promise<{ order: SaversOrder; refund: Refund | null; fresh: boolean }> {
+    const now = this.clock.now();
+    const order = await lockOrder(tx, orderId);
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status === STATUS_FOR[opts.by]) return { order, refund: null, fresh: false };
+    if (order.status !== SaversOrderStatus.AWAITING_COLLECTION) throw redemptionStateError(order);
+    if (order.refundState === OrderRefundState.FULL) throw orderRefunded();
+    if (opts.by === 'CONSUMER' && now > cancelCutoffAt(order)) throw cancelTooLate({ cancelCutoffAt: cancelCutoffAt(order).toISOString() });
+
+    const cancelled = await tx.saversOrder.update({
+      where: { id: order.id },
+      data: { status: STATUS_FOR[opts.by], cancelledAt: now, cancelReason: opts.reason },
+    });
+    await tx.collectionAuthorisation.updateMany({
+      where: { orderId, status: CollectionAuthorisationStatus.ACTIVE },
+      data: { status: CollectionAuthorisationStatus.VOID },
+    });
+    await tx.collectionCode.updateMany({ where: { orderId, status: 'ACTIVE' }, data: { status: 'VOID' } });
+    await tx.orderEvent.create({
+      data: { orderId, type: ORDER_EVENT.CANCELLED, actorType: opts.actor.type, actorRef: opts.actor.ref, data: { by: opts.by, reason: opts.reason } },
+    });
+    await this.returnStock(tx, orderId, now, effects);
+
+    const refund = await this.refunds.create(tx, cancelled, {
+      reason: opts.refundReason ?? REFUND_REASON_FOR[opts.by],
+      businessCaused: opts.by === 'BUSINESS' ? true : (opts.businessCaused ?? false),
+      actor: opts.actor,
+      idempotencyKey: cancelRefundKey(orderId),
+    });
+    const purchaser = await tx.consumer.findUniqueOrThrow({ where: { id: order.purchaserId }, select: { consumerRef: true } });
+    await this.outbox.add(tx, {
+      type: 'savers.order.cancelled',
+      aggregateType: 'SaversOrder',
+      aggregateId: order.publicId,
+      data: { orderId: order.publicId, purchaserRef: purchaser.consumerRef, by: opts.by, reason: opts.reason, refundMinor: refund.amountMinor },
+      occurredAt: now,
+    });
+    return { order: cancelled, refund, fresh: true };
+  }
+
+  /** After the commit: socket, business push (not for its own cancels), and the refund sent now or by the queue. */
+  async afterCancel(order: SaversOrder, refund: Refund | null, by: CancelledBy, send: 'now' | 'queue'): Promise<void> {
+    this.realtime.orderCancelled({ siteId: order.siteId, orderId: order.publicId, shortRef: shortRef(order.reference), by });
+    if (by !== 'BUSINESS') {
+      await this.notifier.orderCancelled({ organisationId: order.organisationId, siteId: order.siteId, orderId: order.publicId, reference: order.reference, by });
     }
-    if (refund) await this.refunds.executeSafely(refund.id);
-    this.logger.log(JSON.stringify({ msg: 'savers order cancelled', orderId: order.publicId, by: opts.by }));
-    return { order, refund };
+    if (refund) {
+      if (send === 'now') await this.refunds.executeSafely(refund.id);
+      else await this.refunds.enqueue(refund.id);
+    }
+    this.logger.log(JSON.stringify({ msg: 'savers order cancelled', orderId: order.publicId, by }));
   }
 
   /**

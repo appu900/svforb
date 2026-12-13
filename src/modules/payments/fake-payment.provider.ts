@@ -13,6 +13,8 @@ import {
   RefundInfo,
   RefundInput,
   ReverseTransferInput,
+  ChargeSavedMethodInput,
+  SavedMethodChargeInfo,
 } from './payment-provider.interface';
 
 /** Fake fee per TESTING §1: 1.75% + 30c, rounded half up. */
@@ -45,6 +47,10 @@ export class FakePaymentProvider implements PaymentProvider {
   /** Set to make refundPayment throw (provider outage). */
   failRefunds = false;
   readonly reversals = new Map<string, ReverseTransferInput & { id: string }>();
+  /** S9b off-session business charges; `savedMethodOutcome` decides the next one. */
+  readonly savedMethodCharges = new Map<string, ChargeSavedMethodInput & SavedMethodChargeInfo & { id: string }>();
+  private readonly savedMethodChargesByKey = new Map<string, string>();
+  savedMethodOutcome: 'succeeded' | 'processing' | 'declined' = 'succeeded';
   private readonly reversalsByKey = new Map<string, string>();
   private readonly refundsByKey = new Map<string, string>();
   /** Saved cards per consumer customer. */
@@ -192,7 +198,13 @@ export class FakePaymentProvider implements PaymentProvider {
   reverseTransfer(input: ReverseTransferInput): Promise<string> {
     const existing = this.reversalsByKey.get(input.idempotencyKey);
     if (existing) return Promise.resolve(existing);
-    if (!this.transfers.has(input.transferId)) return Promise.reject(new Error(`fake provider: no transfer ${input.transferId}`));
+    const transfer = this.transfers.get(input.transferId);
+    if (!transfer) return Promise.reject(new Error(`fake provider: no transfer ${input.transferId}`));
+    // Like Stripe: never more than the transfer still holds.
+    const reversed = [...this.reversals.values()].filter((r) => r.transferId === input.transferId).reduce((sum, r) => sum + r.amountMinor, 0);
+    if (reversed + input.amountMinor > transfer.amountMinor) {
+      return Promise.reject(Object.assign(new Error('fake provider: reversal exceeds the transfer'), { code: 'amount_too_large' }));
+    }
     const id = `trr_fake_${++this.seq}`;
     this.reversals.set(id, { ...input, id });
     this.reversalsByKey.set(input.idempotencyKey, id);
@@ -223,7 +235,36 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve(p && p.accountId === accountId ? [...p.transferIds] : []);
   }
 
+  chargeSavedMethod(input: ChargeSavedMethodInput): Promise<SavedMethodChargeInfo> {
+    const existing = this.savedMethodChargesByKey.get(input.idempotencyKey);
+    if (existing) return this.getSavedMethodCharge(existing);
+    const id = `pi_fake_bc_${++this.seq}`;
+    const declined = this.savedMethodOutcome === 'declined';
+    this.savedMethodCharges.set(id, {
+      ...input,
+      id,
+      status: declined ? 'requires_payment_method' : this.savedMethodOutcome,
+      failureReason: declined ? 'card_declined' : null,
+    });
+    this.savedMethodChargesByKey.set(input.idempotencyKey, id);
+    return this.getSavedMethodCharge(id);
+  }
+
+  getSavedMethodCharge(paymentId: string): Promise<SavedMethodChargeInfo> {
+    const c = this.savedMethodCharges.get(paymentId);
+    if (!c) return Promise.reject(new NotFoundException(`No such payment: ${paymentId}`));
+    return Promise.resolve({ id: c.id, status: c.status, failureReason: c.failureReason });
+  }
+
   // ─── spec helpers ──────────────────────────────────────────────────────────
+
+  /** A processing direct debit settled (or failed). */
+  fakeSetSavedMethodCharge(paymentId: string, status: 'succeeded' | 'requires_payment_method', failureReason: string | null = null): void {
+    const c = this.savedMethodCharges.get(paymentId);
+    if (!c) throw new Error(`Unknown fake business charge ${paymentId}`);
+    c.status = status;
+    c.failureReason = failureReason;
+  }
 
   /** The app confirmed the payment and it succeeded (or failed); specs then send the webhook. */
   fakeSetPaymentStatus(paymentId: string, status: 'succeeded' | 'requires_payment_method' | 'canceled' | 'processing'): void {
@@ -286,6 +327,9 @@ export class FakePaymentProvider implements PaymentProvider {
     this.failRefunds = false;
     this.reversals.clear();
     this.reversalsByKey.clear();
+    this.savedMethodCharges.clear();
+    this.savedMethodChargesByKey.clear();
+    this.savedMethodOutcome = 'succeeded';
   }
 
   fakeVerify(accountId: string): void {

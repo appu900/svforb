@@ -355,3 +355,25 @@ export const CancelPreviewSchema = z
 export const CancelResultSchema = z
   .object({ orderId: z.string().min(1), status: z.literal('CANCELLED_BY_CONSUMER'), refundMinor: minor, currency: z.string().length(3) })
   .strict();
+
+/** §B B.4 close-preview (S9b, business JWT). */
+export const ClosePreviewSchema = z
+  .object({
+    ordersToRefund: z.array(
+      z
+        .object({
+          orderId: z.string().min(1),
+          reference: z.string().regex(/^SV-[0-9A-HJKMNP-TV-Z]{6}$/),
+          shortRef: z.string().regex(/^#[0-9A-HJKMNP-TV-Z]{4}$/),
+          lines: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() }).strict()).min(1),
+          grossMinor: minor,
+        })
+        .strict(),
+    ),
+    listingsToPause: z.array(z.object({ id: z.string().min(1), name: z.string() }).strict()),
+    feeChargedToBusinessMinorEstimate: minor,
+  })
+  .strict();
+
+/** §B B.4 close-today (S9b): counts. */
+export const CloseResultSchema = z.object({ refundedOrders: z.number().int().nonnegative(), pausedListings: z.number().int().nonnegative() }).strict();

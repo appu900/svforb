@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { OrderPayoutState, Payout, PayoutKind, PayoutStatus, Prisma, SaversOrder, SaversOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { succeededRefundsMinor } from '../refunds/refund.service';
+import { BusinessChargesService } from './business-charges.service';
 import { allocate } from '../../marketplace-core/money/allocation';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../../payments/payment-provider.interface';
 import { payoutAccountReady } from '../../payments/payout-accounts.service';
@@ -40,6 +42,7 @@ export class PayoutService implements PayoutEventHandler, OnModuleInit {
     private readonly hub: PaymentEventsHub,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(SAVERS_BUSINESS_NOTIFIER) private readonly notifier: SaversBusinessNotifier,
+    private readonly charges: BusinessChargesService,
   ) {}
 
   onModuleInit(): void {
@@ -192,23 +195,29 @@ export class PayoutService implements PayoutEventHandler, OnModuleInit {
     await tx.$queryRaw`SELECT "id" FROM "savers_orders" WHERE "id" = ${order.id} FOR UPDATE`;
     const existing = await tx.payout.findFirst({ where: { orderId: order.id, kind: PayoutKind.PAYOUT } });
     if (existing) return existing;
+    // Only refunds the provider confirmed: a pending one may still fail (S9b); when it succeeds it adjusts the payout.
     const split = allocate({
-      grossMinor: order.grossMinor - order.refundedMinor,
+      grossMinor: order.grossMinor - (await succeededRefundsMinor(tx, order.id)),
       feeMinor: settlement.feeMinor,
       commissionBps: order.commissionBps,
       donationEnabled: order.donationEnabled,
       donationShareBps: order.donationShareBps,
     });
+    // R-PAY-04 (S9b): the organisation's open business charges come off this payout, never below 0.
+    const takes = await this.charges.takeFromPayout(tx, order.organisationId, order.currency, split.businessShareMinor);
+    const nettedMinor = takes.reduce((sum, t) => sum + t.amountMinor, 0);
     const payout = await tx.payout.create({
       data: {
         orderId: order.id,
         kind: PayoutKind.PAYOUT,
         payoutAccountId,
-        amountMinor: split.businessShareMinor,
+        amountMinor: split.businessShareMinor - nettedMinor,
+        nettedMinor,
         currency: order.currency,
         idempotencyKey: payoutIdempotencyKey(order.id),
       },
     });
+    await this.charges.recordNetting(tx, takes, payout, order);
     await tx.saversOrder.update({
       where: { id: order.id },
       data: { businessShareMinor: split.businessShareMinor, savefulShareMinor: split.savefulShareMinor, donationMinor: split.donationMinor },

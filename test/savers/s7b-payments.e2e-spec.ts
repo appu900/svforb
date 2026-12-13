@@ -349,7 +349,11 @@ describe('S7b payments over HTTP (local test DB)', () => {
       await webhook('payment_intent.succeeded', o.paymentIntentId!, o.publicId).expect(200);
       const late = await t.prisma.saversOrder.findUniqueOrThrow({ where: { id: o.id }, include: { events: true } });
       expect(late).toMatchObject({ status: SaversOrderStatus.PAYMENT_FAILED, paymentFailureReason: PaymentFailureReason.STOCK_GONE, refundState: 'FULL', refundedMinor: 600 });
-      expect(late.events.map((e) => e.type)).toEqual(['CREATED', 'RESERVATION_EXPIRED', 'REFUNDED_STOCK_GONE']);
+      expect(late.events.map((e) => e.type)).toEqual(['CREATED', 'RESERVATION_EXPIRED', 'REFUND_REQUESTED', 'REFUNDED_STOCK_GONE', 'REFUNDED']);
+      // S9b: a tracked refund with ledger rows; no `savers.order.refunded` (the order was never confirmed to sv1).
+      expect(await t.prisma.refund.findMany({ where: { orderId: o.id } })).toEqual([expect.objectContaining({ reason: 'STOCK_GONE', status: 'SUCCEEDED', amountMinor: 600 })]);
+      expect((await t.prisma.ledgerEntry.findMany({ where: { orderId: o.id }, orderBy: { id: 'asc' } })).map((l) => l.type)).toEqual(['CHARGE', 'FEE', 'REFUND']);
+      expect(await t.prisma.outboxEvent.count({ where: { type: 'savers.order.refunded' } })).toBe(0);
       expect([...t.payments.refunds.values()]).toEqual([expect.objectContaining({ paymentId: o.paymentIntentId, reason: 'STOCK_GONE' })]);
       expect(await listing()).toMatchObject({ quantitySold: 5, quantityReserved: 0 });
       expect((await paymentStatus(o.publicId).expect(200)).body).toMatchObject({ status: 'PAYMENT_FAILED', failureReason: 'STOCK_GONE' });
