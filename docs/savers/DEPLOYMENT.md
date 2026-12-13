@@ -136,6 +136,7 @@ Release steps (expand first, then deploy code):
 | S11c | `20261229090000_savers_issues_recalls`: enums `SupportIssueReason`, `SupportIssueStatus`; tables `support_issues` (FKs to `savers_orders` and `consumers`, both restrict; partial unique one unresolved issue per order; indexes by org / site / status / consumer) and `savers_recalls`; `consumer_flags."reviewedAt"`, `"reviewedByUserId"` (nullable); indexes `savers_listings (organisationId, batchNumber)`, `savers_order_lines (batchNumber)` | see below |
 | S12 | `20261230090000_savers_insights_indexes`: indexes `savers_listings (organisationId, collectionStart)`, `savers_orders (organisationId, collectionStart)`, `savers_orders (organisationId, cancelledAt)` (insights and payments, B17–B23). Indexes on Savers tables only; no data changes | see below |
 | S13 | `20261231090000_savers_statements`: new table `savers_statements` (monthly statements, B.11) with unique `(organisationId, period, currency)` and two indexes. New table only, no foreign keys, nothing existing changes | see below |
+| S13 follow-up | `20261231100000_savers_statement_recipients`: `savers_statements.emailedTo TEXT[] DEFAULT '{}'` (who already got a statement email, so a retry after a partial failure skips them). One defaulted column on a Savers table | see below |
 | S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
@@ -240,8 +241,23 @@ orders: the job recreates any month it finds missing for the last month only, so
 run); nothing else changes.
 ```sql
 DROP TABLE savers_statements;
-DELETE FROM _prisma_migrations WHERE migration_name = '20261231090000_savers_statements';
+DELETE FROM _prisma_migrations WHERE migration_name IN ('20261231090000_savers_statements', '20261231100000_savers_statement_recipients');
 ```
+To roll back only the S13 follow-up (deploy `ae7366d` first): `ALTER TABLE savers_statements DROP COLUMN "emailedTo";`
+and delete its `_prisma_migrations` row. Nothing else in the follow-up needs SQL.
+- **S13 follow-up (2026-12-14), behaviour changes to know about:**
+  - Collecting a Savers order made from a saved product now takes its units out of stock on hand (StockMovement
+    `SOLD`, ref = the order). Before, sold units stayed "listed" for ever and stock on hand never went down.
+  - Account deletion now replaces the customer's support-issue text and deletes their issue photos. **Manual:** the
+    svforb IAM user needs `s3:DeleteObject` on `savers/issues/*`. Without it the deletion still completes and each
+    photo key is logged (`savers anonymise: issue photo not deleted`) for removal by hand.
+  - The hourly `listing.donation_outcome_sweep` job also records Make Food Count `CLAIM_COLLECTED` events for Connect
+    claims collected by paths that skip the hook (driver pickups, Consolidated completion, the claims-list heal), for
+    claims collected in the last 14 days and at least 10 minutes ago, once each. On the first run after deploy it
+    fills in up to 14 days of missed events (200 claims an hour). MFC record timelines gain those rows; nothing else
+    changes. Log: `Food record hook sweep: N collected claim(s) recorded`.
+  - Insights and analytics reads are capped at 6 database connections at once per instance (the pool has 20), so
+    dashboards can never starve checkout or collection; extra reads queue for a moment.
 - S13 adds `GET /savers/statements`, `GET /savers/statements/:id/export.csv` (business JWT) and
   `GET /internal/analytics/savers/{kpis,sales-series,order-outcomes,by-market,businesses,purchasers,export.csv}`
   (HMAC, client `INDIA_WEB`); all 404 while `SAVERS_ENABLED=false`. No new environment variables: saveful-india-web
@@ -475,4 +491,6 @@ donation` errors (an orphan Connect listing to cancel by hand) and `listing.dona
 hand) and 5xx on `POST /internal/savers/orders/:id/issues` (S11c);
 p95 latency of `GET /savers/insights/*` and `GET /savers/payments` above 500 ms, and 5xx on them (S12);
 `Savers statement for organisation … failed` errors, `Savers statement … email failed` warnings, statements with
-`emailedAt` null older than a day, and 401s on `/internal/analytics/savers/*` (a wrong india-web key) (S13).
+`emailedAt` null older than a day, and 401s on `/internal/analytics/savers/*` (a wrong india-web key) (S13);
+`savers collection: stock allocation short` and `savers anonymise: issue photo not deleted` warnings, `Food record hook
+sweep failed` errors (S13 follow-up).

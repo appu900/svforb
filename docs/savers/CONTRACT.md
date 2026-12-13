@@ -624,6 +624,9 @@ deleting the user and retries on failure (steps are safe to repeat; `anonymisedA
 - Kept: orders, payments, flags and the pseudonymous `consumerRef` (tax retention). Cleared: `displayName` (later calls
   never restore it), saved cards (detached at the provider), names and messages on invites they sent, their cancel
   reasons.
+- Support issues (decided 2026-12-14, additive): each issue keeps `reason`, `status`, refunds and the business's
+  reply; the customer's `details` become `"[Removed: the customer deleted their account]"` and its photos are
+  deleted (B24 then shows that text and `photoUrls: []`).
 - Links on their orders that nobody has accepted are revoked; an accepted gift or nominee keeps its access, so an order
   past its cut-off can still be collected. Nominee / gift-recipient access they hold on others' orders is revoked (an
   accepted gift goes back to its purchaser: self-collect, `giftState` CANCELLED; no event).
