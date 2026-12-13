@@ -98,7 +98,7 @@ footer{font-size:14px;color:var(--mut)}
    <p class="lead">Restaurants sell their surplus food at a discount; Saveful app users buy it and collect it. This guide takes you from zero context to building and testing features across all six repositories.</p>
    <div class="facts">
     <div><b>6</b>repositories</div>
-    <div><b>77</b>milestones</div>
+    <div><b>63</b>milestones</div>
     <div><b>22</b>must-pass test scenarios</div>
     <div><b>1</b>source of truth for money: svforb</div>
    </div>
@@ -185,10 +185,10 @@ footer{font-size:14px;color:var(--mut)}
  <h2>Six repositories, each with one job</h2>
  <p class="lead">Know which repo owns a piece of data before you write a line: that tells you where the code goes and who you must talk to.</p>
  <div class="scroll"><table class="stack"><thead><tr><th>Repo</th><th>Stack</th><th>Owns</th><th>Talks to</th><th>Milestones</th><th>Built by</th></tr></thead><tbody>
-  <tr><td><b>svforb</b></td><td>NestJS 11, Prisma 7, PostgreSQL + PostGIS, BullMQ/Redis, Stripe, socket.io · <code>/api/v1</code></td><td>Listings, stock, orders, collection codes, payments, payouts, refunds, reports, admin, modules and fees</td><td>Stripe; sends events to sv1; serves the business app, portal, sv1 and india-web</td><td>S0–S16</td><td>Basir</td></tr>
+  <tr><td><b>svforb</b></td><td>NestJS 11, Prisma 7, PostgreSQL + PostGIS, BullMQ/Redis, Stripe, socket.io · <code>/api/v1</code></td><td>Listings, stock, orders, collection codes, payments, payouts, refunds, reports, admin, modules and fees</td><td>Stripe; sends events to sv1; serves the business app, portal, sv1 and india-web</td><td>S0–S16 + PB1–PB3 (portal endpoints)</td><td>Basir (all backend)</td></tr>
   <tr><td><b>sv1</b></td><td>NestJS 11, Mongoose/MongoDB, BullMQ, push (FCM/Expo) · <code>/api</code></td><td>Customer accounts, favourites, saved locations, My Kitchen, savings, notifications, funnel analytics</td><td>Calls svforb with signed requests; receives svforb events</td><td>V0–V8</td><td>Basir</td></tr>
   <tr><td><b>Saveful-Business</b></td><td>Expo 54, React Native, zustand</td><td>Restaurant screens B00–B24</td><td>svforb only (+ socket for live updates)</td><td>BA0–BA10</td><td>Frontend team</td></tr>
-  <tr><td><b>Saveful-enterPrise</b></td><td>Next.js 16.3.1, React 19, Tailwind v4</td><td>Desktop D01–D03, D05–D07, admin menu, browser versions of B-flows</td><td>svforb only</td><td>PB0–PB3 (its svforb endpoints) + PF0–PF6</td><td>One portal engineer, backend + frontend</td></tr>
+  <tr><td><b>Saveful-enterPrise</b></td><td>Next.js 16.3.1, React 19, Tailwind v4</td><td>Desktop D01–D03, D05–D07, admin menu, browser versions of B-flows</td><td>svforb only</td><td>PF0–PF6</td><td>Frontend team (screens + connect)</td></tr>
   <tr><td><b>saveful-app</b></td><td>Expo 58, RN 0.88, RTK Query, twrnc</td><td>Customer screens C01–C15</td><td>sv1 only, never svforb</td><td>A0–A10</td><td>Frontend team</td></tr>
   <tr><td><b>saveful-india-web</b></td><td>Next.js 16.1.1 (API routes + UI together)</td><td>D04 Savers analytics for the Saveful team; web fallback for Savers links</td><td>svforb analytics API (signed) + the shared Mongo</td><td>W0–W4</td><td>Frontend team</td></tr>
  </tbody></table></div>
@@ -413,6 +413,23 @@ footer{font-size:14px;color:var(--mut)}
  <h2>Build plan: who builds what, in which order</h2>
  <p class="lead">Backends go first because every screen needs real APIs. Frontends start as soon as the endpoints they call exist; until then they test against example responses.</p>
  <div id="phases"></div>
+ <h3>One rule for splitting the work: backend builds the API, frontend builds the screen</h3>
+ <p>Basir builds <b>all backend</b>: every svforb milestone (including PB1–PB3, the endpoints only the portal calls) and every sv1 milestone. The four frontend teams only build screens and connect them. The bridge is an <b>API handoff</b> at the end of each backend milestone.</p>
+ <figure><div class="dia scroll">
+ <svg viewBox="0 0 980 190" role="img" aria-label="API handoff: Basir builds and tests a backend milestone, then hands over Swagger docs, a handoff note and fixtures; frontend teams read them, build the screens against fixtures, then connect to the real local API." style="min-width:760px">
+  <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g font-family="Figtree,sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+   <rect x="10" y="50" width="200" height="90" rx="12" fill="var(--blue)"/><text x="110" y="80" font-weight="800" fill="#fff">Basir: backend milestone</text><text x="110" y="100" fill="#dbeaff">e.g. S5 listings</text><text x="110" y="118" fill="#dbeaff">built + tests green</text>
+   <rect x="270" y="14" width="250" height="44" rx="10" fill="var(--card)" stroke="currentColor"/><text x="395" y="41">Swagger at /api/docs</text>
+   <rect x="270" y="72" width="250" height="44" rx="10" fill="var(--card)" stroke="currentColor"/><text x="395" y="99">api/S5.md: examples, errors → screen</text>
+   <rect x="270" y="130" width="250" height="44" rx="10" fill="var(--card)" stroke="currentColor"/><text x="395" y="157">fixtures: real JSON responses</text>
+   <rect x="580" y="50" width="180" height="90" rx="12" fill="var(--mint)" stroke="var(--green)"/><text x="670" y="80" font-weight="800">Frontend team</text><text x="670" y="100">BA3, BA4, PF2</text><text x="670" y="118">build screens on fixtures</text>
+   <rect x="810" y="50" width="160" height="90" rx="12" fill="var(--etint)" stroke="var(--egg)"/><text x="890" y="85" font-weight="800">Connect</text><text x="890" y="105">to the real local API</text>
+   <g stroke="currentColor" stroke-width="1.5" marker-end="url(#a7)" fill="none"><path d="M210 80 C240 80 240 36 266 36"/><line x1="210" y1="95" x2="266" y2="95"/><path d="M210 110 C240 110 240 152 266 152"/>
+   <path d="M520 36 C550 36 550 80 576 80"/><line x1="520" y1="95" x2="576" y2="95"/><path d="M520 152 C550 152 550 110 576 110"/><line x1="760" y1="95" x2="806" y2="95"/></g>
+  </g>
+ </svg></div>
+ <figcaption>Frontend may start earlier using mocks written from CONTRACT.md, then swap to the fixtures. A missing or unclear field goes back to Basir; frontend never adds fields, sums money or works out statuses itself. Full map of which backend milestone unblocks which screens: <code>API_HANDOFF.md</code>.</figcaption></figure>
  <p style="margin-top:16px"><b>First end-to-end demo:</b> svforb S8 + sv1 V4 + app A6: a customer buys, swipes, and the restaurant sees it collected live.</p>
 </div></section>
 
@@ -460,7 +477,7 @@ apps:    npm test (pure helpers) · portal: npm run check · india-web: npm test
     <li><div><b>First milestone in a repo:</b> install and run the checks before changing anything; record what already fails.</div></li>
     <li><div><b>Build the tasks</b>, one session at a time if split. Copy screen text verbatim from the design HTML.</div></li>
     <li><div><b>Write the tests</b> under "Accept when" and the scenarios it touches. Run the repo's gate.</div></li>
-    <li><div><b>Backend:</b> write fixtures (<code>savers:contract:write</code>) so frontend teams test against real shapes.</div></li>
+    <li><div><b>Backend:</b> deliver the <b>API handoff</b>: Swagger, <code>api/&lt;milestone&gt;.md</code>, fixtures. <b>Frontend:</b> read the handoff, build the screen, connect it.</div></li>
     <li><div><b>Report</b>, get it reviewed, tick ✅ in the master folder, run <code>scripts/sync-docs.sh</code>.</div></li>
    </ol>
   </div>
@@ -500,7 +517,7 @@ apps:    npm test (pure helpers) · portal: npm run check · india-web: npm test
 
 <section class="band" id="blockers"><div class="in">
  <h2>What we're still waiting for</h2>
- <p class="lead">The client answered billing and departments in December 2026, so S16 is now a normal milestone. Everything can start now: svforb S0, and PB0 + PF0 in the portal.</p>
+ <p class="lead">The client answered billing and departments in December 2026, so S16 is now a normal milestone. Everything can start now: svforb S0 and sv1 V0 (Basir), and the frontend foundations PF0, BA0, A0, W0.</p>
  <table class="stack"><thead><tr><th>Item</th><th>From</th><th>Blocks</th></tr></thead><tbody>
   <tr><td>Q6: Marketplace communications: who receives Saveful's messages (businesses, app users or both) and how (email, app notification, in-app message)</td><td>Client</td><td>Admin communications tasks (not written until answered)</td></tr>
   <tr><td>Q7: Mid-month upgrade: charge the days left or a full month? Default: days left</td><td>Client (confirm)</td><td>S16 task 4</td></tr>
@@ -531,17 +548,17 @@ function calc(){
 ['price','fee','comm','don'].forEach(i=>$(i).addEventListener('input',calc));calc();
 
 const phases=[
- ['Start now','no dependencies',[['S0','svforb safety, Docker, tests'],['V0','sv1 safety, Docker, tests'],['PB0','portal engineer learns svforb'],['PF0','portal tests, tokens, API layer'],['BA0','business app foundation']]],
- ['Foundations','svforb S1–S6',[['S1','markets, fees'],['S2','modules'],['S3','products, stock'],['S4','Stripe Connect, activation'],['S5','listings'],['S6','signed API, events'],['PB3 → PF3, PF5','modules UI'],['BA1–BA4','activation, products, listings']]],
+ ['Start now','no dependencies',[['S0','svforb safety, Docker, tests'],['V0','sv1 safety, Docker, tests'],['PF0','portal tests, tokens, API layer'],['BA0','business app foundation']]],
+ ['Foundations','svforb S1–S6',[['S1','markets, fees'],['S2','modules'],['PB3','portal module endpoints'],['S3','products, stock'],['S4','Stripe Connect, activation'],['S5','listings'],['S6','signed API, events'],['PF3, PF5','modules UI'],['BA1–BA4','activation, products, listings']]],
  ['Orders & money','svforb S7–S11 · sv1 V1–V5',[['S7','checkout, payments'],['S8','collection, payouts'],['S9','refunds, closure'],['S10','gifts, ratings'],['S11','leftovers, issues, recalls'],['V1–V5','discovery to gifts'],['A0–A7','consumer app'],['BA5, BA6','collections, leftovers'],['PF2','browser workflows']]],
- ['Reporting & admin','svforb S12–S14 · sv1 V6–V7',[['S12','insights'],['S13','admin, statements, analytics API'],['S14','recurring, bulk, preferences'],['PB1 → PF1','dashboards'],['PB2 → PF4','admin menu'],['BA7–BA9','insights, push, efficiency'],['V6, V7','nearby alerts, savings'],['A8, A9','My Savings, notifications'],['W0–W3','D04 analytics']]],
+ ['Reporting & admin','svforb S12–S14 · sv1 V6–V7',[['S12','insights'],['PB1','portal D-tab endpoints'],['S13','admin, statements, analytics API'],['PB2','portal admin endpoints'],['S14','recurring, bulk, preferences'],['PF1','dashboards'],['PF4','admin menu'],['BA7–BA9','insights, push, efficiency'],['V6, V7','nearby alerts, savings'],['A8, A9','My Savings, notifications'],['W0–W3','D04 analytics']]],
  ['Release','everything green',[['S15','load test, OpenAPI'],['V8','hardening'],['BA10 · A10 · PF6 · W4','QA walks'],['S16','module billing: opt-in, one invoice, billing codes']]]
 ];
 $('phases').innerHTML=phases.map(p=>`<div class="phase"><div><h4>${p[0]}</h4><small>${p[1]}</small></div><div class="chips">${p[2].map(c=>`<span class="tag ${/^(V|A[0-9])/.test(c[0])?'e':/^(BA|PF|PB|W)/.test(c[0])?'g':''}">${c[0]}: ${c[1]}</span>`).join('')}</div></div>`).join('');
 
 const MS={
- 'svforb':[['S0','Safety fixes, local Docker with PostGIS, test harness, Savers flag'],['S1','Markets, settings, fee engine, allocation maths, business verification'],['S2','Module registry and switches per org and site, monthly fee preview'],['S3','Product and stock record, My Products, taxonomy'],['S4','Payments layer, Stripe Connect onboarding, activation (B00), saved business card'],['S5','Listings: create, validate, publish, lifecycle jobs, manage'],['S6','Signed internal API, consumers, discovery (PostGIS), outbox to sv1'],['S7','Checkout, reservations, payments, order paid, saved cards'],['S8','Collections, codes, redemption, no-shows, payouts, live socket'],['S9','Cancellations, refunds, store closure, business charges, ledger, disputes'],['S10','Gifts and nominees, ratings, consumer order views, anonymise'],['S11','Leftovers, Connect donation, outcomes ledger, Make Food Count, issues, recalls'],['S12','Insights query layer incl. group / cluster / territory filters, payments report, CSV (B17–B23, D01–D03)'],['S13','Admin settings, statements, analytics API for D04'],['S14','Recurring listings, bulk listing, site defaults, notification preferences'],['S15','Full scenario suite, contract check, load test, release'],['S16','Module billing: opt-in, charged in advance, one invoice per org, billing code per site, failed-payment notices']],
- 'Portal (PB+PF)':[['PB0','Run and test svforb locally; code map'],['PB1','D-tab endpoints, CSV exports, product CSV import (in svforb)'],['PB2','Admin Savers APIs and market settings (in svforb)'],['PB3','Module switches and enterprise prices (in svforb)'],['PF0','Portal tests, tokens, Savers API layer, sidebar NEW badge'],['PF1','Savers dashboard: six tabs, group / cluster / territory filters, exports, statements'],['PF2','Every retailer workflow in the browser'],['PF3','Sites and modules (D07)'],['PF4','Platform admin Saveful Savers menu, recalls, replay'],['PF5','Org Plan and modules tab (D06), site billing codes, move to module billing'],['PF6','QA, accessibility, release']],
+ 'svforb':[['S0','Safety fixes, local Docker with PostGIS, test harness, Savers flag'],['S1','Markets, settings, fee engine, allocation maths, business verification'],['S2','Module registry and switches per org and site, monthly fee preview'],['S3','Product and stock record, My Products, taxonomy'],['S4','Payments layer, Stripe Connect onboarding, activation (B00), saved business card'],['S5','Listings: create, validate, publish, lifecycle jobs, manage'],['S6','Signed internal API, consumers, discovery (PostGIS), outbox to sv1'],['S7','Checkout, reservations, payments, order paid, saved cards'],['S8','Collections, codes, redemption, no-shows, payouts, live socket'],['S9','Cancellations, refunds, store closure, business charges, ledger, disputes'],['S10','Gifts and nominees, ratings, consumer order views, anonymise'],['S11','Leftovers, Connect donation, outcomes ledger, Make Food Count, issues, recalls'],['S12','Insights query layer incl. group / cluster / territory filters, payments report, CSV (B17–B23, D01–D03)'],['S13','Admin settings, statements, analytics API for D04'],['S14','Recurring listings, bulk listing, site defaults, notification preferences'],['S15','Full scenario suite, contract check, load test, release'],['S16','Module billing: opt-in, charged in advance, one invoice per org, billing code per site, failed-payment notices'],['PB3','Portal endpoints: module switches and enterprise prices (right after S2)'],['PB1','Portal endpoints: D-tab data, CSV exports, product CSV import (after S12)'],['PB2','Portal endpoints: admin Savers APIs and market settings (after S13)']],
+ 'Saveful-enterPrise':[['PF0','Portal tests, tokens, Savers API layer, sidebar NEW badge'],['PF1','Savers dashboard: six tabs, group / cluster / territory filters, exports, statements'],['PF2','Every retailer workflow in the browser'],['PF3','Sites and modules (D07)'],['PF4','Platform admin Saveful Savers menu, recalls, replay'],['PF5','Org Plan and modules tab (D06), site billing codes, move to module billing'],['PF6','QA, accessibility, release']],
  'sv1':[['V0','Safety, Docker Mongo, test harness, flag, two bug fixes'],['V1','Signed svforb client, discovery and offers, favourites, locations, preferences'],['V2','Checkout, payment status, orders, cancel, acknowledge receipt'],['V3','Events receiver, order notifications, receipt and recall email'],['V4','Collection, post-collection, My Kitchen auto-add, savings'],['V5','Gifts and nominees, issues, ratings, saved cards'],['V6','Nearby and favourites notification matcher'],['V7','My Savings, funnel analytics, account deletion, deep links'],['V8','Contract tests, load, alerts, release']],
  'Saveful-Business':[['BA0','Foundation: env, tests, theme, API client, site store, deep link, socket'],['BA1','Business home card, B02 operational home, activation (B00)'],['BA2','My Products'],['BA3','Create listing flow (B05–B08)'],['BA4','My listings, manage, close for today'],['BA5','Collections and handover, live updates'],['BA6','Leftovers, donate, customer issues, recalls'],['BA7','Savers insights and payments, CSV'],['BA8','Push routing and notification preferences'],['BA9','Recurring, bulk, site defaults'],['BA10','QA walk and release']],
  'saveful-app':[['A0','Native setup (Stripe, calendar, keep-awake), flag, tab swap, tokens, API slice, deep links'],['A1','Feed home Savers section, explore, filters, locations'],['A2','Map (OpenStreetMap, like the business app)'],['A3','Offer detail and favourites'],['A4','Checkout and payment: card, Apple Pay, Google Pay, saved card'],['A5','My Orders, receipt, acknowledge receipt, cancel, report issue, saved cards'],['A6','Collect my food: live swipe screen, C11, Let\'s cook'],['A7','Someone collecting, gifts, resend and switch'],['A8','My Savings in Track'],['A9','Notifications, preferences, funnel events'],['A10','QA and release']],

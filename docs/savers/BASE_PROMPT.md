@@ -40,6 +40,10 @@ Paste this (or point the agent at it) at the start of every Savers session, foll
 - **Fixtures:** a backend milestone that adds or changes an endpoint runs its fixture writer (`savers:contract:write`
   in svforb, `savers:fixtures:write` in sv1). A frontend milestone whose producer isn't ✅ yet writes a temporary
   mock **from the CONTRACT shape** inside its own test folder and swaps to the real fixture later.
+- **API handoff (backend milestones):** finish with the four handoff items in `API_HANDOFF.md`: Swagger decorators
+  on every new route, `api/<milestone>.md` from `api/TEMPLATE.md` (in the master folder), fixtures regenerated,
+  run-locally steps. **Frontend milestones:** read the handoff notes for your "Needs" first; frontend never writes
+  backend code, adds fields, or computes money or statuses in the client.
 - **No design for a screen or string** (the milestone says so): build it with existing components, put every new
   string in one copy file, and list them in the report for sign-off. Never ship unapproved copy.
 

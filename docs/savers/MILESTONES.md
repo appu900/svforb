@@ -25,17 +25,19 @@ Read before any milestone: `docs/savers/SPEC.md`, `ARCHITECTURE.md`, `CONTRACT.m
 | S9 | Cancellations, refunds, store closure, business charges, ledger, disputes | §22, §23 | app B10.1, B22 | ☐ |
 | S10 | Gifts, nominees, ratings, consumer order views, anonymise | §17.1, §19, §16 | sv1 V3 | ☐ |
 | S11 | Remaining food, Connect handoff, outcomes ledger (#6), MFC, issues, recalls | §11, §12, §23 | app B16, B23, B24 | ☐ |
-| S12 | Insights, payments reporting, CSV (B17–B23; D-only parts [P]) | §13, §22 | app B17–B23, portal D01–D03 | ☐ |
-| S13 | Admin (D05, D06, Savers admin tabs) [P tasks 1–4], statements, analytics API for D04 | §21.2, §24, §25 | portal admin, india-web | ☐ |
+| S12 | Insights, payments reporting, CSV (B17–B23; D-only parts in PB1) | §13, §22 | app B17–B23, portal D01–D03 | ☐ |
+| S13 | Admin services (endpoints in PB2), statements, analytics API for D04 | §21.2, §24, §25 | portal admin, india-web | ☐ |
 | S14 | Listing efficiency: recurring, bulk, CSV import, image library, defaults, notification prefs | §8.2, §8.3, §10 | app/portal extras | ☐ |
 | S15 | Hardening: full e2e E1–E20, contract check, load test, OpenAPI, QA, deployment | §29, §32 | release | ☐ |
-| S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05..07 | D06/D07 | ⬜ (client answered Dec 2026) |
+| S16 | Module billing: charge per site/module + one monthly tax invoice (brief §21.2) | R-MOD-05..07 | D06/D07 | ☐ (client answered Dec 2026) |
+| PB3 | Portal endpoints: modules & enterprise prices — build right after S2 | §21.2, §24 | portal PF3, PF5 | ☐ |
+| PB1 | Portal endpoints: D-tab data, exports, product CSV import — after S12 + S14c | §13 | portal PF1, PF2 import | ☐ |
+| PB2 | Portal endpoints: admin Savers APIs + market settings — after S13 | §24 | portal PF4 | ☐ |
 
-**[P] = portal-owned.** Tasks tagged [P] are built by the Saveful-enterPrise engineer (see
-`3-saveful-enterprise.md` PB1–PB3) and reviewed by Basir: S12 D-only endpoints (`outcomes`, `needs-attention`,
-`sites`, prior-period deltas, exports) and S14 product CSV import → **PB1**; S13 tasks 1–4 → **PB2**; S2 HTTP
-layer for modules/prices → **PB3**. Basir skips [P] tasks and builds the named service each one calls; [P] status is
-ticked only in `3-saveful-enterprise.md`.
+**All svforb backend is Basir's**, including the portal-only endpoints PB1–PB3 (bottom of this file). Suggested
+sequence: S0 → S1 → S2 → **PB3** → S3 … S12 → S14 → **PB1** → S13 → **PB2** → S15 → S16.
+**Every backend milestone ends with an API handoff** (`API_HANDOFF.md`): Swagger updated, `api/<id>.md` written,
+fixtures regenerated. The frontend teams build screens and connect them using that handoff; they never write backend.
 
 Tick ☐ → ✅ with a one-line note when accepted. After **S8 + S11 + S12** the Saveful-Business app can build
 every Savers screen against real APIs (consumer orders come from `npm run savers:dev-fixtures` until sv1 is done).
@@ -142,8 +144,8 @@ Tasks
 4. Monthly fee calculator, pure `previewMonthlyFee(input, asOf)` in `modules/fee-preview.ts` (the portal's PB3 calls it): per site, MFC+CONNECT on → combined price, else sum; single-site Connect free;
    SAVERS 0; SELL_MORE org-level; uses `ModulePrice` org rows else scope defaults (single $49 MFC; multi $69/$69/$99;
    enterprise per org) — R-MOD-05; effective from first day of next month in org timezone.
-5. **[P → PB3]** HTTP layer: `GET/PUT /savers/modules`, admin `…/modules`, `…/prices`, `…/monthly-fee-preview`. The
-   portal engineer builds these (see `3-saveful-enterprise.md` PB3). Basir: expose `ModuleSwitchService.apply(orgId,
+5. HTTP layer: `GET/PUT /savers/modules`, admin `…/modules`, `…/prices`, `…/monthly-fee-preview` is built in
+   **PB3** (bottom of this file, right after S2). Here: expose `ModuleSwitchService.apply(orgId,
    changes, actor, reason?)` (transaction + `AuditLog(area MODULES)` + task 6 hook) for PB3 to call, with specs.
 6. Switching SAVERS off for a site → its LIVE/SCHEDULED listings → PAUSED (`MODULE_OFF`) (R-MOD-04) — implement the
    hook now, exercised fully in S5.
@@ -486,8 +488,8 @@ Tasks
    **definitions** in `insights.definitions.ts` with the R-RPT text so app/web show the same tooltips.
 2. Endpoints B.7 for the app (overview, sales-activity DAY/WINDOW, types, top-sellers, customers, payments,
    donations) and a shared `csvExport(rows, columns, filters)` helper in `insights/csv.ts` (`text/csv`, UTF-8 BOM,
-   header comment with filters). **[P → PB1]** D-only endpoints (`outcomes`, `needs-attention`, `sites`), the extra
-   D-tab filters (`state`, `sort`, `prior`) and every `export.csv` route are the portal engineer's.
+   header comment with filters). **(→ PB1)** D-only endpoints (`outcomes`, `needs-attention`, `sites`), the extra
+   D-tab filters (`state`, `sort`, `prior`) and every `export.csv` route are built in PB1.
 3. Buyer classification (R-RPT-07) as a CTE with first qualifying order per buyer; min cohort rule for exports (R-RPT-10).
 4. Payments list with statuses (R-PAY-06), tap-to-expand breakdown fields, donation info line (R-PAY-07).
 5. Performance: indexes for `(organisationId, siteId, collectionStart)`, `(siteId, status, collectionStart)`; p95 <
@@ -510,12 +512,12 @@ Accept when
 SPEC §13, R-MOD-05, R-PAY-07, CONTRACT §D, §E.
 
 Tasks
-1. **[P → PB2]** Admin endpoints CONTRACT §E (except modules/prices = PB3, recalls = S11, outbox replay = S6) with `PlatformAdminGuard`; reason required on every write (`SAVERS_REASON_REQUIRED`);
+1. **(endpoints → PB2)** Admin services for CONTRACT §E CONTRACT §E (except modules/prices = PB3, recalls = S11, outbox replay = S6) with `PlatformAdminGuard`; reason required on every write (`SAVERS_REASON_REQUIRED`);
    audit with before/after (`COMMERCIAL_SETTINGS`, `SAVERS`, `MODULES`).
-2. **[P → PB2]** Market settings write = new `MarketSettingVersion` (effective date, reason); history endpoint for D05 "Change
+2. **(endpoint → PB2)** Market settings write = new `MarketSettingVersion` (effective date, reason); history endpoint for D05 "Change
    history"; validation (bps ranges, recipient required when donation on).
-3. **[P → PB2]** Orders admin: search by reference, timeline (OrderEvent), cancel (`OrderCancellationService`), refund (RefundService).
-4. **[P → PB2]** Issues admin: propose refund (→ business sees in B24), resolve (refund/no refund, businessCaused), notify.
+3. **(endpoint → PB2)** Orders admin: search by reference, timeline (OrderEvent), cancel (`OrderCancellationService`), refund (RefundService).
+4. **(endpoint → PB2)** Issues admin: propose refund (→ business sees in B24), resolve (refund/no refund, businessCaused), notify.
 5. Monthly statement job (1st of month, org tz): per org commission, fees, refunds, donation line → stored JSON + CSV
    + email to org admins; `GET /savers/statements` and `GET /savers/statements/:id/export.csv` (CONTRACT B.11).
    Prisma `SaversStatement` (`organisationId`, `period` YYYY-MM unique per org, `currency`, `totalsJson`, `csvKey`,
@@ -533,8 +535,8 @@ Accept when
 SPEC §5.8, §8.3 (brief), §9 (business prefs). CONTRACT B.3 recurring/bulk/site settings, B.2 import, B.9.
 
 Tasks: recurring rules (generation 24 h ahead, confirm push `SAVERS_RECURRING_CONFIRM`, autoPublish with 7-day
-declaration renewal), bulk listing (per-row validation, partial success report), **[P → PB1]** CSV product import job with
-row errors (portal engineer), standard image library in taxonomy, site default windows/instructions, notification preferences
+declaration renewal), bulk listing (per-row validation, partial success report), CSV product import job with
+row errors (endpoint in PB1), standard image library in taxonomy, site default windows/instructions, notification preferences
 (push/email/both/off per type, enforced by `SaversNotifier`), duplicate already in S5.
 
 Prisma: `RecurringListingRule` (`siteId`, `productId?`, `template Json`, `daysOfWeek`, `generateAt`, `autoPublish`,
@@ -587,7 +589,7 @@ Tasks
    `Site.billingCode String?` (≤ 40 chars, free text); `SiteModule.offFrom DateTime?` (scheduled switch-off).
 2. Billing code: `PUT /admin/sites/:siteId/billing-code` `{ billingCode, reason }` (PlatformAdminGuard, audit
    `MODULES`), also accepted in the existing admin site-create/update DTO. Read-only for enterprise users
-   (`GET /savers/modules` returns it per site). **[P → PF5]** the portal field.
+   (`GET /savers/modules` returns it per site). (portal UI: PF5.)
 3. Opt-in: `POST /billing/modules/switch` (org admin / enterprise SUPER_ADMIN) with `{ confirm: true }` → returns a
    preview first when `confirm` is false (`previewMonthlyFee()` + what the current plan costs). On confirm: release any
    plan schedule (`releaseSchedule`), replace the subscription items with one item per (site, `ModulePriceKey`)
@@ -619,3 +621,132 @@ Accept when
 - `invoice.payment_failed` webhook (replayed twice) → one notification per attempt, no duplicate; `invoice.paid` → the
   thank-you notification; `PAST_DUE` gating unchanged (regression on `billing.service.spec.ts` and the webhook spec).
 - Billing code: platform admin sets it (audited); enterprise users get 403 on write.
+
+---
+
+# Portal endpoints (PB1–PB3): also Basir, inside svforb
+
+These are the svforb endpoints that only the Saveful-enterPrise portal calls. They were first planned for a portal
+engineer; **all svforb backend is now Basir's** (decision Dec 2026), so they are built here, in the order shown in
+the status table, and handed over to the portal team with an API handoff (`API_HANDOFF.md`). Code lives in
+`src/modules/savers/insights/portal/`, `src/modules/savers/admin/` and `src/modules/savers/modules-admin/`, using
+the same rules and gate as every S milestone. They need **no new migrations**: every table comes from the S milestones.
+
+## PB1 — Portal endpoints: D-tab data, exports, product CSV import (after S12, S14c)
+CONTRACT B.7 (+ B.2 import); SPEC §12 R-RPT-01..11. Code: `src/modules/savers/insights/portal/` (endpoints) and
+`src/modules/savers/products/import/`. S12 builds the `InsightsQuery` layer, the definitions and B17–B23. PB1 adds
+the D-only endpoints and filters on top of the **same** layer, so app and portal numbers can never differ.
+
+Tasks
+1. `GET /savers/insights/outcomes` → `{ soldToCustomersKg, soldToBusinessesKg, donatedKg, mfcRecordedKg }` (from the
+   S11 outcomes ledger, through `InsightsQuery`).
+2. `GET /savers/insights/needs-attention` → `{ awaitingCollectionNow, listingsEndingWithStock, leftoverNotDonated,
+   failedPayouts, issuesToReply }`. Each is a count in scope; "now" uses each site's timezone.
+3. `GET /savers/insights/sites` → `rows[{siteId, siteName, state, salesMinor, unitsSold, sellThroughPct, collectedPct,
+   foodSavedKg, donatedKg, netEarningsMinor}]` + `summary {sitesSold, sitesDonated, topSite {name, salesMinor},
+   lowestSellThroughSite {name, sellThroughPct}}`. A single-site org gets 403 `SAVERS_MULTI_SITE_ONLY` (D03 is multi-site only).
+4. Filters on every D-tab endpoint, passed straight to S12's `InsightsQuery` DTO (it already supports them; do not
+   edit the layer): `siteId=all|<id>`, `state`, `categoryKey`, `kind`, `status` (payments only),
+   `sort=SALES|SELL_THROUGH|FOOD_SAVED` (sites only), `prior=true` adds a `prior` object with the previous
+   equal-length period's figures (for "+$2,460 vs prior 30 days"), and the enterprise structure filters
+   `groupId`, `clusterId`, `territoryId` (R-RPT-14; the client's "departments"). `/sites` rows also return
+   `groupName`, `clusterName`, `territoryName` from the site's current placement.
+5. Exports: `GET /savers/insights/:section/export.csv` for `overview|outcomes|sites|customers|donations|listings` and
+   `GET /savers/payments/export.csv`, using S12's `csvExport()`: UTF-8 BOM, a header comment with the filters, the same
+   numbers as the JSON, and the R-RPT-10 minimum-cohort rule. `Content-Disposition` filename
+   `saveful-savers-<section>-<from>-<to>.csv`. Excel ("Download Excel" on D03/D07) is built **client-side** (PF1), with no endpoint.
+6. Product CSV import (CONTRACT B.2): `POST /savers/products/import` (multipart, ≤ 2 MB, ≤ 2,000 rows, columns exactly
+   as CONTRACT) → BullMQ job `savers-product-import` → each row validated through `ProductsService` (S3) and created
+   in its own transaction. Rows that fail are collected as `{row, field, code}` and never stop the job. Job state lives
+   in the `ProductImportJob` table (S14c). `GET /savers/products/import/:jobId` → `{ status, rowsOk, rowsFailed, errors }`.
+   Re-uploading with the same `Idempotency-Key` returns the same `jobId` (unique `(organisationId, idempotencyKey)`).
+7. Roles: ORG_ADMIN, enterprise SUPER_ADMIN and view-only ENTERPRISE_ADMIN read all org sites; SITE_ADMIN/STAFF
+   read only their sites (another site → 404 `SAVERS_FORBIDDEN_SITE`); import needs ORG_ADMIN/SUPER_ADMIN/SITE_ADMIN
+   (view-only → 403 `SAVERS_VIEW_ONLY`).
+
+Accept when `*.int-spec.ts` covers:
+- the E16 fixture, where D-tab totals equal the B17 overview totals;
+- the `prior` delta on a two-period fixture, and single-site 403 `SAVERS_MULTI_SITE_ONLY` on `/sites`;
+- `groupId` / `clusterId` / `territoryId` on every D-tab endpoint: per-group totals sum to the enterprise total, and
+  another org's group id → 404;
+- `sort` order, and CSV totals equal JSON totals (parse the CSV in the test);
+- import with 3 good and 2 bad rows (2 errors with row numbers, 3 products created) and the 2,001-row rejection;
+- SITE_ADMIN site scoping and view-only import 403.
+
+Then run `savers:contract:write` for `business/insights-*.json`.
+
+## PB2 — Portal endpoints: admin Savers APIs + market settings (after S13 tasks 5–6)
+**Sessions:** PB2a tasks 1–3 (write rules, overview, businesses, listings) · PB2b task 4 (markets) · PB2c tasks 5–6 (orders, issues, flags).
+CONTRACT §E (all routes except modules/prices, which are PB3, `POST /admin/savers/recalls` (S11) and
+`POST /admin/savers/outbox/:id/replay` (S6));
+SPEC §13. Code: `src/modules/savers/admin/`. Every controller uses `PlatformAdminGuard` + `SaversEnabledGuard`.
+
+Tasks
+1. **Write rules** (one shared `AdminWriteInterceptor` or helper): `reason` required, 3–500 chars, otherwise 400
+   `SAVERS_REASON_REQUIRED`. Audit before/after in the same transaction, with area `SAVERS` (orders, listings,
+   businesses, issues, flags, outbox) or `COMMERCIAL_SETTINGS` (markets).
+2. **Overview & businesses:** `GET /admin/savers/overview` (marketplace KPIs via `InsightsQuery` with platform scope,
+   per currency); `GET /admin/savers/businesses?status=`; `POST …/businesses/:orgId/suspend|unsuspend` `{reason}`.
+   Suspend sets `SaversActivation.saversSuspendedAt/Reason` (S4 columns) and pauses all the org's LIVE/SCHEDULED
+   listings via `ListingsService` (`PauseReason.ADMIN_SUSPENDED`; unsuspend clears the columns and resumes only
+   listings paused for that reason); paid orders stay valid. A suspended org's publish → 403 `SAVERS_NOT_ACTIVATED`.
+3. **Listings:** `GET /admin/savers/listings?q=&status=`; `POST …/listings/:id/remove` `{reason}` → `ListingsService.remove`
+   (open orders follow S9 cancellation rules, which already exist; don't reimplement).
+4. **Market settings (D05):** `GET /admin/savers/markets` (status `LIVE|DRAFT|NOT_SET_UP`), `GET …/markets/:code`,
+   `POST …/markets/:code/settings` `{…settings, effectiveFrom, reason}` creates a **new** `MarketSettingVersion`
+   (never updates a row). `effectiveFrom` must be ≥ tomorrow in the market timezone. Body = every editable `Market`
+   setting from SPEC §3 (`commissionBps`, `donationEnabled`, `donationShareBps`, `donationRecipientName`,
+   `estimatedFeeBps`, `estimatedFeeFixedMinor`, `cancellationCutoffMinutes`, `noShowGraceMinutes`,
+   `reservationTtlSeconds`, `issueReportWindowHours`, `purchaseLimitsEnabled`, `defaultMaxPerCustomer`,
+   `minBagDiscountBps`, `minItemDiscountBps`, `minOrderTotalMinor`, `noShowFlagThreshold`, `issueFlagThreshold`,
+   `flagWindowDays`, `allergenLabels`, `dateRules`, `status`), partial updates allowed. Validation: bps 0–10000,
+   minutes/hours > 0, a recipient is required when donation is on. The response includes `preview` for a $10
+   order from `allocate()`. `GET …/markets/:code/history` joins versions to audit rows (who, when, reason).
+5. **Orders:** `GET /admin/savers/orders?q=` (full `SV-XXXXXX` reference or short ref); `GET …/orders/:id` with the timeline
+   from `OrderEvent`; `POST …/orders/:id/cancel` `{reason}` → `OrderCancellationService.cancel` (`by: ADMIN`);
+   `POST …/orders/:id/refund` `{amountMinor, businessCaused, reason}` → `RefundService` (≤ refundable remaining,
+   otherwise 400 `SAVERS_REFUND_EXCEEDS_REMAINING`). Detail includes `outbox[]` (CONTRACT §E) for the PF4 Replay button.
+6. **Issues & flags:** `GET /admin/savers/issues?status=`; `POST …/issues/:id/propose` `{refundMinor}` (business sees it
+   in B24); `POST …/issues/:id/resolve` `{resolution, refundMinor?, businessCaused}` → refund via `RefundService` and
+   outbox `savers.issue.updated` (stores `proposedRefundMinor` on `SupportIssue`); `GET /admin/savers/flags`;
+   `POST …/flags/:id/review` `{note}` (sets `ConsumerFlag.reviewNote/reviewedAt/reviewedBy`).
+
+Accept when `*.int-spec.ts` covers:
+- non-admin 403 on every route, and a missing reason giving 400 on every write;
+- an audit row per write, and a rolled-back audit when the action fails;
+- version effective-dating (an order paid before `effectiveFrom` keeps the old rate), and the D05 preview
+  `$10 at 20%/10% → $7.60 / $1.90 / $0.19`;
+- suspend pauses listings and blocks publish; refund over the remaining amount → `SAVERS_REFUND_EXCEEDS_REMAINING`;
+- no consumer PII field in any response (snapshot of keys).
+
+## PB3 — Portal endpoints: modules & enterprise prices (right after S2)
+CONTRACT B.8 + §E (`/admin/organisations/:orgId/modules|prices|monthly-fee-preview`); SPEC R-MOD-01..05. Code:
+`src/modules/savers/modules-admin/`. S2 provides the tables, `ModuleAccessService`, the pure
+`previewMonthlyFee()` and the SAVERS-off hook. PB3 adds the HTTP layer and price writes.
+
+Tasks
+1. `GET /savers/modules` (enterprise SUPER_ADMIN or ENTERPRISE_ADMIN read; own org) → CONTRACT B.8 shape using
+   `previewMonthlyFee()`; `monthlyFeeFrom` = first day of next month in org timezone; plus `billingModel` and each
+   site's `billingCode` (read-only, from S16).
+2. `PUT /savers/modules` `{ org?, sites?: [{siteId, module, enabled}] }` (SUPER_ADMIN only; ENTERPRISE_ADMIN →
+   403 `SAVERS_VIEW_ONLY`; a site of another org → 404). Calls `ModuleSwitchService.apply()` (S2), which handles the
+   transaction, the audit row (`MODULES`) and the SAVERS-off hook (that site's LIVE/SCHEDULED listings → PAUSED
+   `MODULE_OFF` immediately; paid orders untouched). Return the recalculated preview.
+3. Admin: `GET/PUT /admin/organisations/:orgId/modules` (same as above, `PlatformAdminGuard`, `reason` required).
+4. Prices: `GET /admin/organisations/:orgId/prices` and `POST` `{ items: [{ priceKey: MFC|CONNECT|MFC_CONNECT|
+   SELL_MORE, siteId?, amountMinor }], saversCommissionBpsOverride?, effectiveFrom, reason }` (`siteId` omitted = org
+   default; SELL_MORE is org-level only). `effectiveFrom` must be the first day of a future month in org timezone.
+   Writes new `ModulePrice` rows (append-only, never updates) and, for the commission override, a new `OrgFeeOverride`
+   (module SAVERS) in the same transaction + audit (`COMMERCIAL_SETTINGS`). Optional `sellMoreAgreement {
+   monthlyFeeMinor, creditAgainstCommission, commissionBps, onboardingFeeMinor }` writes a `SellMoreAgreement` row
+   (stored and shown on D06; nothing charged yet).
+5. `GET /admin/organisations/:orgId/monthly-fee-preview?asOf=` → lines per site + total, current vs next month.
+
+Accept when specs reproduce the deck examples through HTTP:
+- D06 `$882` (5×$129 + 2×$79 + 1×$79, prices effective 1 Jan 2027) and "now $1,032" = the **current** month under
+  the prices effective today. The fixture seeds current prices both $147 / single $99 (5×147 + 3×99 = 1,032) and new
+  prices both $129 / single $79 from 2027-01-01, same switches;
+- D07 `$981` with Sell More `$99`.
+
+Also: E19 (switching Savers off at a site pauses its listings, and a paid order is still collectable); ENTERPRISE_ADMIN
+gets 403 on PUT; non-admin gets 403 on admin routes; a mid-month `effectiveFrom` gives 400; audit rows are written.
