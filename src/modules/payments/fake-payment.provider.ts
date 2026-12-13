@@ -6,6 +6,7 @@ import {
   ConnectedAccountState,
   CreateConnectedAccountInput,
   CreatePaymentInput,
+  CreateTransferInput,
   PaymentInfo,
   PaymentProvider,
   PaymentSettlement,
@@ -40,6 +41,12 @@ export class FakePaymentProvider implements PaymentProvider {
   private readonly refundsByKey = new Map<string, string>();
   /** Saved cards per consumer customer. */
   readonly customerCards = new Map<string, string[]>();
+  readonly transfers = new Map<string, CreateTransferInput & { id: string }>();
+  private readonly transfersByKey = new Map<string, string>();
+  /** Number of createTransfer calls to fail before succeeding (provider error). */
+  failTransfers = 0;
+  transferCalls = 0;
+  readonly payouts = new Map<string, { accountId: string; transferIds: string[] }>();
 
   createConnectedAccount(input: CreateConnectedAccountInput): Promise<ConnectedAccountState> {
     const existing = this.accountsByKey.get(input.idempotencyKey);
@@ -171,6 +178,25 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.all(ids.filter((id) => this.cards.get(id)?.detached === false).map((id) => this.getCard(id)));
   }
 
+  createTransfer(input: CreateTransferInput): Promise<string> {
+    this.transferCalls++;
+    if (this.failTransfers > 0) {
+      this.failTransfers--;
+      return Promise.reject(Object.assign(new Error('fake provider: transfer failed'), { code: 'fake_transfer_failed' }));
+    }
+    const existing = this.transfersByKey.get(input.idempotencyKey);
+    if (existing) return Promise.resolve(existing);
+    const id = `tr_fake_${++this.seq}`;
+    this.transfers.set(id, { ...input, id });
+    this.transfersByKey.set(input.idempotencyKey, id);
+    return Promise.resolve(id);
+  }
+
+  listPayoutTransferIds(accountId: string, payoutId: string): Promise<string[]> {
+    const p = this.payouts.get(payoutId);
+    return Promise.resolve(p && p.accountId === accountId ? [...p.transferIds] : []);
+  }
+
   // ─── spec helpers ──────────────────────────────────────────────────────────
 
   /** The app confirmed the payment and it succeeded (or failed); specs then send the webhook. */
@@ -184,6 +210,13 @@ export class FakePaymentProvider implements PaymentProvider {
   fakeAddCustomerCard(customerId: string, card: CardDetails): void {
     this.fakeAddCard(card);
     this.customerCards.set(customerId, [...(this.customerCards.get(customerId) ?? []), card.paymentMethodId]);
+  }
+
+  /** A connected-account payout that includes these transfers; returns its id (specs then send the webhook). */
+  fakeCreatePayout(accountId: string, transferIds: string[]): string {
+    const id = `po_fake_${++this.seq}`;
+    this.payouts.set(id, { accountId, transferIds });
+    return id;
   }
 
   /** Changes what the provider reports for an account (e.g. onboarding finished, payouts lost). */
@@ -210,6 +243,11 @@ export class FakePaymentProvider implements PaymentProvider {
     this.refunds.clear();
     this.refundsByKey.clear();
     this.customerCards.clear();
+    this.transfers.clear();
+    this.transfersByKey.clear();
+    this.failTransfers = 0;
+    this.transferCalls = 0;
+    this.payouts.clear();
   }
 
   fakeVerify(accountId: string): void {

@@ -11,6 +11,7 @@ import {
   ConnectedAccountState,
   CreateConnectedAccountInput,
   CreatePaymentInput,
+  CreateTransferInput,
   PaymentInfo,
   PaymentProvider,
   PaymentSettlement,
@@ -182,6 +183,42 @@ export class StripeConnectProvider implements PaymentProvider {
       { idempotencyKey: input.idempotencyKey },
     );
     return refund.id;
+  }
+
+  async createTransfer(input: CreateTransferInput): Promise<string> {
+    // Stripe forgets idempotency keys after 24 h: look for an earlier transfer of this order first (R-PAY-01).
+    const earlier = await this.stripe.transfers.list({ transfer_group: input.transferGroup, limit: 100 });
+    const found = earlier.data.find((t) => t.metadata?.payoutKey === input.idempotencyKey);
+    if (found) return found.id;
+    const transfer = await this.stripe.transfers.create(
+      {
+        amount: input.amountMinor,
+        currency: input.currency.toLowerCase(),
+        destination: input.destination,
+        source_transaction: input.sourceTransaction,
+        transfer_group: input.transferGroup,
+        metadata: { orderId: input.orderId, payoutKey: input.idempotencyKey, source: 'saveful-savers' },
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return transfer.id;
+  }
+
+  async listPayoutTransferIds(accountId: string, payoutId: string): Promise<string[]> {
+    // On the connected account each transfer arrives as a payment whose charge points back at the transfer.
+    const ids: string[] = [];
+    for await (const txn of this.stripe.balanceTransactions.list(
+      { payout: payoutId, type: 'payment', expand: ['data.source'], limit: 100 },
+      { stripeAccount: accountId },
+    )) {
+      const source = txn.source;
+      if (source && typeof source === 'object' && source.object === 'charge') {
+        const transfer = source.source_transfer;
+        const id = typeof transfer === 'string' ? transfer : (transfer?.id ?? null);
+        if (id) ids.push(id);
+      }
+    }
+    return ids;
   }
 
   async listCustomerCards(customerId: string): Promise<CardDetails[]> {

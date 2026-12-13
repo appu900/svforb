@@ -13,6 +13,7 @@ import {
   ConsumerOrderStatusSchema,
   ErrorBodySchema,
   EventsBatchSchema,
+  NoShowDataSchema,
   OrderCollectedDataSchema,
   PreparationSchema,
   ReceiptAckSchema,
@@ -22,6 +23,7 @@ import {
 } from '../../src/modules/internal-api/contract/internal-savers.contract';
 import { RedisService } from '../../src/infra/redis/redis.service';
 import { MarketSettingsService } from '../../src/modules/marketplace-core/markets/market-settings.service';
+import { NoShowService } from '../../src/modules/savers/collections/no-show.service';
 import { CollectionCodeCrypto } from '../../src/modules/savers/orders/collection-code.crypto';
 import { createOrganisation, createSite, createUser, truncateSavers, truncateTables } from '../utils/db';
 import { recordFixture } from './utils/contract-fixtures';
@@ -380,6 +382,7 @@ describe('S8a collections and redemption over HTTP (local test DB)', () => {
 
   describe('B11.1 allow late (R-ORD-31)', () => {
     it('after the window: swipe refused, staff allow 15 min, swipe works; only extends; audited', async () => {
+      t.ordersQueue.noShows = [];
       const { order } = await paidOrder();
       t.clock.at = new Date(END.getTime() + 10 * 60_000);
       fails(await swipe(order.publicId), 409, 'SAVERS_NOT_IN_WINDOW');
@@ -388,12 +391,41 @@ describe('S8a collections and redemption over HTTP (local test DB)', () => {
       expect(AllowLateSchema.parse(res.body)).toEqual({ orderId: order.publicId, lateUntil: expected });
       recordFixture('business/collections-allow-late.json', res.body, 'response200');
       expect((await allowLate(order.publicId, 15).expect(200)).body.lateUntil).toBe(expected);
+      // S8b: the no-show check moves with the deadline (late time + 30 min grace).
+      expect(t.ordersQueue.noShows.filter((n) => n.orderId === order.id).map((n) => n.dueAt)).toEqual([
+        new Date(END.getTime() + 30 * 60_000).toISOString(),
+        new Date(END.getTime() + 55 * 60_000).toISOString(),
+      ]);
       expect((await status(order.publicId).expect(200)).body).toMatchObject({ canSwipeNow: true, lateUntil: expected });
       await swipe(order.publicId).expect(200);
       fails(await allowLate(order.publicId, 30), 409, 'SAVERS_ALREADY_COLLECTED');
       expect(await t.prisma.orderEvent.count({ where: { orderId: order.id, type: 'LATE_ALLOWED' } })).toBe(1);
       expect((await allowLate(order.publicId, 20)).status).toBe(400);
       fails(await allowLate(order.publicId, 15, staff2), 404, 'SAVERS_FORBIDDEN_SITE');
+    });
+  });
+
+  describe('S8b no-show (R-ORD-30, E5)', () => {
+    it('after window + grace: listed under no-shows, status NO_SHOW, swipe / code / late refused; event recorded', async () => {
+      const { order, code } = await paidOrder();
+      t.clock.at = new Date(END.getTime() + 30 * 60_000);
+      expect(await t.app.get(NoShowService).markNoShow(order.id)).toBe(true);
+
+      const view = CollectionsSchema.parse((await http().get(`/api/v1/savers/collections?siteId=${siteId}&date=2026-11-30`).set(as(staff)).expect(200)).body);
+      expect(view.afterWindow.noShows.map((o) => o.orderId)).toEqual([order.publicId]);
+      expect(view.afterWindow.inGrace).toEqual([]);
+      expect(view.awaiting).toEqual([]);
+      expectNoPii(view);
+      expect(ConsumerOrderStatusSchema.parse((await status(order.publicId).expect(200)).body)).toMatchObject({ status: 'NO_SHOW', canSwipeNow: false });
+      fails(await swipe(order.publicId), 409, 'SAVERS_NO_SHOW_FINAL');
+      fails(await verify(code), 409, 'SAVERS_NO_SHOW_FINAL');
+      fails(await handover(order.publicId), 409, 'SAVERS_NO_SHOW_FINAL');
+      fails(await allowLate(order.publicId, 15), 409, 'SAVERS_NO_SHOW_FINAL');
+
+      const events = await t.prisma.outboxEvent.findMany({ where: { type: 'savers.order.no_show' } });
+      const batch = EventsBatchSchema.parse(JSON.parse(JSON.stringify({ events: [{ eventId: events[0].eventId, ...(events[0].payload as object) }] })));
+      expect(NoShowDataSchema.parse(batch.events[0].data)).toEqual({ orderId: order.publicId, purchaserRef: BUYER });
+      recordFixture('events/savers.order.no_show.json', batch);
     });
   });
 });

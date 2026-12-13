@@ -5,10 +5,16 @@ export const SAVERS_ORDER_JOBS = {
   EXPIRE: 'order.expire_reservation',
   /** Repeatable safety net for missed expiry jobs. */
   SWEEP: 'order.expiry_sweep',
+  /** S8b: one delayed job per order at its deadline + no-show grace (R-ORD-30); re-added when late is allowed. */
+  NO_SHOW: 'order.no_show',
+  /** S8b: repeatable safety net for missed no-show jobs. */
+  NO_SHOW_SWEEP: 'order.no_show_sweep',
 } as const;
 
 export const ORDER_EXPIRY_SWEEP_EVERY_MS = 60 * 1000;
 export const ORDER_EXPIRY_SWEEP_BATCH = 100;
+export const NO_SHOW_SWEEP_EVERY_MS = 5 * 60 * 1000;
+export const NO_SHOW_SWEEP_BATCH = 100;
 
 export const SAVERS_ORDER_JOB_OPTIONS = {
   attempts: 8,
@@ -26,6 +32,7 @@ export const ORDER_EVENT = {
   RESERVATION_EXPIRED: 'RESERVATION_EXPIRED',
   LATE_PAYMENT_CONFIRMED: 'LATE_PAYMENT_CONFIRMED',
   REFUNDED_STOCK_GONE: 'REFUNDED_STOCK_GONE',
+  NO_SHOW: 'NO_SHOW',
 } as const;
 
 /** Collection code attempts per order before giving up (a clash among a site's ACTIVE codes is ~1 in 10⁶ per code). */

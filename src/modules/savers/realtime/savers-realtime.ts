@@ -27,11 +27,20 @@ export interface OrderCollectedEvent {
   method: string;
 }
 
+/** CONTRACT §J `order.no_show` (S8b): the order left "awaiting" for the no-show list; clients re-fetch. */
+export interface OrderNoShowEvent {
+  orderId: string;
+  siteId: number;
+  shortRef: string;
+  lines: { name: string; quantity: number }[];
+}
+
 /** What services emit after a commit. S8's `/savers` gateway implements it; clients re-fetch on each event. */
 export interface SaversRealtime {
   listingUpdated(event: ListingUpdatedEvent): void;
   orderCreated(event: OrderCreatedEvent): void;
   orderCollected(event: OrderCollectedEvent): void;
+  orderNoShow(event: OrderNoShowEvent): void;
 }
 
 /** Until S8 binds the gateway, emits go nowhere. */
@@ -45,5 +54,8 @@ export class NoopSaversRealtime implements SaversRealtime {
   }
   orderCollected(): void {
     // S8c: socket `order.collected` to the site room
+  }
+  orderNoShow(): void {
+    // S8c: socket `order.no_show` to the site room
   }
 }

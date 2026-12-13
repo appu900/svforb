@@ -3646,6 +3646,8 @@ model SaversOrder {
   paymentFailureReason      PaymentFailureReason?
   /// Idempotency-Key of the redemption (swipe or handover) that collected the order (S8, R-COL-07)
   redemptionIdempotencyKey  String?
+  /// Who the no-show counts against (R-ORD-35): the food recipient when the order went NO_SHOW (S8b)
+  noShowConsumerId          Int?
   createdAt                 DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @db.Timestamptz(3)
 
@@ -3659,6 +3661,10 @@ model SaversOrder {
   @@unique([purchaserId, idempotencyKey])
   /// B11 "Just collected" (S8)
   @@index([siteId, collectedAt])
+  /// S8b no-show sweep, payout sweep, consumer no-show count
+  @@index([status, collectionEnd])
+  @@index([payoutState, updatedAt])
+  @@index([noShowConsumerId, noShowAt])
   @@index([siteId, status, collectionStart])
   @@index([organisationId, status, createdAt])
   @@index([purchaserId, createdAt])
@@ -3891,6 +3897,8 @@ model ConsumerFlag {
   createdAt  DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime           @updatedAt @db.Timestamptz(3)
 
+  /// One OPEN flag per consumer and reason (S8b)
+  @@unique([consumerId, reason], map: "consumer_flags_open_key", where: raw("(status = 'OPEN'::\"ConsumerFlagStatus\")"))
   @@index([consumerId, reason, status])
   @@index([status, createdAt])
   @@map("consumer_flags")

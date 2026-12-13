@@ -46,12 +46,29 @@ export interface NewOrderNotice {
   timezone: string;
 }
 
+export interface NoShowNotice {
+  organisationId: number;
+  siteId: number;
+  orderId: string;
+  reference: string;
+}
+
+/** A transfer that failed for good (`reference` set), or a bank payout of several transfers that failed. */
+export interface PayoutFailedNotice {
+  organisationId: number;
+  reference: string | null;
+}
+
 export interface SaversBusinessNotifier {
   verificationChanged(organisationId: number): Promise<void>;
   /** S7b: an order was paid (SPEC §9 SAVERS_NEW_ORDER). */
   newOrder(notice: NewOrderNotice): Promise<void>;
   /** R-LST-21: 30 minutes before collection ends with food left. */
   listingExpiring(notice: ListingExpiringNotice): Promise<void>;
+  /** S8b: R-ORD-30 (SPEC §9 SAVERS_NO_SHOW). */
+  noShow(notice: NoShowNotice): Promise<void>;
+  /** S8b: R-PAY-06 (SPEC §9 SAVERS_PAYOUT_FAILED). */
+  payoutFailed(notice: PayoutFailedNotice): Promise<void>;
 }
 
 /**
@@ -80,6 +97,24 @@ export function newOrderCopy(n: NewOrderNotice): { title: string; body: string }
     .replace(/\s(?=[ap]m$)/, '');
   const items = n.units === 1 ? '1 item' : `${n.units} items`;
   return { title: 'New Saveful Savers order', body: `#${n.reference.slice(-4)}: ${items}, collection from ${time}.` };
+}
+
+/** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_NO_SHOW; no design yet). */
+export function noShowCopy(n: NoShowNotice): { title: string; body: string } {
+  return {
+    title: 'Order not collected',
+    body: `#${n.reference.slice(-4)} wasn't collected in time. You'll still be paid for it, and you can relist or donate the food.`,
+  };
+}
+
+/** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_PAYOUT_FAILED; no design yet). */
+export function payoutFailedCopy(n: PayoutFailedNotice): { title: string; body: string } {
+  return {
+    title: 'Payout failed',
+    body: n.reference
+      ? `We couldn't send the payout for #${n.reference.slice(-4)}. Check your payout account details.`
+      : `A payout to your bank account failed. Check your payout account details.`,
+  };
 }
 
 /**
@@ -111,6 +146,17 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
       listingId: n.listingId,
       siteId: String(n.siteId),
     });
+  }
+
+  async noShow(n: NoShowNotice): Promise<void> {
+    await this.send(n.organisationId, n.siteId, 'SAVERS_NO_SHOW', noShowCopy(n), `savefulbusiness://savers/orders/${n.orderId}`, {
+      orderId: n.orderId,
+      siteId: String(n.siteId),
+    });
+  }
+
+  async payoutFailed(n: PayoutFailedNotice): Promise<void> {
+    await this.send(n.organisationId, null, 'SAVERS_PAYOUT_FAILED', payoutFailedCopy(n), 'savefulbusiness://savers/activation', {});
   }
 
   /** Org admins, plus (for a site event) the non-driver users with access to that site. */

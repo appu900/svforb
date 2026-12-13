@@ -65,6 +65,23 @@ export interface RefundInput {
   reason: string;
 }
 
+/** Transfer of the business share to a connected account (ARCHITECTURE §5 separate charges and transfers). */
+export interface CreateTransferInput {
+  amountMinor: number;
+  /** ISO 4217, upper case */
+  currency: string;
+  /** Connected account id */
+  destination: string;
+  /** The order's charge, so the transfer can run before the funds settle */
+  sourceTransaction: string;
+  /** Order reference (the payment's `transfer_group`) */
+  transferGroup: string;
+  /** Order public id (metadata `orderId`) */
+  orderId: string;
+  /** `payout:{orderId}`: the same key never transfers twice (R-PAY-01) */
+  idempotencyKey: string;
+}
+
 export interface CreatePaymentInput {
   amountMinor: number;
   /** ISO 4217, upper case (e.g. "AUD") */
@@ -119,6 +136,10 @@ export interface PaymentProvider {
   refundPayment(input: RefundInput): Promise<string>;
   /** The consumer's saved cards (R-ORD-09, CONTRACT §C payment-methods). */
   listCustomerCards(customerId: string): Promise<CardDetails[]>;
+  /** S8b: transfers the business share; returns the transfer id. A key already used returns the first transfer. */
+  createTransfer(input: CreateTransferInput): Promise<string>;
+  /** S8b: transfer ids included in a connected account's payout (via the payout's balance transactions). */
+  listPayoutTransferIds(accountId: string, payoutId: string): Promise<string[]>;
 }
 
 /** Stripe-style account readiness (SPEC §4 step 2). */

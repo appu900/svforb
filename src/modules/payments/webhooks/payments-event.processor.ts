@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { BusinessPaymentMethodService } from '../business-payment-method.service';
 import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
 import { PayoutAccountsService } from '../payout-accounts.service';
-import { PaymentEventsHub, PaymentSignal } from './payment-events.hub';
+import { ConnectPayoutOutcome, PaymentEventsHub, PaymentSignal } from './payment-events.hub';
 import { StripeEventJob } from './payments-queue';
 
 interface PaymentIntentObject {
@@ -19,6 +19,17 @@ const PAYMENT_INTENT_SIGNALS: Record<string, PaymentSignal> = {
 
 interface AccountObject {
   id?: string;
+}
+
+/** Connected-account bank payouts (S8b), mapped to Savers transfers through their balance transactions. */
+const PAYOUT_OUTCOMES: Record<string, ConnectPayoutOutcome> = {
+  'payout.paid': 'PAID',
+  'payout.failed': 'FAILED',
+};
+
+interface PayoutObject {
+  id?: string;
+  failure_code?: string | null;
 }
 
 interface SetupIntentObject {
@@ -48,6 +59,16 @@ export class PaymentsEventProcessor {
     if (source === 'CONNECT' && event.type === 'account.updated') {
       const accountId = event.account ?? (event.data.object as AccountObject).id;
       if (accountId) await this.payoutAccounts.refresh(accountId);
+      return;
+    }
+    const outcome = PAYOUT_OUTCOMES[event.type];
+    if (source === 'CONNECT' && outcome) {
+      const payout = event.data.object as PayoutObject;
+      if (event.account && payout.id) {
+        if (!(await this.paymentEvents.dispatchPayout(event.account, payout.id, outcome, payout.failure_code ?? null))) {
+          throw new Error('No Savers payout handler registered');
+        }
+      }
       return;
     }
     if (source === 'PLATFORM' && event.type === 'setup_intent.succeeded') {

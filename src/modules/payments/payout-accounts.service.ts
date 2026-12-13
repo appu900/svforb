@@ -3,6 +3,7 @@ import { PayoutAccount, Prisma } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { SaversClock } from '../savers/savers-clock';
 import { SAVERS_BUSINESS_NOTIFIER, SaversBusinessNotifier } from '../savers/notifications/savers-business-notifier';
+import { PaymentEventsHub } from './webhooks/payment-events.hub';
 import { ConnectedAccountState, PAYMENT_PROVIDER, PaymentProvider, isPayoutReady } from './payment-provider.interface';
 
 /**
@@ -18,6 +19,7 @@ export class PayoutAccountsService {
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(SAVERS_BUSINESS_NOTIFIER) private readonly notifier: SaversBusinessNotifier,
     private readonly clock: SaversClock,
+    private readonly hub: PaymentEventsHub,
   ) {}
 
   get(organisationId: number): Promise<PayoutAccount | null> {
@@ -68,6 +70,7 @@ export class PayoutAccountsService {
       },
     });
     if (lost) await this.notifier.verificationChanged(account.organisationId);
+    if (!payoutAccountReady(account) && payoutAccountReady(updated)) await this.hub.payoutAccountReady(account.organisationId);
     return updated;
   }
 }

@@ -20,6 +20,7 @@ import { PAYMENT_PROVIDER, PaymentInfo, PaymentProvider, PaymentSettlement } fro
 import { PaymentEventHandler, PaymentEventsHub, PaymentSignal } from '../../payments/webhooks/payment-events.hub';
 import { remaining } from '../listings/listing.rules';
 import { AfterCommit, ListingsService, runAfter } from '../listings/listings.service';
+import { NoShowService } from '../collections/no-show.service';
 import { SAVERS_BUSINESS_NOTIFIER, SaversBusinessNotifier } from '../notifications/savers-business-notifier';
 import { SAVERS_REALTIME, SaversRealtime } from '../realtime/savers-realtime';
 import { SaversClock } from '../savers-clock';
@@ -63,6 +64,7 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(SAVERS_BUSINESS_NOTIFIER) private readonly notifier: SaversBusinessNotifier,
     @Inject(SAVERS_REALTIME) private readonly realtime: SaversRealtime,
+    private readonly noShows: NoShowService,
   ) {}
 
   onModuleInit(): void {
@@ -313,6 +315,7 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
           timezone: ctx.timezone,
         }),
       () => this.realtime.orderCreated({ orderId: order.publicId, siteId: order.siteId, shortRef: `#${order.reference.slice(-4)}` }),
+      () => this.noShows.schedule(order),
     );
     this.logger.log(JSON.stringify({ msg: 'savers order paid', orderId: order.publicId, reference: order.reference, event }));
   }

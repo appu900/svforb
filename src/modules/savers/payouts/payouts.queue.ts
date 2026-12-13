@@ -1,0 +1,37 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Queue } from 'bullmq';
+import { PAYOUT_SWEEP_EVERY_MS, SAVERS_PAYOUT_JOB_OPTIONS, SAVERS_PAYOUT_JOBS, SAVERS_PAYOUTS_QUEUE } from './payouts.constants';
+
+export interface PayoutJob {
+  orderId: number;
+}
+
+/** Payouts (R-PAY-01, S8b): a job per due order plus a 5-minute sweep. Specs replace this class. */
+@Injectable()
+export class PayoutsQueue implements OnModuleInit {
+  private readonly logger = new Logger(PayoutsQueue.name);
+
+  constructor(@InjectQueue(SAVERS_PAYOUTS_QUEUE) private readonly queue: Queue) {}
+
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.queue.add(
+        SAVERS_PAYOUT_JOBS.SWEEP,
+        {},
+        { ...SAVERS_PAYOUT_JOB_OPTIONS, attempts: 1, jobId: 'savers-payout-sweep', repeat: { every: PAYOUT_SWEEP_EVERY_MS } },
+      );
+    } catch (err) {
+      this.logger.warn(`Could not schedule the Savers payout sweep: ${(err as Error).message}`);
+    }
+  }
+
+  /** After the order became due commits. Never throws: the sweep covers a failed enqueue. */
+  async enqueue(orderId: number): Promise<void> {
+    try {
+      await this.queue.add(SAVERS_PAYOUT_JOBS.PAYOUT, { orderId } satisfies PayoutJob, { ...SAVERS_PAYOUT_JOB_OPTIONS, jobId: `payout-${orderId}` });
+    } catch (err) {
+      this.logger.warn(`Could not enqueue the payout for order ${orderId}: ${(err as Error).message}`);
+    }
+  }
+}

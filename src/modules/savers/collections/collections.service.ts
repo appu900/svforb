@@ -15,6 +15,7 @@ import {
   JUST_COLLECTED_MS,
   shortRef,
 } from './collections.constants';
+import { NoShowService } from './no-show.service';
 import { inRedemptionWindow, redemptionDeadline, redemptionStateError, RedemptionResult, RedemptionService } from './redemption.service';
 
 type OrderWithLines = SaversOrder & { lines: SaversOrderLine[] };
@@ -82,6 +83,7 @@ export class CollectionsService {
     private readonly codes: CollectionCodeCrypto,
     private readonly redis: RedisService,
     private readonly redemption: RedemptionService,
+    private readonly noShows: NoShowService,
   ) {}
 
   /** B11 for one site and local date (default today in the site's timezone). */
@@ -232,7 +234,11 @@ export class CollectionsService {
       });
       return rows[0].lateUntil;
     });
-    if (updated) return { orderId: order.publicId, lateUntil: updated.toISOString() };
+    if (updated) {
+      // R-ORD-31: the no-show check moves with the new deadline.
+      await this.noShows.schedule({ id: order.id, collectionEnd: order.collectionEnd, lateUntil: updated, noShowGraceMinutes: order.noShowGraceMinutes });
+      return { orderId: order.publicId, lateUntil: updated.toISOString() };
+    }
     const actual = await this.prisma.saversOrder.findUniqueOrThrow({ where: { id: order.id } });
     if (actual.status === SaversOrderStatus.AWAITING_COLLECTION && actual.refundState !== OrderRefundState.FULL && actual.lateUntil) {
       // Already allowed at least this late: nothing to extend.

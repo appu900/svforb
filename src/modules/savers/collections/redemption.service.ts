@@ -4,7 +4,6 @@ import {
   CollectionAuthorisationStatus,
   CollectionHolderType,
   Consumer,
-  ModuleKey,
   OrderActorType,
   OrderRefundState,
   OutcomePathway,
@@ -13,11 +12,11 @@ import {
   RedemptionMethod,
   SaversOrder,
   SaversOrderStatus,
-  WeightBasis,
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { OutboxService } from '../../outbox/outbox.service';
 import { orderEventLines } from '../orders/order-event-data';
+import { PayoutsQueue } from '../payouts/payouts.queue';
 import { SAVERS_REALTIME, SaversRealtime } from '../realtime/savers-realtime';
 import {
   alreadyCollected,
@@ -30,7 +29,8 @@ import {
   receiptAckNotRequired,
 } from '../savers.errors';
 import { SaversClock } from '../savers-clock';
-import { COLLECTION_EVENT, ORDER_LINE_SOURCE, shortRef } from './collections.constants';
+import { COLLECTION_EVENT, shortRef } from './collections.constants';
+import { writeLineOutcomes } from './food-outcomes';
 
 type Tx = Prisma.TransactionClient;
 
@@ -95,7 +95,7 @@ export function redemptionStateError(order: SaversOrder): Error {
  * Collection (S8; SPEC §8.2 R-COL-04..10). One conditional UPDATE decides who wins: of any number of swipes and
  * handovers at once, exactly one collects (E4); the rest get the actual state. The same transaction voids every
  * authorisation and the code, records the event, the food outcome, the `savers.order.collected` outbox row, and
- * marks the payout due (`payoutState = PENDING`, picked up by S8b's payout worker).
+ * marks the payout due (`payoutState = PENDING`); the payout job is enqueued after commit (S8b).
  */
 @Injectable()
 export class RedemptionService {
@@ -106,6 +106,7 @@ export class RedemptionService {
     private readonly clock: SaversClock,
     private readonly outbox: OutboxService,
     @Inject(SAVERS_REALTIME) private readonly realtime: SaversRealtime,
+    private readonly payouts: PayoutsQueue,
   ) {}
 
   async redeem(publicId: string, by: Redeemer, idempotencyKey: string): Promise<RedemptionResult> {
@@ -154,6 +155,7 @@ export class RedemptionService {
       throw redemptionStateError(actual);
     }
     this.realtime.orderCollected(collected.socket);
+    await this.payouts.enqueue(order.id);
     this.logger.log(JSON.stringify({ msg: 'savers order collected', orderId: publicId, method }));
     return { status: 'COLLECTED', collectedAt: now.toISOString() };
   }
@@ -259,25 +261,7 @@ export class RedemptionService {
     });
 
     const { lines, view } = await orderEventLines(tx, orderId);
-    for (const line of lines) {
-      const weight = line.netWeightKg === null ? null : new Prisma.Decimal(line.netWeightKg).mul(line.quantity);
-      await tx.foodOutcome.create({
-        data: {
-          module: ModuleKey.SAVERS,
-          pathway: OutcomePathway.SOLD_TO_CONSUMER,
-          siteId: order.siteId,
-          organisationId: order.organisationId,
-          sourceType: ORDER_LINE_SOURCE,
-          sourceId: line.publicId,
-          rootListingId: await rootListingId(tx, line.listingId),
-          units: line.quantity,
-          weightKg: weight,
-          weightBasis: weight === null ? WeightBasis.UNKNOWN : WeightBasis.ESTIMATED,
-          valueMinor: line.unitPriceMinor * line.quantity,
-          occurredAt: now,
-        },
-      });
-    }
+    await writeLineOutcomes(tx, order, lines, OutcomePathway.SOLD_TO_CONSUMER, now);
 
     const refs = await this.consumerRefs(tx, order);
     await this.outbox.add(tx, {
@@ -325,16 +309,4 @@ export class RedemptionService {
 export function foodRecipientId(order: Pick<SaversOrder, 'purchaserId'>, auths: CollectionAuthorisation[]): number {
   const gift = auths.find((a) => a.holderType === CollectionHolderType.GIFT_RECIPIENT && a.status !== CollectionAuthorisationStatus.REVOKED && a.consumerId !== null);
   return gift?.consumerId ?? order.purchaserId;
-}
-
-/** R-MFC-02: outcomes attach to the first listing of a relist chain. */
-async function rootListingId(tx: Tx, listingId: number): Promise<number> {
-  const rows = await tx.$queryRaw<{ id: number }[]>`
-    WITH RECURSIVE chain AS (
-      SELECT "id", "relistOfId", 0 AS depth FROM "savers_listings" WHERE "id" = ${listingId}
-      UNION ALL
-      SELECT l."id", l."relistOfId", c.depth + 1 FROM "savers_listings" l JOIN chain c ON l."id" = c."relistOfId" WHERE c.depth < 50
-    )
-    SELECT "id" FROM chain ORDER BY depth DESC LIMIT 1`;
-  return rows[0]?.id ?? listingId;
 }

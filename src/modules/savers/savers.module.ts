@@ -6,6 +6,11 @@ import { ConsumerCardsService } from './orders/consumer-cards.service';
 import { OrderPaymentService } from './orders/order-payment.service';
 import { SAVERS_ORDERS_QUEUE } from './orders/orders.constants';
 import { OrdersQueue } from './orders/orders.queue';
+import { NoShowService } from './collections/no-show.service';
+import { PayoutService } from './payouts/payout.service';
+import { SAVERS_PAYOUTS_QUEUE } from './payouts/payouts.constants';
+import { PayoutsQueue } from './payouts/payouts.queue';
+import { PayoutsWorker } from './payouts/payouts.worker';
 import { OrdersWorker } from './orders/orders.worker';
 import { CheckoutService } from './checkout/checkout.service';
 import { Module } from '@nestjs/common';
@@ -51,7 +56,7 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
  * EnterpriseModule, which would pull in its queues and controllers.
  */
 @Module({
-  imports: [MarketplaceCoreModule, S3Module, PaymentsModule, OutboxModule, BullModule.registerQueue({ name: SAVERS_LISTINGS_QUEUE }, { name: SAVERS_ORDERS_QUEUE })],
+  imports: [MarketplaceCoreModule, S3Module, PaymentsModule, OutboxModule, BullModule.registerQueue({ name: SAVERS_LISTINGS_QUEUE }, { name: SAVERS_ORDERS_QUEUE }, { name: SAVERS_PAYOUTS_QUEUE })],
   controllers: [
     SaversModulesController,
     AdminOrgModulesController,
@@ -87,6 +92,10 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     OrderPaymentService,
     OrdersQueue,
     OrdersWorker,
+    NoShowService,
+    PayoutsQueue,
+    PayoutsWorker,
+    PayoutService,
     ConsumerCardsService,
     RedemptionService,
     CollectionsService,

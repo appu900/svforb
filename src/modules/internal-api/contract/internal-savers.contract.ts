@@ -210,6 +210,9 @@ export const OrderCollectedDataSchema = z
 /** §F `savers.order.receipt_acknowledged` data (S8). */
 export const ReceiptAcknowledgedDataSchema = z.object({ orderId: z.string().min(1), foodRecipientRef: consumerRef }).strict();
 
+/** §F `savers.order.no_show` (S8b). */
+export const NoShowDataSchema = z.object({ orderId: z.string().min(1), purchaserRef: consumerRef }).strict();
+
 /** Data schema per event type built so far (S8b+ add theirs). */
 export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.listing.published': ListingEventDataSchema,
@@ -217,6 +220,7 @@ export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.order.paid': OrderPaidDataSchema,
   'savers.order.collected': OrderCollectedDataSchema,
   'savers.order.receipt_acknowledged': ReceiptAcknowledgedDataSchema,
+  'savers.order.no_show': NoShowDataSchema,
 };
 
 /** §C checkout response 201 (S7). */
