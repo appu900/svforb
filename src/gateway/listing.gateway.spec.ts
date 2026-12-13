@@ -101,10 +101,10 @@ describe('ListingGateway auth (R-SEC-05)', () => {
     expect((ListingGateway.prototype as unknown as Record<string, unknown>).handleGreetClient).toBeUndefined();
   });
 
-  it('refuses room subscriptions from an unauthenticated socket', () => {
+  it('refuses room subscriptions from an unauthenticated socket', async () => {
     const client = fakeSocket();
-    expect(gateway.handleListingSubscribe({ listingId: 1 }, client)).toEqual(expect.objectContaining({ status: 'error' }));
-    expect(gateway.handleClaimSubscribe({ claimId: 1 }, client)).toEqual(expect.objectContaining({ status: 'error' }));
+    expect(await gateway.handleListingSubscribe({ listingId: 1 }, client)).toEqual(expect.objectContaining({ status: 'error' }));
+    expect(await gateway.handleClaimSubscribe({ claimId: 1 }, client)).toEqual(expect.objectContaining({ status: 'error' }));
     expect(client.join).not.toHaveBeenCalled();
   });
 

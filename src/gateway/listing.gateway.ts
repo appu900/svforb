@@ -50,7 +50,10 @@ export class ListingGateway implements OnGatewayConnection, OnGatewayDisconnect 
    * Anything else is disconnected before it can join a room (R-SEC-05).
    */
   async handleConnection(client: Socket) {
-    const user = await this.authenticate(client);
+    // Stored before any await: a message sent right after `connect` waits for this check instead of racing it.
+    const pending = this.authenticate(client);
+    client.data.auth = pending;
+    const user = await pending;
     if (!user) {
       this.logger.warn(`Rejected unauthenticated socket=${client.id}`);
       client.emit('error', UNAUTHORIZED);
@@ -81,18 +84,19 @@ export class ListingGateway implements OnGatewayConnection, OnGatewayDisconnect 
     }
   }
 
-  /** Messages can race the async handshake check, so each handler re-checks. */
-  private userOf(client: Socket): Jwtpayload | null {
-    return (client.data?.user as Jwtpayload | undefined) ?? null;
+  /** The handshake's user; waits for the check when a message arrives before it finished. */
+  private async userOf(client: Socket): Promise<Jwtpayload | null> {
+    const pending = client.data?.auth as Promise<Jwtpayload | null> | undefined;
+    return pending ? await pending : null;
   }
 
   // Restaurant subscribes to listing-level events (all claims, status changes)
   @SubscribeMessage('subscribe:listing')
-  handleListingSubscribe(
+  async handleListingSubscribe(
     @MessageBody() data: { listingId: number },
     @ConnectedSocket() client: Socket,
   ) {
-    if (!this.userOf(client)) return UNAUTHORIZED;
+    if (!(await this.userOf(client))) return UNAUTHORIZED;
     const room = `listing:${data.listingId}`;
     client.join(room);
     this.logger.log(`socket=${client.id} joined listing room=${room}`);
@@ -101,11 +105,11 @@ export class ListingGateway implements OnGatewayConnection, OnGatewayDisconnect 
 
   // Charity + Restaurant subscribe to a specific claim (driver location, driver assigned)
   @SubscribeMessage('subscribe:claim')
-  handleClaimSubscribe(
+  async handleClaimSubscribe(
     @MessageBody() data: { claimId: number },
     @ConnectedSocket() client: Socket,
   ) {
-    if (!this.userOf(client)) return UNAUTHORIZED;
+    if (!(await this.userOf(client))) return UNAUTHORIZED;
     const room = `claim:${data.claimId}`;
     client.join(room);
     this.logger.log(`socket=${client.id} joined claim room=${room}`);
@@ -118,7 +122,7 @@ export class ListingGateway implements OnGatewayConnection, OnGatewayDisconnect 
     @MessageBody() data: { driverId?: number; listingId: number; claimId: number },
     @ConnectedSocket() client: Socket,
   ) {
-    const user = this.userOf(client);
+    const user = await this.userOf(client);
     if (!user) return UNAUTHORIZED;
     // The driver is whoever holds the token, as on POST /drivers/pickup/accept.
     if (data.driverId !== undefined && data.driverId !== user.sub) {
@@ -185,7 +189,7 @@ export class ListingGateway implements OnGatewayConnection, OnGatewayDisconnect 
     @MessageBody() data: { driverId?: number; claimId: number; lat: number; lng: number },
     @ConnectedSocket() client: Socket,
   ) {
-    const user = this.userOf(client);
+    const user = await this.userOf(client);
     if (!user) return UNAUTHORIZED;
     if (data.driverId !== undefined && data.driverId !== user.sub) {
       return { status: 'error', message: 'Forbidden' };

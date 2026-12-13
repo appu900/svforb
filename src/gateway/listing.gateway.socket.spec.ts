@@ -22,7 +22,12 @@ describe('ListingGateway over a real socket', () => {
       providers: [
         ListingGateway,
         { provide: JwtService, useValue: new JwtService({ secret: SECRET }) },
-        { provide: PrismaService, useValue: { user: { findUnique: async () => ({ isActive: true }) } } },
+        // The user lookup is slow on purpose: a message sent right after `connect` must wait for the handshake check
+        // instead of being refused (it used to race it).
+        {
+          provide: PrismaService,
+          useValue: { user: { findUnique: () => new Promise((resolve) => setTimeout(() => resolve({ isActive: true }), 50)) } },
+        },
         { provide: DriverLocationService, useValue: {} },
         { provide: HttpCacheService, useValue: { invalidate: jest.fn() } },
       ],
