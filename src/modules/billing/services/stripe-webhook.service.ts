@@ -117,7 +117,7 @@ export class StripeWebhookService {
     } catch (err) {
       // Roll back the idempotency marker so Stripe's retry can succeed.
       await this.prisma.stripeWebhookEvent
-        .delete({ where: { stripeEventId: event.id } })
+        .deleteMany({ where: { stripeEventId: event.id, source: 'BILLING' } })
         .catch(() => undefined);
       throw err;
     }

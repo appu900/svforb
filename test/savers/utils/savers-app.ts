@@ -1,7 +1,7 @@
 /**
  * Boots a small Nest app around the real Savers HTTP layer for *.e2e-spec.ts:
  * real JWT strategy, ValidationPipe (as main.ts), subscription write gate, HTTP cache, Prisma on the test DB,
- * Redis DB 5, a fake S3 presigner. Skips the rest of AppModule (firebase, queues, Stripe), which Savers routes do not need.
+ * Redis DB 5, a fake S3 presigner, the fake payment provider with webhook jobs run inline, a recording notifier. Skips the rest of AppModule (firebase, queues, Stripe), which Savers routes do not need.
  * Only ever run under test/setup-env.ts, which refuses any non-test DATABASE_URL.
  */
 import { Global, INestApplication, Module, ValidationPipe } from '@nestjs/common';
@@ -23,6 +23,15 @@ import { SaversClock } from '../../../src/modules/savers/savers-clock';
 import { SubscriptionInterceptor } from '../../../src/modules/subscriptions/interceptors/subscription.interceptor';
 import { SubscriptionAccessService } from '../../../src/modules/subscriptions/services/subscription-access.service';
 import { S3Service } from '../../../src/uploads/s3/s3.service';
+import { BullModule } from '@nestjs/bullmq';
+import { FakePaymentProvider } from '../../../src/modules/payments/fake-payment.provider';
+import { PAYMENT_PROVIDER } from '../../../src/modules/payments/payment-provider.interface';
+import { PaymentsEventProcessor } from '../../../src/modules/payments/webhooks/payments-event.processor';
+import { PaymentsQueue, StripeEventJob } from '../../../src/modules/payments/webhooks/payments-queue';
+import {
+  SAVERS_BUSINESS_NOTIFIER,
+  SaversBusinessNotifier,
+} from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
 
 /** SubscriptionsModule without its controller, notification and auth dependencies. */
@@ -55,11 +64,38 @@ export class FakeS3Service {
   }
 }
 
+/** Records Savers business notifications instead of pushing them. */
+export class RecordingNotifier implements SaversBusinessNotifier {
+  sent: { type: string; organisationId: number }[] = [];
+  verificationChanged(organisationId: number): Promise<void> {
+    this.sent.push({ type: 'SAVERS_VERIFICATION_CHANGED', organisationId });
+    return Promise.resolve();
+  }
+}
+
+/**
+ * Runs queued webhook jobs straight away (no BullMQ round trip), so a webhook request has been processed when it
+ * returns. Set `fail` to make enqueueing throw.
+ */
+export class InlinePaymentsQueue {
+  processor?: PaymentsEventProcessor;
+  jobs: StripeEventJob[] = [];
+  fail = false;
+  async enqueueStripeEvent(job: StripeEventJob): Promise<void> {
+    if (this.fail) throw new Error('queue unavailable');
+    this.jobs.push(job);
+    await this.processor?.process(job);
+  }
+}
+
 export interface SaversTestApp {
   app: INestApplication;
   prisma: PrismaService;
   clock: FixedClock;
   s3: FakeS3Service;
+  payments: FakePaymentProvider;
+  notifier: RecordingNotifier;
+  queue: InlinePaymentsQueue;
   token(payload: Partial<Jwtpayload> & { sub: number }): string;
   close(): Promise<void>;
 }
@@ -68,9 +104,14 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
   assertTestDatabaseUrl(process.env.DATABASE_URL);
   const clock = new FixedClock(now);
   const s3 = new FakeS3Service();
+  const payments = new FakePaymentProvider();
+  const notifier = new RecordingNotifier();
+  const queue = new InlinePaymentsQueue();
   const moduleRef = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+      // PaymentsModule registers a queue; jobs never reach Redis in specs (InlinePaymentsQueue).
+      BullModule.forRoot({ prefix: '{svforb-test}', connection: { url: process.env.REDIS_URL, maxRetriesPerRequest: null } }),
       PrismaModule,
       RedisModule,
       HttpCacheModule,
@@ -86,12 +127,19 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     .useValue({})
     .overrideProvider(S3Service)
     .useValue(s3)
+    .overrideProvider(PAYMENT_PROVIDER)
+    .useValue(payments)
+    .overrideProvider(SAVERS_BUSINESS_NOTIFIER)
+    .useValue(notifier)
+    .overrideProvider(PaymentsQueue)
+    .useValue(queue)
     .compile();
 
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
   await app.init();
+  queue.processor = app.get(PaymentsEventProcessor);
 
   const jwt = new JwtService({ secret: process.env.JWT_SECRET });
   return {
@@ -99,6 +147,9 @@ export async function createSaversApp(now: Date): Promise<SaversTestApp> {
     prisma: app.get(PrismaService),
     clock,
     s3,
+    payments,
+    notifier,
+    queue,
     token: (payload) =>
       jwt.sign({ email: 'e2e@example.test', platformRole: PlatformRole.ORG_USER, ...payload }, { expiresIn: '1h' }),
     close: async () => {

@@ -1,0 +1,130 @@
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PaymentProviderKey } from '@prisma/client';
+// `export =` module without esModuleInterop: import the CommonJS export directly (as billing's StripeService does).
+// No esModuleInterop: a default import of stripe is undefined at runtime (see billing/services/stripe.service.ts).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+import Stripe = require('stripe');
+import {
+  AccountLink,
+  CardDetails,
+  ConnectedAccountState,
+  CreateConnectedAccountInput,
+  PaymentProvider,
+} from '../payment-provider.interface';
+import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
+
+/**
+ * Stripe Connect Express provider (ARCHITECTURE §5). Uses the existing STRIPE_SECRET_KEY on the platform account.
+ * The client is created lazily so the app boots without Stripe keys; only these calls fail (503).
+ */
+export class StripeConnectProvider implements PaymentProvider {
+  readonly key = PaymentProviderKey.STRIPE;
+  private readonly logger = new Logger(StripeConnectProvider.name);
+  private client: Stripe | null = null;
+
+  constructor(private readonly config: ConfigService) {}
+
+  private get stripe(): Stripe {
+    if (!this.client) {
+      const key = this.config.get<string>('STRIPE_SECRET_KEY');
+      if (!key) throw new ServiceUnavailableException('Payments are not configured. STRIPE_SECRET_KEY is missing.');
+      this.client = new Stripe(key);
+      this.logger.log('Stripe Connect client initialised');
+    }
+    return this.client;
+  }
+
+  async createConnectedAccount(input: CreateConnectedAccountInput): Promise<ConnectedAccountState> {
+    // business_type is left for Stripe's hosted onboarding to collect: svforb does not know whether an
+    // organisation is a company or a sole trader (no field on the verification record yet).
+    const account = await this.stripe.accounts.create(
+      {
+        type: 'express',
+        country: input.country,
+        ...(input.email ? { email: input.email } : {}),
+        capabilities: { transfers: { requested: true } },
+        settings: { payouts: { schedule: { interval: 'daily' } } },
+        metadata: { organisationId: String(input.organisationId), source: 'saveful-savers' },
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return toState(account);
+  }
+
+  async createAccountLink(accountId: string, returnUrl: string, refreshUrl: string): Promise<AccountLink> {
+    const link = await this.stripe.accountLinks.create({
+      account: accountId,
+      return_url: returnUrl,
+      refresh_url: refreshUrl,
+      type: 'account_onboarding',
+    });
+    return { url: link.url, expiresAt: new Date(link.expires_at * 1000) };
+  }
+
+  async getConnectedAccount(accountId: string): Promise<ConnectedAccountState> {
+    return toState(await this.stripe.accounts.retrieve(accountId));
+  }
+
+  async createCustomer(input: { organisationId: number; name: string; email?: string | null }): Promise<string> {
+    const customer = await this.stripe.customers.create(
+      {
+        name: input.name,
+        ...(input.email ? { email: input.email } : {}),
+        metadata: { organisationId: String(input.organisationId) },
+      },
+      { idempotencyKey: `savers-customer:${input.organisationId}` },
+    );
+    return customer.id;
+  }
+
+  async createSetupIntent(input: { customerId: string; organisationId: number }): Promise<{ id: string; clientSecret: string }> {
+    const intent = await this.stripe.setupIntents.create({
+      customer: input.customerId,
+      usage: 'off_session',
+      automatic_payment_methods: { enabled: true },
+      metadata: { organisationId: String(input.organisationId), purpose: SAVERS_BUSINESS_PM_PURPOSE },
+    });
+    if (!intent.client_secret) throw new ServiceUnavailableException('Stripe returned no client secret');
+    return { id: intent.id, clientSecret: intent.client_secret };
+  }
+
+  async getCard(paymentMethodId: string): Promise<CardDetails> {
+    const pm = await this.stripe.paymentMethods.retrieve(paymentMethodId);
+    if (pm.card) {
+      return {
+        paymentMethodId: pm.id,
+        brand: pm.card.brand,
+        last4: pm.card.last4,
+        expMonth: pm.card.exp_month,
+        expYear: pm.card.exp_year,
+      };
+    }
+    return {
+      paymentMethodId: pm.id,
+      brand: pm.type,
+      last4: pm.au_becs_debit?.last4 ?? '',
+      expMonth: null,
+      expYear: null,
+    };
+  }
+
+  async setDefaultPaymentMethod(customerId: string, paymentMethodId: string): Promise<void> {
+    await this.stripe.customers.update(customerId, { invoice_settings: { default_payment_method: paymentMethodId } });
+  }
+
+  async detachPaymentMethod(paymentMethodId: string): Promise<void> {
+    await this.stripe.paymentMethods.detach(paymentMethodId);
+  }
+}
+
+function toState(account: Stripe.Account): ConnectedAccountState {
+  const due = new Set([...(account.requirements?.currently_due ?? []), ...(account.requirements?.past_due ?? [])]);
+  return {
+    accountId: account.id,
+    chargesEnabled: Boolean(account.charges_enabled),
+    payoutsEnabled: Boolean(account.payouts_enabled),
+    detailsSubmitted: Boolean(account.details_submitted),
+    requirementsDue: [...due].sort(),
+  };
+}

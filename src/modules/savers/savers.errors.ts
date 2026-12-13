@@ -10,6 +10,8 @@ export const SAVERS_ERROR = {
   INVALID_PRICE: 'SAVERS_INVALID_PRICE',
   INVALID_QUANTITY: 'SAVERS_INVALID_QUANTITY',
   INSUFFICIENT_STOCK: 'SAVERS_INSUFFICIENT_STOCK',
+  TERMS_REQUIRED: 'SAVERS_TERMS_REQUIRED',
+  PAYOUT_NOT_READY: 'SAVERS_PAYOUT_NOT_READY',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -68,4 +70,24 @@ export function invalidQuantity(message: string, details?: Record<string, unknow
 /** Not enough uncommitted stock for an allocation (StockService, R-PRD-03). */
 export function insufficientStock(details?: Record<string, unknown>): SaversException {
   return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.INSUFFICIENT_STOCK, 'Not enough stock available.', details);
+}
+
+/** R-ACT-01/02: the terms box was not ticked, or not for the current terms version. */
+export function termsRequired(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.BAD_REQUEST,
+    SAVERS_ERROR.TERMS_REQUIRED,
+    'Please accept the current Saveful Savers terms for businesses.',
+    details,
+  );
+}
+
+/** The payout account is not verified (charges and payouts enabled, nothing due). */
+export function payoutNotReady(details?: Record<string, unknown>): SaversException {
+  return new SaversException(
+    HttpStatus.CONFLICT,
+    SAVERS_ERROR.PAYOUT_NOT_READY,
+    'Your payout account is not verified yet.',
+    details,
+  );
 }

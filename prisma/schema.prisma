@@ -419,13 +419,17 @@ model Organisation {
   consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharityOrg")
 
   /// Savers (S1): IANA zone for org-level display. Null → first site timezone → market default.
-  timezone           String?
-  verification       OrganisationVerification?
-  feeOverrides       OrgFeeOverride[]
-  orgModules         OrgModule[]
-  modulePrices       ModulePrice[]
-  sellMoreAgreements SellMoreAgreement[]
-  products           Product[]
+  timezone              String?
+  verification          OrganisationVerification?
+  feeOverrides          OrgFeeOverride[]
+  orgModules            OrgModule[]
+  modulePrices          ModulePrice[]
+  sellMoreAgreements    SellMoreAgreement[]
+  products              Product[]
+  saversActivation      SaversActivation?
+  saversSites           SaversSite[]
+  payoutAccount         PayoutAccount?
+  businessPaymentMethod BusinessPaymentMethod?
 
   @@index([region])
   @@index([organizationType])
@@ -534,12 +538,25 @@ model Payment {
 
 /// Processed Stripe event IDs. Stripe retries aggressively, so every handler
 /// checks this table first to stay idempotent.
-model StripeWebhookEvent {
-  id            Int      @id @default(autoincrement())
-  stripeEventId String   @unique
-  type          String
-  processedAt   DateTime @default(now())
+/// Which webhook endpoint received a Stripe event (Savers S4). One event id can reach several endpoints.
+enum StripeWebhookSource {
+  /// /billing/webhook/stripe (subscriptions)
+  BILLING
+  /// /payments/webhook/stripe (platform payments)
+  PLATFORM
+  /// /payments/webhook/stripe-connect (connected accounts)
+  CONNECT
+}
 
+model StripeWebhookEvent {
+  id            Int                 @id @default(autoincrement())
+  stripeEventId String
+  /// Savers S4: dedupe is per endpoint. Existing rows are billing events.
+  source        StripeWebhookSource @default(BILLING)
+  type          String
+  processedAt   DateTime            @default(now())
+
+  @@unique([source, stripeEventId])
   @@index([type, processedAt])
   @@map("stripe_webhook_events")
 }
@@ -617,6 +634,7 @@ model Site {
   stockBalances    StockBalance[]
   stockAllocations StockAllocation[]
   stockMovements   StockMovement[]
+  saversSite       SaversSite?
 
   @@unique([organisationId, siteCode])
   @@index([organisationId])
@@ -3117,4 +3135,126 @@ model StockMovement {
   @@index([siteId, createdAt])
   @@index([refType, refId])
   @@map("stock_movements")
+}
+
+// ---- activation & payments (S4; foundations 5, 7) ----
+
+/// NOT_STARTED and PENDING_VERIFICATION are derived for the API; the row stores ACTIVE / SUSPENDED once reached.
+enum SaversActivationStatus {
+  NOT_STARTED
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+}
+
+enum PaymentProviderKey {
+  STRIPE
+  FAKE
+}
+
+enum PaymentRecordStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// B00 activation per organisation (SPEC §4, R-ACT-01/02).
+model SaversActivation {
+  id                         Int                    @id @default(autoincrement())
+  organisationId             Int                    @unique
+  organisation               Organisation           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  status                     SaversActivationStatus @default(NOT_STARTED)
+  /// Terms accepted last (R-ACT-02). A newer current version needs re-acceptance.
+  termsVersion               String?
+  acceptedByUserId           Int?
+  acceptedAt                 DateTime?              @db.Timestamptz(3)
+  commissionBpsShown         Int?
+  ip                         String?
+  userAgent                  String?
+  activatedAt                DateTime?              @db.Timestamptz(3)
+  foodSafetyDeclaredAt       DateTime?              @db.Timestamptz(3)
+  foodSafetyDeclaredByUserId Int?
+  foodSafetyDeclarationText  String?
+  /// Platform admin suspend (PB2)
+  saversSuspendedAt          DateTime?              @db.Timestamptz(3)
+  saversSuspendedReason      String?
+  createdAt                  DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+  @@map("savers_activations")
+}
+
+/// Sites selling on Savers (B00 step 4). Separate from the module switches (R-MOD-03).
+model SaversSite {
+  id               Int          @id @default(autoincrement())
+  organisationId   Int
+  organisation     Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId           Int          @unique
+  site             Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  selectedByUserId Int?
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId])
+  @@map("savers_sites")
+}
+
+/// Connected payout account per organisation (Stripe Connect Express). Mirrors the provider; refreshed on webhooks.
+model PayoutAccount {
+  id                Int                @id @default(autoincrement())
+  organisationId    Int                @unique
+  organisation      Organisation       @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  provider          PaymentProviderKey
+  providerAccountId String             @unique
+  country           String
+  chargesEnabled    Boolean            @default(false)
+  payoutsEnabled    Boolean            @default(false)
+  detailsSubmitted  Boolean            @default(false)
+  /// Provider requirement keys still due, e.g. ["external_account"]
+  requirementsDue   Json               @default("[]")
+  /// Set when payouts were lost after being enabled (R-ACT-04); cleared when restored.
+  payoutsLostAt     DateTime?          @db.Timestamptz(3)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@map("payout_accounts")
+}
+
+/// One provider payment for an order (S7 fills these; FK to orders added then).
+model PaymentRecord {
+  id                Int                 @id @default(autoincrement())
+  orderId           Int
+  provider          PaymentProviderKey
+  providerPaymentId String              @unique
+  status            PaymentRecordStatus @default(PENDING)
+  amountMinor       Int
+  currency          String
+  feeMinor          Int?
+  chargeId          String?
+  balanceTxnId      String?
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([orderId])
+  @@map("payment_records")
+}
+
+/// Saved business payment method (foundation #7, R-FEE-02). Card details are display-only copies from the provider.
+model BusinessPaymentMethod {
+  id                      Int                @id @default(autoincrement())
+  organisationId          Int                @unique
+  organisation            Organisation       @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  provider                PaymentProviderKey
+  /// The org's existing Stripe customer (OrgSubscription.stripeCustomerId) or one created for Savers
+  providerCustomerId      String
+  providerPaymentMethodId String?
+  brand                   String?
+  last4                   String?
+  expMonth                Int?
+  expYear                 Int?
+  createdAt               DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@map("business_payment_methods")
 }

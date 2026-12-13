@@ -14,17 +14,31 @@ import { ProductsService } from './products/products.service';
 import { SaversTaxonomyController } from './products/taxonomy.controller';
 import { TaxonomyService } from './products/taxonomy.service';
 import { StockService } from './stock/stock.service';
+import { PaymentsModule } from '../payments/payments.module';
+import { SaversActivationController } from './activation/activation.controller';
+import { ActivationService } from './activation/activation.service';
+import { SaversStripeReturnController, StripeReturnRateLimitGuard } from './activation/stripe-return.controller';
+import { SaversBusinessPaymentMethodController } from './business-payment-method/business-payment-method.controller';
 
 /**
  * Saveful Savers HTTP layer. Every route sits behind SaversEnabledGuard (404 while SAVERS_ENABLED is off).
- * PB3: modules & prices (D06/D07). S3: My Products, taxonomy, StockService. Later: listings, orders, collections…
+ * PB3: modules & prices (D06/D07). S3: My Products, taxonomy, StockService. S4: activation (B00), saved business
+ * payment method; payments (provider, webhooks) live in PaymentsModule. Later: listings, orders, collections…
  *
  * EnterpriseScopeService is provided here directly (it only needs Prisma) rather than importing
  * EnterpriseModule, which would pull in its queues and controllers.
  */
 @Module({
-  imports: [MarketplaceCoreModule, S3Module],
-  controllers: [SaversModulesController, AdminOrgModulesController, SaversProductsController, SaversTaxonomyController],
+  imports: [MarketplaceCoreModule, S3Module, PaymentsModule],
+  controllers: [
+    SaversModulesController,
+    AdminOrgModulesController,
+    SaversProductsController,
+    SaversTaxonomyController,
+    SaversActivationController,
+    SaversStripeReturnController,
+    SaversBusinessPaymentMethodController,
+  ],
   providers: [
     SaversClock,
     EnterpriseScopeService,
@@ -35,6 +49,8 @@ import { StockService } from './stock/stock.service';
     ProductsService,
     TaxonomyService,
     StockService,
+    ActivationService,
+    StripeReturnRateLimitGuard,
   ],
   exports: [StockService],
 })
