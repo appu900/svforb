@@ -2,7 +2,7 @@
   "response200Active": {
     "rows": [
       {
-        "id": "cmxmff8d5000oxkrf8fiw9ijp",
+        "id": "cmxmgjbzt000ocnrflspo7qyn",
         "siteId": 1,
         "kind": "ITEM",
         "name": "Chicken Sandwich",
@@ -22,7 +22,8 @@
         "status": "LIVE",
         "derivedStatus": "LIVE",
         "pausedReason": null,
-        "version": 1
+        "version": 1,
+        "awaitingConfirmation": false
       }
     ],
     "pagination": {

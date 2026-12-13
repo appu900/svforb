@@ -100,7 +100,8 @@ B.1 details (added in S4, additive):
 - `GET /savers/taxonomy` → `{ categories: [{key,label}], foodTypes, foodDateTypes: ["USE_BY","BEST_BEFORE","NOT_APPLICABLE"], storageKinds, allergens: [{key,label}],
   dietary: [{key,label}], standardImages: [{categoryKey, url}] }` (market-aware).
   (S3: `?siteId=` picks the market; without it, the organisation's market. Allergen keys are upper case, e.g.
-  `GLUTEN`, `TREE_NUTS`; products store these keys. `standardImages` lists only categories that have an image.)
+  `GLUTEN`, `TREE_NUTS`; products store these keys. `standardImages` lists only categories that have an image.
+  S14b: every category has one; use its `url` as `imageUrl`.)
 
 ### B.3 Listings (B05–B10)
 - `POST /savers/listings/estimate` `{ siteId, kind, referencePriceMinor, saverPriceMinor }` →
@@ -222,6 +223,64 @@ other listing routes (writes: view-only → 403 `SAVERS_VIEW_ONLY`). Not cached.
   no-show unit) is taken off and recorded once with that outcome (`OTHER` is recorded as unconfirmed); a listing
   still open is ended (`WITHDRAWN` if nothing was sold or reserved, else `ENDED`). Nothing left → 409
   `SAVERS_INSUFFICIENT_STOCK { listingId, available: 0 }`. Fixture `business/listing-close.json`.
+
+**B.3 recurring details (S14a, SPEC §5.8).** Same JWT, reach and "Who" as listings (writes: view-only → 403
+`SAVERS_VIEW_ONLY`; other organisation / out of reach / deleted → 404). Not cached. Weekdays and times are **site-local**
+and stay put across daylight saving.
+- **Rule body** (`POST /savers/recurring-rules`): the B.3 create body without `availableFrom, collectionStart,
+  collectionEnd, foodDate, batchNumber, saveAsProduct` (fields left out come from `productId` at each generation, so
+  product edits flow through), plus `daysOfWeek: ["MON".."SUN"]` (1–7, unique), `windowStartLocal`, `windowEndLocal`
+  (`"HH:mm"`; an end at or before the start ends the next day), `availableFromLocal?` (`"HH:mm"` on the day; null/absent
+  = as soon as published), `foodDateOffsetDays?` (0–30, default 0: food date = collection day + offset; USE_BY/BEST_BEFORE
+  only), `autoPublish?` (default false), `declarationAccepted?` + `termsVersion?` (the rule declaration; **required with
+  `autoPublish`**, sending it renews it for 7 days), `active?` (default true). `quantityTotal` and `foodDateType` are
+  required. The rule is checked like a draft for its next date (same 400 codes as create). Optional header
+  **`Idempotency-Key`** (uuid): same key + same body → the same rule; other body → 409 `SAVERS_IDEMPOTENCY_CONFLICT`.
+  → 201 the rule. `PATCH /savers/recurring-rules/:id`: any rule field except `siteId, productId, kind` (applies to dates
+  not yet generated; turning `autoPublish` on needs a current declaration, else 400 `SAVERS_DECLARATION_REQUIRED`)
+  → 200 the rule. `DELETE` → 204 (no more listings; its drafts still awaiting confirmation are removed).
+  `GET /savers/recurring-rules?siteId=&page=&pageSize=` → `{ rows, pagination }` (newest first); `GET …/:id` → the rule.
+- **Rule response**: `{ id, siteId, siteTimezone, productId, kind, name, description, categoryKey, foodType, imageUrl,
+  allergens, mayContainAllergens, dietary, typicalContents, storage, instructions, referencePriceMinor, saverPriceMinor,
+  quantityTotal, maxPerCustomer, foodDateType, foodDateOffsetDays, foodDateTime, daysOfWeek, windowStartLocal,
+  windowEndLocal, availableFromLocal, autoPublish, declarationRenewedAt, declarationExpiresAt, autoPublishBlocked, active,
+  nextOccurrence: { date, collectionStart, collectionEnd, generateAt } | null, lastOccurrence: { date, status:
+  PENDING|AWAITING_CONFIRMATION|PUBLISHED|SKIPPED, reason, listingId } | null, createdAt, updatedAt }`. Food fields show
+  the rule's value, else the product's. `autoPublishBlocked` = auto-publish is on but the declaration is 7+ days old (or
+  the terms changed): listings then wait for confirmation. `lastOccurrence.reason`: `NOT_CONFIRMED`, `RULE_DELETED`,
+  `MISSED`, `DECLARATION_EXPIRED`, or the `SAVERS_*` code that stopped generation or auto-publish (e.g.
+  `SAVERS_NOT_ACTIVATED`, `SAVERS_INSUFFICIENT_STOCK`). Fixture `business/recurring-rules.json`.
+- **Generation**: 24 h before each window starts the rule makes a **DRAFT** through the normal create path (one per rule
+  and day, never two). With `autoPublish` and a declaration under 7 days old it is published at once (declaration kind
+  `RECURRING`, by the user who renewed it); otherwise the business gets push `SAVERS_RECURRING_CONFIRM` (`data`:
+  `listingId, ruleId, siteId, reason: CONFIRM|DECLARATION_EXPIRED|AUTO_PUBLISH_FAILED`). A site that cannot sell
+  (R-LST-10) gets no draft and no push (`lastOccurrence.reason` says why). A draft not confirmed by the end of its window
+  is deleted (it was never public) and the day is `SKIPPED`.
+- **`POST /savers/listings/:id/confirm`** body = publish body `{ declarationAccepted, termsVersion }` → 200 the listing
+  (`LIVE`/`SCHEDULED`), exactly as publish (same errors). Only for a recurring draft awaiting confirmation, else 409.
+  A skipped (deleted) draft → 404. Fixture `business/recurring-confirm.json`.
+- **Listing response additions**: rows and detail carry `awaitingConfirmation` (a recurring draft to confirm); the
+  detail also carries `recurringRuleId` (rule id or null).
+
+**B.3 bulk details (S14b).** `POST /savers/listings/bulk` with header **`Idempotency-Key`** (uuid, required; 400
+otherwise). Same "Who" as publish. `items` 1–50 rows of saved products (`productId`); each row is created and
+published through the normal create + publish path (product details, the site's default `collectionInstructions`, the
+shared window, the row's prices, quantity and food date) and is **all or nothing**: a failed row leaves nothing.
+Whole-request errors (nothing created): 400 validation / `SAVERS_DECLARATION_REQUIRED` / `SAVERS_TERMS_REQUIRED`, 403
+`SAVERS_VIEW_ONLY` / `SAVERS_NOT_ACTIVATED` / `SAVERS_MODULE_OFF`, 404 `SAVERS_FORBIDDEN_SITE`, 409
+`SAVERS_MARKET_NOT_LIVE` / `SAVERS_PAYOUT_NOT_READY`. Otherwise **200** `{ created: [listing response…] (request order),
+errors: [{ index, code, message }] }` where `code` is a §I code (`SAVERS_INVALID_PRICE`, `SAVERS_INSUFFICIENT_STOCK`, …),
+`NOT_FOUND` (product) or `INVALID` (other validation). Same key + same body → the same result (no new listings); other
+body → 409 `SAVERS_IDEMPOTENCY_CONFLICT`; a request still being processed → 409 (retry the same key shortly).
+Fixture `business/listings-bulk.json`.
+
+**B.3 site settings details (S14b).** `GET /savers/sites/:siteId/settings` (anyone with the site in reach, incl.
+view-only) → `{ siteId, siteTimezone, defaultWindowStartLocal, defaultWindowEndLocal, collectionInstructions,
+collectionHours: { days: ["MON"..], start: "HH:mm", end: "HH:mm" } | null, updatedAt }`. Values are the Savers defaults
+when saved, else the site's own collection hours and instructions (`updatedAt` null = nothing saved yet). Prefill B06
+with them. `PUT` (site admin or above for that site; STAFF 400; view-only 403 `SAVERS_VIEW_ONLY`) takes the same four
+fields, partial; `null` clears back to the site's value → 200 as GET. Savers `collectionHours` also drive the
+`OUTSIDE_COLLECTION_HOURS` warning. Saving never changes the site's Connect settings. Fixture `business/site-settings.json`.
 
 ### B.4 Store closure (B10.1)
 - `GET /savers/sites/:siteId/close-preview` → `{ ordersToRefund: [{orderId, reference, shortRef, lines, grossMinor}],
@@ -385,6 +444,10 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
 
 ### B.9 Business notification preferences
 - `GET/PUT /savers/notification-preferences` `{ types: { SAVERS_NEW_ORDER: "PUSH"|"EMAIL"|"BOTH"|"OFF", … } }`
+- **S14c details.** The caller's own preferences (any business user; charity/farmer/driver 404). GET returns every type
+  of SPEC §9 (default `PUSH`). PUT takes some types and keeps the others → 200 as GET; an unknown type or channel → 400.
+  Every business notification honours them: `OFF` nothing, `EMAIL` an email with the same title and text, `BOTH` push and
+  email. Monthly statements are always emailed (B.11). Fixture `business/notification-preferences.json`.
 
 ### B.10 Saved business payment method (foundation #7)
 - `POST /savers/business-payment-method/setup` → `{ clientSecret }` (SetupIntent); `GET` → `{ brand, last4,

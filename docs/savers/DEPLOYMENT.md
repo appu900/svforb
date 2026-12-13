@@ -137,6 +137,9 @@ Release steps (expand first, then deploy code):
 | S12 | `20261230090000_savers_insights_indexes`: indexes `savers_listings (organisationId, collectionStart)`, `savers_orders (organisationId, collectionStart)`, `savers_orders (organisationId, cancelledAt)` (insights and payments, B17–B23). Indexes on Savers tables only; no data changes | see below |
 | S13 | `20261231090000_savers_statements`: new table `savers_statements` (monthly statements, B.11) with unique `(organisationId, period, currency)` and two indexes. New table only, no foreign keys, nothing existing changes | see below |
 | S13 follow-up | `20261231100000_savers_statement_recipients`: `savers_statements.emailedTo TEXT[] DEFAULT '{}'` (who already got a statement email, so a retry after a partial failure skips them). One defaulted column on a Savers table | see below |
+| S14a | `20270101090000_savers_recurring_rules`: tables `recurring_listing_rules` (unique `publicId`, `(organisationId, idempotencyKey)`; indexes `(active, generateAt)` for the generator, `(organisationId, siteId)`, `(siteId)`, `(productId)`; FKs to `sites` (cascade) and `products` (set null)) and `recurring_listing_occurrences` (unique `(ruleId, occurrenceDate)` = exactly one listing per rule and day; indexes `(status, collectionEnd)`, `(listingId)`; FKs to the rule (cascade) and `savers_listings` (set null)); enum `RecurringOccurrenceStatus`; `ListingDeclarationKind` gains `RECURRING`. New tables + one enum value; nothing existing changes | see below |
+| S14b | `20270101100000_savers_bulk_site_defaults`: tables `site_savers_defaults` (unique `siteId`, FK `sites` cascade; Savers default window, instructions and hours, kept apart from Connect's `sites.collection*` columns, which are only read) and `savers_bulk_listing_requests` (unique `(organisationId, idempotencyKey)`, index `(createdAt)`); enum `SaversBulkRequestStatus`. New tables only | see below |
+| S14c | `20270101110000_savers_notification_prefs_import_jobs`: tables `business_notification_preferences` (unique `(userId, type)`) and `product_import_jobs` (unique `publicId`, `(organisationId, idempotencyKey)`; index `(status, createdAt)`; for PB1's CSV import); enum `ProductImportStatus`. New tables only, no foreign keys | see below |
 | S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
@@ -258,6 +261,32 @@ and delete its `_prisma_migrations` row. Nothing else in the follow-up needs SQL
     changes. Log: `Food record hook sweep: N collected claim(s) recorded`.
   - Insights and analytics reads are capped at 6 database connections at once per instance (the pool has 20), so
     dashboards can never starve checkout or collection; extra reads queue for a moment.
+S14 rollback (deploy the S13 build first). Loses only recurring rules and their history, saved Savers site defaults,
+bulk request records, notification preferences (everyone goes back to push) and import jobs; listings already made stay.
+The `RECURRING` value of `ListingDeclarationKind` cannot be dropped in Postgres and is harmless to leave.
+```sql
+DROP TABLE recurring_listing_occurrences; DROP TABLE recurring_listing_rules; DROP TYPE "RecurringOccurrenceStatus";
+DROP TABLE site_savers_defaults; DROP TABLE savers_bulk_listing_requests; DROP TYPE "SaversBulkRequestStatus";
+DROP TABLE business_notification_preferences; DROP TABLE product_import_jobs; DROP TYPE "ProductImportStatus";
+DELETE FROM _prisma_migrations WHERE migration_name IN ('20270101090000_savers_recurring_rules',
+  '20270101100000_savers_bulk_site_defaults', '20270101110000_savers_notification_prefs_import_jobs');
+```
+- **S14 (listing efficiency & preferences), what changes in production:**
+  - New repeatable job `listing.recurring_sweep` (every 5 minutes, fixed job id `savers-recurring-sweep`) on the
+    existing `savers-listings` queue. It generates each recurring listing 24 h before its window (site timezone), auto-
+    publishes it when the rule's declaration is under 7 days old, otherwise pushes `SAVERS_RECURRING_CONFIRM`, and
+    removes drafts still unconfirmed when their window ends. Safe on several instances (row locks with SKIP LOCKED,
+    unique `(ruleId, occurrenceDate)`); at most 200 rules per pass, the next pass continues. Idle cost: one indexed query.
+  - New business push type `SAVERS_RECURRING_CONFIRM` (deep link `savefulbusiness://savers/listings/<id>`); copy DRAFT.
+  - Business notifications now honour each user's preference per type (push / email / both / off; default push).
+    Email goes through the existing mailer (`EmailQueueService.sendSaversNotification`), no new provider or env var.
+  - **Manual before release:** upload the 9 standard Savers images (one per category) to the existing `AWS_S3_BUCKET`
+    at `savers/standard-images/{sandwiches-wraps,bakery,fruit-veg,dairy-eggs,meat-seafood,prepared-meals,pantry,drinks,other}.jpg`
+    (public-read like product photos). `GET /savers/taxonomy` lists them from release; until uploaded the app would
+    show broken images. Remove a key from `SAVERS_STANDARD_IMAGE_KEYS` to hide a category's image.
+  - New routes (business JWT, 404 while `SAVERS_ENABLED=false`): `GET/POST/PATCH/DELETE /savers/recurring-rules`,
+    `POST /savers/listings/:id/confirm`, `POST /savers/listings/bulk`, `GET/PUT /savers/sites/:siteId/settings`,
+    `GET/PUT /savers/notification-preferences`. No new environment variables.
 - S13 adds `GET /savers/statements`, `GET /savers/statements/:id/export.csv` (business JWT) and
   `GET /internal/analytics/savers/{kpis,sales-series,order-outcomes,by-market,businesses,purchasers,export.csv}`
   (HMAC, client `INDIA_WEB`); all 404 while `SAVERS_ENABLED=false`. No new environment variables: saveful-india-web
@@ -493,4 +522,7 @@ p95 latency of `GET /savers/insights/*` and `GET /savers/payments` above 500 ms,
 `Savers statement for organisation … failed` errors, `Savers statement … email failed` warnings, statements with
 `emailedAt` null older than a day, and 401s on `/internal/analytics/savers/*` (a wrong india-web key) (S13);
 `savers collection: stock allocation short` and `savers anonymise: issue photo not deleted` warnings, `Food record hook
-sweep failed` errors (S13 follow-up).
+sweep failed` errors (S13 follow-up);
+`Recurring rule … not generated` / `Recurring occurrence … not closed` errors, `listing.recurring_sweep` job failures or
+lag, many occurrences SKIPPED with a `SAVERS_*` reason for one rule, `Savers … email to one user failed` warnings and
+`Bulk listing: draft … not removed` errors (S14).

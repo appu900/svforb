@@ -129,6 +129,43 @@
         "label": "Halal"
       }
     ],
-    "standardImages": []
+    "standardImages": [
+      {
+        "categoryKey": "SANDWICHES_WRAPS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/sandwiches-wraps.jpg"
+      },
+      {
+        "categoryKey": "BAKERY",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/bakery.jpg"
+      },
+      {
+        "categoryKey": "FRUIT_VEG",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/fruit-veg.jpg"
+      },
+      {
+        "categoryKey": "DAIRY_EGGS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/dairy-eggs.jpg"
+      },
+      {
+        "categoryKey": "MEAT_SEAFOOD",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/meat-seafood.jpg"
+      },
+      {
+        "categoryKey": "PREPARED_MEALS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/prepared-meals.jpg"
+      },
+      {
+        "categoryKey": "PANTRY",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/pantry.jpg"
+      },
+      {
+        "categoryKey": "DRINKS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/drinks.jpg"
+      },
+      {
+        "categoryKey": "OTHER",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/other.jpg"
+      }
+    ]
   }
 }
