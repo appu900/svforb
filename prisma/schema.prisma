@@ -3390,6 +3390,8 @@ model SaversListing {
   @@index([collectionEnd], map: "savers_listings_live_idx", where: raw("(status = 'LIVE'::\"SaversListingStatus\")"))
   @@index([siteId, status, collectionStart])
   @@index([organisationId, status])
+  /// S11c recall (R-ORD-36)
+  @@index([organisationId, batchNumber])
   @@index([productId])
   @@index([rootListingId])
   @@index([snapshotGroupId])
@@ -3473,6 +3475,8 @@ model Consumer {
   /// S10: invites this consumer accepted, and their ratings (R-PST-02)
   acceptedInvites CollectionInvite[]
   itemRatings     ItemRating[]
+  /// S11c: problems this consumer reported (R-ORD-33)
+  supportIssues   SupportIssue[]
 
   @@map("consumers")
 }
@@ -3669,6 +3673,8 @@ model SaversOrder {
   disputes        Dispute[]
   businessCharges BusinessCharge[]
   invites         CollectionInvite[]
+  /// S11c (R-ORD-33)
+  supportIssues   SupportIssue[]
 
   @@unique([purchaserId, idempotencyKey])
   /// B11 "Just collected" (S8)
@@ -3717,6 +3723,8 @@ model SaversOrderLine {
 
   @@index([orderId])
   @@index([listingId])
+  /// S11c recall: purchasers of a batch (R-ORD-36)
+  @@index([batchNumber])
   @@map("savers_order_lines")
 }
 
@@ -4233,19 +4241,110 @@ model AdminTask {
 }
 
 model ConsumerFlag {
-  id         Int                @id @default(autoincrement())
-  consumerId Int
-  consumer   Consumer           @relation(fields: [consumerId], references: [id], onDelete: Cascade)
-  reason     ConsumerFlagReason
-  count      Int
-  status     ConsumerFlagStatus @default(OPEN)
-  note       String?
-  createdAt  DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime           @updatedAt @db.Timestamptz(3)
+  id               Int                @id @default(autoincrement())
+  consumerId       Int
+  consumer         Consumer           @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+  reason           ConsumerFlagReason
+  count            Int
+  status           ConsumerFlagStatus @default(OPEN)
+  /// Admin's review note (PB2c `POST /admin/savers/flags/:id/review`)
+  note             String?
+  /// S11c: when and by whom the flag was reviewed (status REVIEWED)
+  reviewedAt       DateTime?          @db.Timestamptz(3)
+  reviewedByUserId Int?
+  createdAt        DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @db.Timestamptz(3)
 
   /// One OPEN flag per consumer and reason (S8b)
   @@unique([consumerId, reason], map: "consumer_flags_open_key", where: raw("(status = 'OPEN'::\"ConsumerFlagStatus\")"))
   @@index([consumerId, reason, status])
   @@index([status, createdAt])
   @@map("consumer_flags")
+}
+
+/// S11c (R-ORD-33/34): a consumer's problem report on a paid order (C12.2, B24, admin). Site and organisation are
+/// copied from the order (no FKs) so the business list reads one index.
+model SupportIssue {
+  id                     Int                @id @default(autoincrement())
+  publicId               String             @unique @default(cuid())
+  orderId                Int
+  order                  SaversOrder        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  consumerId             Int
+  consumer               Consumer           @relation(fields: [consumerId], references: [id], onDelete: Restrict)
+  organisationId         Int
+  siteId                 Int
+  reason                 SupportIssueReason
+  details                String
+  /// Private S3 keys (`savers/issues/<opaque consumer hash>/…`); shown as short-lived presigned links
+  photoKeys              String[]           @default([])
+  status                 SupportIssueStatus @default(OPEN)
+  /// Saveful's suggested refund (admin propose, PB2c)
+  proposedRefundMinor    Int?
+  proposedAt             DateTime?          @db.Timestamptz(3)
+  businessReply          String?
+  businessRepliedAt      DateTime?          @db.Timestamptz(3)
+  businessReplyUserId    Int?
+  businessAcceptedAt     DateTime?          @db.Timestamptz(3)
+  businessAcceptedUserId Int?
+  /// Admin resolution (PB2c), e.g. REFUND / NO_REFUND
+  resolution             String?
+  refundMinor            Int?
+  resolvedByUserId       Int?
+  resolvedAt             DateTime?          @db.Timestamptz(3)
+  businessCaused         Boolean?
+  createdAt              DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @db.Timestamptz(3)
+
+  /// One unresolved issue per order (S11c)
+  @@unique([orderId], map: "support_issues_open_order_key", where: raw("(status <> 'RESOLVED'::\"SupportIssueStatus\")"))
+  @@index([orderId])
+  /// B24 list and needs-attention count
+  @@index([organisationId, status, createdAt])
+  @@index([siteId, status, createdAt])
+  /// Admin list (PB2c)
+  @@index([status, createdAt])
+  /// R-ORD-35 issue flag count
+  @@index([consumerId, createdAt])
+  @@map("support_issues")
+}
+
+/// S11c: C12.2 reasons, verbatim in the app: Food not as described · Missing items · Quality or food safety ·
+/// Shop closed or couldn't find my order · Something else
+enum SupportIssueReason {
+  NOT_AS_DESCRIBED
+  MISSING_ITEMS
+  QUALITY_OR_SAFETY
+  SHOP_CLOSED_OR_NOT_FOUND
+  OTHER
+}
+
+/// S11c (ARCHITECTURE §3): OPEN → AWAITING_BUSINESS (Saveful proposed) → AWAITING_ADMIN (business replied or accepted) → RESOLVED
+enum SupportIssueStatus {
+  OPEN
+  AWAITING_BUSINESS
+  AWAITING_ADMIN
+  RESOLVED
+}
+
+/// S11c (R-ORD-36): a batch recall by the business or by Saveful. No FKs: a record of what happened.
+model SaversRecall {
+  id                  Int      @id @default(autoincrement())
+  publicId            String   @unique @default(cuid())
+  organisationId      Int
+  batchNumber         String
+  productId           Int?
+  reason              String
+  instructions        String
+  /// BUSINESS or ADMIN (Saveful-initiated)
+  initiatedBy         String
+  createdByUserId     Int
+  /// Sites the recall covered (the caller's reach); empty = every site of the organisation
+  siteIds             Int[]    @default([])
+  removedListingCount Int      @default(0)
+  affectedOrderCount  Int      @default(0)
+  cancelledOrderCount Int      @default(0)
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, createdAt])
+  @@map("savers_recalls")
 }

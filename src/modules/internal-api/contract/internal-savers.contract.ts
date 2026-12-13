@@ -248,6 +248,31 @@ export const GiftUpdatedDataSchema = z
 /** §F `savers.gift.reminder_due` (S10a, R-GFT-06). */
 export const GiftReminderDueDataSchema = z.object({ orderId: z.string().min(1), purchaserRef: consumerRef }).strict();
 
+/** §F `savers.issue.updated` (S11c): sent on every status change after the report; sv1 pushes on RESOLVED. */
+export const IssueUpdatedDataSchema = z
+  .object({
+    issueId: z.string().min(1),
+    orderId: z.string().min(1),
+    purchaserRef: consumerRef,
+    status: z.enum(['OPEN', 'AWAITING_BUSINESS', 'AWAITING_ADMIN', 'RESOLVED']),
+    resolution: z.string().optional(),
+    refundMinor: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+/** §F `savers.recall.issued` (S11c, R-ORD-36): purchaserRefs = purchasers and gift recipients, once each. */
+export const RecallIssuedDataSchema = z
+  .object({
+    recallId: z.string().min(1),
+    orderIds: z.array(z.string().min(1)).min(1),
+    purchaserRefs: z.array(consumerRef).min(1),
+    productName: z.string().min(1),
+    reason: z.string().min(1),
+    instructions: z.string().min(1),
+    businessName: z.string().min(1),
+  })
+  .strict();
+
 /** Data schema per event type built so far (S8b+ add theirs). */
 export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.listing.published': ListingEventDataSchema,
@@ -260,6 +285,8 @@ export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.order.refunded': OrderRefundedDataSchema,
   'savers.gift.updated': GiftUpdatedDataSchema,
   'savers.gift.reminder_due': GiftReminderDueDataSchema,
+  'savers.issue.updated': IssueUpdatedDataSchema,
+  'savers.recall.issued': RecallIssuedDataSchema,
 };
 
 /** §C checkout response 201 (S7). */
@@ -528,3 +555,17 @@ export const ClosePreviewSchema = z
 
 /** §B B.4 close-today (S9b): counts. */
 export const CloseResultSchema = z.object({ refundedOrders: z.number().int().nonnegative(), pausedListings: z.number().int().nonnegative() }).strict();
+
+/** §C C12.2 issue photo presign (S11c): `uploadId` is an opaque private key. */
+export const IssuePresignSchema = z.object({ uploadId: z.string().regex(/^savers\/issues\/[0-9a-f]{32}\/[\w-]+\.(jpg|png|webp|heic|heif)$/), uploadUrl: z.string().url() }).strict();
+
+/** §C C12.2 report response (S11c). */
+export const IssueCreatedSchema = z
+  .object({
+    id: z.string().min(1),
+    orderId: z.string().min(1),
+    status: z.enum(['OPEN', 'AWAITING_BUSINESS', 'AWAITING_ADMIN', 'RESOLVED']),
+    reason: z.enum(['NOT_AS_DESCRIBED', 'MISSING_ITEMS', 'QUALITY_OR_SAFETY', 'SHOP_CLOSED_OR_NOT_FOUND', 'OTHER']),
+    reportedAt: isoDateTime,
+  })
+  .strict();

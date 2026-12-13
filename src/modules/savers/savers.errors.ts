@@ -45,6 +45,8 @@ export const SAVERS_ERROR = {
   INVITE_ALREADY_CLAIMED: 'SAVERS_INVITE_ALREADY_CLAIMED',
   RATING_NOT_ALLOWED: 'SAVERS_RATING_NOT_ALLOWED',
   REMAINING_NOT_ELIGIBLE: 'SAVERS_REMAINING_NOT_ELIGIBLE',
+  ISSUE_WINDOW_CLOSED: 'SAVERS_ISSUE_WINDOW_CLOSED',
+  ISSUE_NOT_ACTIONABLE: 'SAVERS_ISSUE_NOT_ACTIONABLE',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -317,4 +319,14 @@ export function remainingNotEligible(message: string, details?: Record<string, u
 /** R-CON-01 (403): Donate now needs Saveful Connect switched on for the listing's site. */
 export function connectModuleOff(details?: Record<string, unknown>): SaversException {
   return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.MODULE_OFF, 'Saveful Connect is switched off for this site.', details);
+}
+
+/** R-ORD-33 (S11c): the order is past `collectionEnd + issueReportWindowHours` (409, like SAVERS_CANCEL_TOO_LATE). */
+export function issueWindowClosed(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.ISSUE_WINDOW_CLOSED, 'Problems with this order can no longer be reported.', details);
+}
+
+/** S11c (B24): reply or accept-refund in a state that does not allow it (409). */
+export function issueNotActionable(message: string, details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.ISSUE_NOT_ACTIONABLE, message, details);
 }

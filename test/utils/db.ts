@@ -15,6 +15,8 @@ import { assertTestDatabaseUrl } from '../../scripts/assert-test-db';
  */
 export const SAVERS_TABLES: readonly string[] = [
   // S11 (child of savers_listings and food_listings)
+  'support_issues',
+  'savers_recalls',
   'savers_connect_links',
   // S10 (children of savers_orders, savers_order_lines and consumers)
   'item_ratings',

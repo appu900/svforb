@@ -48,6 +48,7 @@ import {
 } from '../../../src/modules/payments/webhooks/payments-queue';
 import {
   SAVERS_BUSINESS_NOTIFIER,
+  IssueRaisedNotice,
   ListingExpiringNotice,
   NewOrderNotice,
   NoShowNotice,
@@ -116,6 +117,10 @@ export class FakeS3Service {
       uploadUrl: `https://test-bucket.s3.test.amazonaws.com/${key}?X-Amz-Signature=test`,
       url: `https://test-bucket.s3.test.amazonaws.com/${key}`,
     });
+  }
+  /** S11c issue photos: a fake 15-minute read link. */
+  createPresignedGet(key: string): Promise<string> {
+    return Promise.resolve(`https://test-bucket.s3.test.amazonaws.com/${key}?X-Amz-Signature=get`);
   }
 }
 
@@ -186,6 +191,10 @@ export class RecordingNotifier implements SaversBusinessNotifier {
       orderId: n.orderId,
       reference: n.reference,
     });
+    return Promise.resolve();
+  }
+  issueRaised(n: IssueRaisedNotice): Promise<void> {
+    this.sent.push({ type: 'SAVERS_ISSUE_RAISED', organisationId: n.organisationId, orderId: n.orderId });
     return Promise.resolve();
   }
 }

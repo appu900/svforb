@@ -72,6 +72,15 @@ export interface NoShowNotice {
   reference: string;
 }
 
+/** S11c: a consumer reported a problem with an order (R-ORD-33). */
+export interface IssueRaisedNotice {
+  organisationId: number;
+  siteId: number;
+  issueId: string;
+  orderId: string;
+  reference: string;
+}
+
 /** A transfer that failed for good (`reference` set), or a bank payout of several transfers that failed. */
 export interface PayoutFailedNotice {
   organisationId: number;
@@ -92,6 +101,16 @@ export interface SaversBusinessNotifier {
   noShow(notice: NoShowNotice): Promise<void>;
   /** S8b: R-PAY-06 (SPEC §9 SAVERS_PAYOUT_FAILED). */
   payoutFailed(notice: PayoutFailedNotice): Promise<void>;
+  /** S11c: R-ORD-33 (SPEC §9 SAVERS_ISSUE_RAISED). */
+  issueRaised(notice: IssueRaisedNotice): Promise<void>;
+}
+
+/** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_ISSUE_RAISED; no design yet). Never the consumer's details. */
+export function issueRaisedCopy(n: IssueRaisedNotice): { title: string; body: string } {
+  return {
+    title: 'Problem reported',
+    body: `A customer reported a problem with order #${n.reference.slice(-4)}. Saveful will be in touch; you can reply from Customer issues.`,
+  };
 }
 
 /**
@@ -276,6 +295,14 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
         siteId: String(n.siteId),
       },
     );
+  }
+
+  async issueRaised(n: IssueRaisedNotice): Promise<void> {
+    await this.send(n.organisationId, n.siteId, 'SAVERS_ISSUE_RAISED', issueRaisedCopy(n), `savefulbusiness://savers/issues/${n.issueId}`, {
+      issueId: n.issueId,
+      orderId: n.orderId,
+      siteId: String(n.siteId),
+    });
   }
 
   async payoutFailed(n: PayoutFailedNotice): Promise<void> {

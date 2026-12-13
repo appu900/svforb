@@ -35,6 +35,11 @@ import { ModulesViewService } from './modules-admin/modules-view.service';
 import { SaversModulesController } from './modules-admin/savers-modules.controller';
 import { SaversClock } from './savers-clock';
 import { S3Module } from '../../uploads/s3/s3.module';
+import { SaversIssuesController } from './issues/issues.controller';
+import { IssuesService } from './issues/issues.service';
+import { SiteAdminScope } from './issues/site-admin-scope';
+import { SaversAdminRecallsController, SaversRecallsController } from './recalls/recalls.controller';
+import { RecallService } from './recalls/recall.service';
 import { ProductAccessPolicy } from './products/product-access';
 import { SaversProductsController } from './products/products.controller';
 import { ProductsService } from './products/products.service';
@@ -109,12 +114,18 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     SaversStripeReturnController,
     SaversBusinessPaymentMethodController,
     SaversListingsController,
+    SaversIssuesController,
+    SaversRecallsController,
+    SaversAdminRecallsController,
     SaversOutboxAdminController,
     SaversCollectionsController,
     SaversStoreClosureController,
   ],
   providers: [
     SaversClock,
+    IssuesService,
+    RecallService,
+    SiteAdminScope,
     EnterpriseScopeService,
     ModulesCallerPolicy,
     ModulesViewService,
@@ -173,6 +184,7 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     RefundService,
     ConsumerCardsService,
     RedemptionService,
+    IssuesService,
   ],
 })
 export class SaversModule {}
