@@ -213,6 +213,28 @@ export const ReceiptAcknowledgedDataSchema = z.object({ orderId: z.string().min(
 /** §F `savers.order.no_show` (S8b). */
 export const NoShowDataSchema = z.object({ orderId: z.string().min(1), purchaserRef: consumerRef }).strict();
 
+/** §F `savers.order.cancelled` (S9). `reason` is null when none was given. */
+export const OrderCancelledDataSchema = z
+  .object({
+    orderId: z.string().min(1),
+    purchaserRef: consumerRef,
+    by: z.enum(['CONSUMER', 'BUSINESS', 'ADMIN']),
+    reason: z.string().nullable(),
+    refundMinor: minor,
+  })
+  .strict();
+
+/** §F `savers.order.refunded` (S9): sent when the provider confirms a refund. */
+export const OrderRefundedDataSchema = z
+  .object({
+    orderId: z.string().min(1),
+    purchaserRef: consumerRef,
+    refundMinor: z.number().int().positive(),
+    totalRefundedMinor: z.number().int().positive(),
+    partial: z.boolean(),
+  })
+  .strict();
+
 /** Data schema per event type built so far (S8b+ add theirs). */
 export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.listing.published': ListingEventDataSchema,
@@ -221,6 +243,8 @@ export const EVENT_DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'savers.order.collected': OrderCollectedDataSchema,
   'savers.order.receipt_acknowledged': ReceiptAcknowledgedDataSchema,
   'savers.order.no_show': NoShowDataSchema,
+  'savers.order.cancelled': OrderCancelledDataSchema,
+  'savers.order.refunded': OrderRefundedDataSchema,
 };
 
 /** §C checkout response 201 (S7). */
@@ -313,3 +337,21 @@ export const PreparationSchema = z
 
 export const VerifiedOrderSchema = collectionOrder.extend({ collectionStart: isoDateTime, collectionEnd: isoDateTime, lateUntil: isoDateTime.nullable() }).strict();
 export const AllowLateSchema = z.object({ orderId: z.string().min(1), lateUntil: isoDateTime }).strict();
+
+/** §C C.5 cancel-preview (S9). */
+export const CancelPreviewSchema = z
+  .object({
+    orderId: z.string().min(1),
+    canCancel: z.boolean(),
+    cancelCutoffAt: isoDateTime,
+    refundMinor: minor,
+    currency: z.string().length(3),
+    siteTimezone: z.string(),
+    blockedReason: z.enum(['TOO_LATE', 'NOT_CANCELLABLE']).nullable(),
+  })
+  .strict();
+
+/** §C C.5 cancel (S9). */
+export const CancelResultSchema = z
+  .object({ orderId: z.string().min(1), status: z.literal('CANCELLED_BY_CONSUMER'), refundMinor: minor, currency: z.string().length(3) })
+  .strict();

@@ -57,6 +57,14 @@ export interface WindowStartingNotice {
   timezone: string;
 }
 
+export interface OrderCancelledNotice {
+  organisationId: number;
+  siteId: number;
+  orderId: string;
+  reference: string;
+  by: 'CONSUMER' | 'ADMIN';
+}
+
 export interface NoShowNotice {
   organisationId: number;
   siteId: number;
@@ -78,6 +86,8 @@ export interface SaversBusinessNotifier {
   listingExpiring(notice: ListingExpiringNotice): Promise<void>;
   /** S8c: 15 min before a window with paid orders (SPEC §9 SAVERS_WINDOW_STARTING). */
   windowStarting(notice: WindowStartingNotice): Promise<void>;
+  /** S9: the consumer or Saveful cancelled a paid order (SPEC §9 SAVERS_ORDER_CANCELLED). */
+  orderCancelled(notice: OrderCancelledNotice): Promise<void>;
   /** S8b: R-ORD-30 (SPEC §9 SAVERS_NO_SHOW). */
   noShow(notice: NoShowNotice): Promise<void>;
   /** S8b: R-PAY-06 (SPEC §9 SAVERS_PAYOUT_FAILED). */
@@ -151,6 +161,12 @@ export function windowStartingCopy(n: WindowStartingNotice): {
     title: 'Collection starting soon',
     body: `${orders} (${items}) to be collected from ${time}.`,
   };
+}
+
+/** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_ORDER_CANCELLED; no design yet). */
+export function orderCancelledCopy(n: OrderCancelledNotice): { title: string; body: string } {
+  const who = n.by === 'CONSUMER' ? 'the customer' : 'Saveful';
+  return { title: 'Order cancelled', body: `#${n.reference.slice(-4)} was cancelled by ${who} and refunded. You don't need to prepare it.` };
 }
 
 /** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_NO_SHOW; no design yet). */
@@ -239,6 +255,13 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
         windowStart: n.windowStart.toISOString(),
       },
     );
+  }
+
+  async orderCancelled(n: OrderCancelledNotice): Promise<void> {
+    await this.send(n.organisationId, n.siteId, 'SAVERS_ORDER_CANCELLED', orderCancelledCopy(n), `savefulbusiness://savers/orders/${n.orderId}`, {
+      orderId: n.orderId,
+      siteId: String(n.siteId),
+    });
   }
 
   async noShow(n: NoShowNotice): Promise<void> {

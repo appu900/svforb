@@ -9,6 +9,8 @@ import { OrdersQueue } from './orders/orders.queue';
 import { NoShowService } from './collections/no-show.service';
 import { WindowStartingService } from './collections/window-starting.service';
 import { PayoutService } from './payouts/payout.service';
+import { RefundService } from './refunds/refund.service';
+import { OrderCancellationService } from './orders/order-cancellation.service';
 import { SAVERS_PAYOUTS_QUEUE } from './payouts/payouts.constants';
 import { PayoutsQueue } from './payouts/payouts.queue';
 import { PayoutsWorker } from './payouts/payouts.worker';
@@ -125,6 +127,8 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     PayoutsQueue,
     PayoutsWorker,
     PayoutService,
+    RefundService,
+    OrderCancellationService,
     ConsumerCardsService,
     RedemptionService,
     CollectionsService,
@@ -136,6 +140,8 @@ import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
     DiscoveryService,
     CheckoutService,
     OrderPaymentService,
+    OrderCancellationService,
+    RefundService,
     ConsumerCardsService,
     RedemptionService,
   ],

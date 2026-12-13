@@ -1,6 +1,6 @@
 /**
  * S8c `/savers` socket against the local test DB and Redis (ARCHITECTURE §7, CONTRACT §J): unauthenticated sockets are
- * dropped, staff of site A cannot join site B, and `order.created`, `order.collected`, `order.no_show` and
+ * dropped, staff of site A cannot join site B, and `order.created`, `order.collected`, `order.no_show`, `order.cancelled` (S9) and
  * `listing.updated` reach the site room after commit through the Redis fan-out.
  */
 import { randomUUID } from 'crypto';
@@ -13,6 +13,7 @@ import { MarketSettingsService } from '../../src/modules/marketplace-core/market
 import { CheckoutService } from '../../src/modules/savers/checkout/checkout.service';
 import { NoShowService } from '../../src/modules/savers/collections/no-show.service';
 import { RedemptionService } from '../../src/modules/savers/collections/redemption.service';
+import { OrderCancellationService } from '../../src/modules/savers/orders/order-cancellation.service';
 import { OrderPaymentService } from '../../src/modules/savers/orders/order-payment.service';
 import { createOrganisation, createSite, createUser, truncateSavers, truncateTables } from '../utils/db';
 import { recordFixture } from './utils/contract-fixtures';
@@ -171,5 +172,17 @@ describe('S8c /savers socket (local test DB + Redis)', () => {
     await t.app.get(NoShowService).markNoShow(order.id);
     expect(await noShow).toEqual({ siteId: siteA, orderId: order.publicId, shortRef: `#${order.reference.slice(-4)}`, lines: [{ name: expect.any(String), quantity: 1 }] });
     recordFixture('business/socket-events.json', await noShow, 'order.no_show');
+  });
+
+  it('order.cancelled reaches the site room (S9)', async () => {
+    const socket = connect(staffA);
+    await connected(socket);
+    await subscribe(socket, siteA);
+    const order = await paidOrder();
+    t.clock.at = NOW;
+    const cancelled = next<Record<string, unknown>>(socket, 'order.cancelled');
+    await t.app.get(OrderCancellationService).cancelByConsumer(buyer, order.publicId, null);
+    expect(await cancelled).toEqual({ siteId: siteA, orderId: order.publicId, shortRef: `#${order.reference.slice(-4)}`, by: 'CONSUMER' });
+    recordFixture('business/socket-events.json', await cancelled, 'order.cancelled');
   });
 });

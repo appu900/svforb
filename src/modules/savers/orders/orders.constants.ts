@@ -38,6 +38,10 @@ export const ORDER_EVENT = {
   LATE_PAYMENT_CONFIRMED: 'LATE_PAYMENT_CONFIRMED',
   REFUNDED_STOCK_GONE: 'REFUNDED_STOCK_GONE',
   NO_SHOW: 'NO_SHOW',
+  CANCELLED: 'CANCELLED',
+  REFUND_REQUESTED: 'REFUND_REQUESTED',
+  REFUNDED: 'REFUNDED',
+  REFUND_FAILED: 'REFUND_FAILED',
 } as const;
 
 /** Collection code attempts per order before giving up (a clash among a site's ACTIVE codes is ~1 in 10⁶ per code). */

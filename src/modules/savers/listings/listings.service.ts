@@ -111,6 +111,7 @@ export const LISTING_EVENT = {
   RESTOCKED: 'RESTOCKED',
   WITHDRAWN: 'WITHDRAWN',
   ENDED: 'ENDED',
+  REMOVED: 'REMOVED',
 } as const;
 
 /** CONTRACT B.3 B09 row. */
@@ -739,6 +740,45 @@ export class ListingsService {
       );
       this.emitAfter(after, updated);
       return updated;
+    });
+    await runAfter(after, this.logger);
+    return result;
+  }
+
+  /**
+   * Admin remove (S9, SPEC §5.4 "admin remove / recall → REMOVED"; portal PB2): takes the listing off sale for good and
+   * releases its unsold units (recorded as WITHDRAWN stock movements). Paid orders are not touched here:
+   * OrderCancellationService.removeListing cancels them. Already removed → returned unchanged; other final → 409.
+   */
+  async remove(listingId: number, reason: string, actorUserId: number | null): Promise<SaversListing> {
+    const after: AfterCommit = [];
+    const now = this.clock.now();
+    const result = await this.prisma.$transaction(async (tx) => {
+      const locked = await this.lock(tx, listingId);
+      if (locked.status === SaversListingStatus.REMOVED) return locked;
+      if (isFinal(locked.status)) throw new ConflictException('This listing has already ended.');
+      const units = remaining(locked);
+      if (units > 0) await this.releaseStock(tx, locked, units, StockMovementType.WITHDRAWN, actorUserId);
+      const changed = await tx.saversListing.update({
+        where: { id: locked.id },
+        data: {
+          quantityWithdrawn: { increment: units },
+          status: SaversListingStatus.REMOVED,
+          pausedReason: null,
+          endedAt: now,
+          version: { increment: 1 },
+        },
+      });
+      await this.event(
+        tx,
+        locked.id,
+        LISTING_EVENT.REMOVED,
+        actorUserId,
+        { status: locked.status, quantityWithdrawn: locked.quantityWithdrawn },
+        { status: changed.status, quantityWithdrawn: changed.quantityWithdrawn, units, reason },
+      );
+      this.emitAfter(after, changed);
+      return changed;
     });
     await runAfter(after, this.logger);
     return result;

@@ -203,7 +203,7 @@ export class OrderPaymentService implements OnModuleInit, PaymentEventHandler {
   private async refundStockGone(orderId: number): Promise<void> {
     const order = await this.prisma.saversOrder.findUniqueOrThrow({ where: { id: orderId } });
     if (order.refundState === OrderRefundState.FULL || !order.paymentIntentId) return;
-    const refundId = await this.provider.refundPayment({
+    const { id: refundId } = await this.provider.refundPayment({
       paymentId: order.paymentIntentId,
       idempotencyKey: `savers-refund-stock-gone:${order.publicId}`,
       reason: PaymentFailureReason.STOCK_GONE,

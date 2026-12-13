@@ -1,26 +1,34 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
+import { RefundService } from '../refunds/refund.service';
 import { PayoutService } from './payout.service';
 import { SAVERS_PAYOUT_JOBS, SAVERS_PAYOUTS_QUEUE } from './payouts.constants';
-import { PayoutJob } from './payouts.queue';
+import { PayoutJob, RefundJob } from './payouts.queue';
 
 @Processor(SAVERS_PAYOUTS_QUEUE)
 export class PayoutsWorker extends WorkerHost {
   private readonly logger = new Logger(PayoutsWorker.name);
 
-  constructor(private readonly payouts: PayoutService) {
+  constructor(
+    private readonly payouts: PayoutService,
+    private readonly refunds: RefundService,
+  ) {
     super();
   }
 
-  async process(job: Job<PayoutJob>): Promise<void> {
+  async process(job: Job<PayoutJob | RefundJob>): Promise<void> {
     switch (job.name) {
       case SAVERS_PAYOUT_JOBS.PAYOUT:
         // The last attempt tells the business (SAVERS_PAYOUT_FAILED) if it fails too.
-        await this.payouts.pay(job.data.orderId, { finalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) });
+        await this.payouts.pay((job.data as PayoutJob).orderId, { finalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) });
         return;
       case SAVERS_PAYOUT_JOBS.SWEEP:
         await this.payouts.sweep();
+        await this.refunds.sweep();
+        return;
+      case SAVERS_PAYOUT_JOBS.REFUND:
+        await this.refunds.execute((job.data as RefundJob).refundId);
         return;
       default:
         this.logger.warn(`Unhandled Savers payout job: ${job.name}`);

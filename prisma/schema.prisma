@@ -3651,12 +3651,14 @@ model SaversOrder {
   createdAt                 DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @db.Timestamptz(3)
 
-  lines          SaversOrderLine[]
-  events         OrderEvent[]
-  reservations   StockReservation[]
-  code           CollectionCode?
-  authorisations CollectionAuthorisation[]
-  payouts        Payout[]
+  lines           SaversOrderLine[]
+  events          OrderEvent[]
+  reservations    StockReservation[]
+  code            CollectionCode?
+  authorisations  CollectionAuthorisation[]
+  payouts         Payout[]
+  refunds         Refund[]
+  businessCharges BusinessCharge[]
 
   @@unique([purchaserId, idempotencyKey])
   /// B11 "Just collected" (S8)
@@ -3812,6 +3814,29 @@ enum ConsumerFlagStatus {
   REVIEWED
 }
 
+/// S9: why money went back to the consumer (ARCHITECTURE §3)
+enum RefundReason {
+  CONSUMER_CANCEL
+  BUSINESS_CANCEL
+  STORE_CLOSED
+  ISSUE_RESOLUTION
+  ADMIN
+  RECALL
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum BusinessChargeStatus {
+  OPEN
+  NETTED
+  CHARGED
+  WAIVED
+}
+
 /// Make Food Count outcome ledger (foundation #6): each unit of Savers food counted once, by final pathway.
 /// Relisted food attaches to its root listing (R-MFC-02).
 model FoodOutcome {
@@ -3886,6 +3911,53 @@ model LedgerEntry {
 }
 
 /// Repeated no-shows / issues for admin review (R-ORD-35). No automatic ban.
+/// S9 (R-PAY-02/03/04): a refund to the consumer. Money effects (ledger, share recompute, reversal, business charge)
+/// are applied when the provider confirms it (SUCCEEDED).
+model Refund {
+  id               Int             @id @default(autoincrement())
+  orderId          Int
+  order            SaversOrder     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  providerRefundId String?         @unique
+  amountMinor      Int
+  currency         String
+  reason           RefundReason
+  businessCaused   Boolean
+  status           RefundStatus    @default(PENDING)
+  failureReason    String?
+  /// The caller's key (e.g. `cancel:{orderId}`); the same key never refunds twice
+  idempotencyKey   String          @unique
+  createdByType    OrderActorType
+  createdByRef     String?
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+  businessCharge   BusinessCharge?
+
+  @@index([orderId, createdAt])
+  @@index([status, updatedAt])
+  @@map("refunds")
+}
+
+/// S9 (R-PAY-04): the processing-fee share of a business-caused refund, netted from later payouts (S9b).
+model BusinessCharge {
+  id                Int                  @id @default(autoincrement())
+  organisationId    Int
+  orderId           Int?
+  order             SaversOrder?         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refundId          Int?                 @unique
+  refund            Refund?              @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  reason            String
+  amountMinor       Int
+  currency          String
+  status            BusinessChargeStatus @default(OPEN)
+  settledByPayoutId Int?
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([organisationId, status, createdAt])
+  @@index([orderId])
+  @@map("business_charges")
+}
+
 model ConsumerFlag {
   id         Int                @id @default(autoincrement())
   consumerId Int

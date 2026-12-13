@@ -14,6 +14,9 @@ import { assertTestDatabaseUrl } from '../../scripts/assert-test-db';
  * it, so truncating it would cascade into `sites`; specs re-seed markets with `seedSavers()` (idempotent).
  */
 export const SAVERS_TABLES: readonly string[] = [
+  // S9 (business_charges → refunds → savers_orders)
+  'business_charges',
+  'refunds',
   // S8 (children of savers_orders, payout_accounts and consumers, so listed first)
   'consumer_flags',
   'ledger_entries',

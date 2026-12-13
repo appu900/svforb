@@ -213,8 +213,11 @@ export class PayoutService implements PayoutEventHandler, OnModuleInit {
       where: { id: order.id },
       data: { businessShareMinor: split.businessShareMinor, savefulShareMinor: split.savefulShareMinor, donationMinor: split.donationMinor },
     });
-    await this.ledger(tx, order, LEDGER_TYPE.CHARGE, order.grossMinor, settlement.chargeId);
-    await this.ledger(tx, order, LEDGER_TYPE.FEE, settlement.feeMinor, settlement.balanceTxnId);
+    // A refund settled before the payout already recorded the charge and fee (S9).
+    if ((await tx.ledgerEntry.count({ where: { orderId: order.id, type: LEDGER_TYPE.CHARGE } })) === 0) {
+      await this.ledger(tx, order, LEDGER_TYPE.CHARGE, order.grossMinor, settlement.chargeId);
+      await this.ledger(tx, order, LEDGER_TYPE.FEE, settlement.feeMinor, settlement.balanceTxnId);
+    }
     if (split.savefulShareMinor > 0) await this.ledger(tx, order, LEDGER_TYPE.COMMISSION, split.savefulShareMinor, null);
     if (split.donationMinor > 0) await this.ledger(tx, order, LEDGER_TYPE.DONATION, split.donationMinor, null);
     return payout;

@@ -5,6 +5,8 @@ export const SAVERS_PAYOUT_JOBS = {
   PAYOUT: 'payout.transfer',
   /** Repeatable safety net: due payouts never enqueued, or held while the payout account was not ready. */
   SWEEP: 'payout.sweep',
+  /** S9: sends one refund to the provider (retried with the same key). */
+  REFUND: 'refund.execute',
 } as const;
 
 /** ≈ 1, 2, 4 … 64 min: a transient provider error retries with the same idempotency key (R-PAY-01). */
@@ -35,4 +37,12 @@ export const LEDGER_TYPE = {
   DONATION: 'DONATION',
   /** Business share transferred to the connected account, providerRef = transfer id */
   TRANSFER: 'TRANSFER',
+  /** S9: money back to the consumer, providerRef = refund id */
+  REFUND: 'REFUND',
+  /** S9: part of a transfer taken back from the business, providerRef = reversal id */
+  REVERSAL: 'REVERSAL',
+  /** S9: how much Saveful's share went down after a refund */
+  COMMISSION_ADJUSTMENT: 'COMMISSION_ADJUSTMENT',
+  /** S9: how much the donation went down after a refund */
+  DONATION_ADJUSTMENT: 'DONATION_ADJUSTMENT',
 } as const;

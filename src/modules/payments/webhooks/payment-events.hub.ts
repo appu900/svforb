@@ -16,6 +16,11 @@ export interface PayoutEventHandler {
   onPayoutAccountReady(organisationId: number): Promise<void>;
 }
 
+/** A Savers refund changed at the provider (`refund.updated` / `refund.failed`, S9); the handler re-reads it. */
+export interface RefundEventHandler {
+  onRefundUpdated(providerRefundId: string): Promise<void>;
+}
+
 /**
  * PaymentsModule cannot import SaversModule (Savers imports Payments), so the Savers services register themselves
  * here on start-up and the webhook processor hands them `payment_intent.*` and Connect `payout.*` events.
@@ -25,6 +30,7 @@ export class PaymentEventsHub {
   private readonly logger = new Logger(PaymentEventsHub.name);
   private handler: PaymentEventHandler | null = null;
   private payoutHandler: PayoutEventHandler | null = null;
+  private refundHandler: RefundEventHandler | null = null;
 
   register(handler: PaymentEventHandler): void {
     this.handler = handler;
@@ -32,6 +38,16 @@ export class PaymentEventsHub {
 
   registerPayouts(handler: PayoutEventHandler): void {
     this.payoutHandler = handler;
+  }
+
+  registerRefunds(handler: RefundEventHandler): void {
+    this.refundHandler = handler;
+  }
+
+  async dispatchRefund(providerRefundId: string): Promise<boolean> {
+    if (!this.refundHandler) return false;
+    await this.refundHandler.onRefundUpdated(providerRefundId);
+    return true;
   }
 
   async dispatch(paymentId: string, signal: PaymentSignal): Promise<boolean> {

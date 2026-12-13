@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaymentFailureReason, ReceiptAckState, RedemptionMethod, SaversOrderStatus } from '@prisma/client';
 
 /** CONTRACT §C payment-status response (C.3). */
@@ -36,4 +37,32 @@ export class SaversConsumerOrderStatusDto {
 
 export class SaversReceiptAckDto {
   @ApiProperty({ example: 'ACKNOWLEDGED' }) receiptAckState!: string;
+}
+
+/** CONTRACT §C C.5 cancel request (S9). */
+export class SaversCancelOrderDto {
+  @ApiPropertyOptional({ maxLength: 500, description: 'Optional reason from the consumer' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+/** CONTRACT §C C.5 cancel-preview response (S9). */
+export class SaversCancelPreviewDto {
+  @ApiProperty() orderId!: string;
+  @ApiProperty() canCancel!: boolean;
+  @ApiProperty({ format: 'date-time', description: 'collectionStart − the cancellation cut-off (show in siteTimezone)' }) cancelCutoffAt!: string;
+  @ApiProperty({ description: 'What a cancel now refunds (0 when it cannot be cancelled)' }) refundMinor!: number;
+  @ApiProperty({ example: 'AUD' }) currency!: string;
+  @ApiProperty({ example: 'Australia/Melbourne' }) siteTimezone!: string;
+  @ApiProperty({ enum: ['TOO_LATE', 'NOT_CANCELLABLE'], nullable: true, type: String }) blockedReason!: 'TOO_LATE' | 'NOT_CANCELLABLE' | null;
+}
+
+/** CONTRACT §C C.5 cancel response (S9). */
+export class SaversCancelResultDto {
+  @ApiProperty() orderId!: string;
+  @ApiProperty({ example: 'CANCELLED_BY_CONSUMER' }) status!: string;
+  @ApiProperty() refundMinor!: number;
+  @ApiProperty({ example: 'AUD' }) currency!: string;
 }

@@ -27,6 +27,14 @@ const PAYOUT_OUTCOMES: Record<string, ConnectPayoutOutcome> = {
   'payout.failed': 'FAILED',
 };
 
+/** Savers refunds (S9): the handler re-reads the refund from the provider. */
+const REFUND_EVENTS = new Set(['refund.updated', 'refund.failed']);
+
+interface RefundObject {
+  id?: string;
+  metadata?: Record<string, string> | null;
+}
+
 interface PayoutObject {
   id?: string;
   failure_code?: string | null;
@@ -80,6 +88,13 @@ export class PaymentsEventProcessor {
         return;
       }
       await this.businessPaymentMethods.recordSetupSucceeded(orgId, customerId, paymentMethodId);
+      return;
+    }
+    if (source === 'PLATFORM' && REFUND_EVENTS.has(event.type)) {
+      const refund = event.data.object as RefundObject;
+      if (refund.id && refund.metadata?.source === 'saveful-savers') {
+        if (!(await this.paymentEvents.dispatchRefund(refund.id))) throw new Error('No Savers refund handler registered');
+      }
       return;
     }
     const signal = PAYMENT_INTENT_SIGNALS[event.type];

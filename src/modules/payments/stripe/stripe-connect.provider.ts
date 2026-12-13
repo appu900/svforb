@@ -15,7 +15,9 @@ import {
   PaymentInfo,
   PaymentProvider,
   PaymentSettlement,
+  RefundInfo,
   RefundInput,
+  ReverseTransferInput,
 } from '../payment-provider.interface';
 import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
 
@@ -173,7 +175,7 @@ export class StripeConnectProvider implements PaymentProvider {
     return toPayment(await this.stripe.paymentIntents.cancel(paymentId, { cancellation_reason: 'abandoned' }));
   }
 
-  async refundPayment(input: RefundInput): Promise<string> {
+  async refundPayment(input: RefundInput): Promise<RefundInfo> {
     const refund = await this.stripe.refunds.create(
       {
         payment_intent: input.paymentId,
@@ -182,7 +184,24 @@ export class StripeConnectProvider implements PaymentProvider {
       },
       { idempotencyKey: input.idempotencyKey },
     );
-    return refund.id;
+    return toRefund(refund);
+  }
+
+  async getRefund(refundId: string): Promise<RefundInfo> {
+    return toRefund(await this.stripe.refunds.retrieve(refundId));
+  }
+
+  async reverseTransfer(input: ReverseTransferInput): Promise<string> {
+    // Stripe forgets idempotency keys after 24 h: reuse an earlier reversal made with this key.
+    const earlier = await this.stripe.transfers.listReversals(input.transferId, { limit: 100 });
+    const found = earlier.data.find((r) => r.metadata?.reversalKey === input.idempotencyKey);
+    if (found) return found.id;
+    const reversal = await this.stripe.transfers.createReversal(
+      input.transferId,
+      { amount: input.amountMinor, metadata: { reversalKey: input.idempotencyKey, source: 'saveful-savers' } },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return reversal.id;
   }
 
   async createTransfer(input: CreateTransferInput): Promise<string> {
@@ -255,4 +274,8 @@ function toState(account: Stripe.Account): ConnectedAccountState {
     detailsSubmitted: Boolean(account.details_submitted),
     requirementsDue: [...due].sort(),
   };
+}
+
+function toRefund(refund: Stripe.Refund): RefundInfo {
+  return { id: refund.id, status: refund.status ?? 'pending', amountMinor: refund.amount, failureReason: refund.failure_reason ?? null };
 }

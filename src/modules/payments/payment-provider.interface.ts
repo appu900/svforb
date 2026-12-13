@@ -82,6 +82,22 @@ export interface CreateTransferInput {
   idempotencyKey: string;
 }
 
+/** A refund as the provider reports it. `status`: pending | succeeded | failed | canceled | requires_action. */
+export interface RefundInfo {
+  id: string;
+  status: string;
+  amountMinor: number;
+  failureReason: string | null;
+}
+
+/** S9: takes (part of) a transfer back from the connected account (R-PAY-03). */
+export interface ReverseTransferInput {
+  transferId: string;
+  amountMinor: number;
+  /** `reversal:{refundId}`: the same key never reverses twice */
+  idempotencyKey: string;
+}
+
 export interface CreatePaymentInput {
   amountMinor: number;
   /** ISO 4217, upper case (e.g. "AUD") */
@@ -132,14 +148,18 @@ export interface PaymentProvider {
   getPaymentSettlement(paymentId: string): Promise<PaymentSettlement>;
   /** Cancels an unpaid payment (reservation expiry). Rejects if it already succeeded. */
   cancelPayment(paymentId: string): Promise<PaymentInfo>;
-  /** Refunds a succeeded payment (S7b: late success with the stock gone). Returns the refund id. */
-  refundPayment(input: RefundInput): Promise<string>;
+  /** Refunds a succeeded payment (S7b stock gone; S9 refunds). The same key returns the first refund. */
+  refundPayment(input: RefundInput): Promise<RefundInfo>;
+  /** S9: current state of a refund (the `refund.updated` webhook re-reads it). */
+  getRefund(refundId: string): Promise<RefundInfo>;
   /** The consumer's saved cards (R-ORD-09, CONTRACT §C payment-methods). */
   listCustomerCards(customerId: string): Promise<CardDetails[]>;
   /** S8b: transfers the business share; returns the transfer id. A key already used returns the first transfer. */
   createTransfer(input: CreateTransferInput): Promise<string>;
   /** S8b: transfer ids included in a connected account's payout (via the payout's balance transactions). */
   listPayoutTransferIds(accountId: string, payoutId: string): Promise<string[]>;
+  /** S9: reverses part of a transfer; returns the reversal id. A key already used returns the first reversal. */
+  reverseTransfer(input: ReverseTransferInput): Promise<string>;
 }
 
 /** Stripe-style account readiness (SPEC §4 step 2). */

@@ -7,6 +7,10 @@ export interface PayoutJob {
   orderId: number;
 }
 
+export interface RefundJob {
+  refundId: number;
+}
+
 /** Payouts (R-PAY-01, S8b): a job per due order plus a 5-minute sweep. Specs replace this class. */
 @Injectable()
 export class PayoutsQueue implements OnModuleInit {
@@ -23,6 +27,15 @@ export class PayoutsQueue implements OnModuleInit {
       );
     } catch (err) {
       this.logger.warn(`Could not schedule the Savers payout sweep: ${(err as Error).message}`);
+    }
+  }
+
+  /** S9: a refund the inline attempt could not send. Never throws: the sweep covers a failed enqueue. */
+  async enqueueRefund(refundId: number): Promise<void> {
+    try {
+      await this.queue.add(SAVERS_PAYOUT_JOBS.REFUND, { refundId } satisfies RefundJob, { ...SAVERS_PAYOUT_JOB_OPTIONS, jobId: `refund-${refundId}` });
+    } catch (err) {
+      this.logger.warn(`Could not enqueue refund ${refundId}: ${(err as Error).message}`);
     }
   }
 

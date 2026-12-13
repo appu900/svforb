@@ -10,7 +10,9 @@ import {
   PaymentInfo,
   PaymentProvider,
   PaymentSettlement,
+  RefundInfo,
   RefundInput,
+  ReverseTransferInput,
 } from './payment-provider.interface';
 
 /** Fake fee per TESTING §1: 1.75% + 30c, rounded half up. */
@@ -37,7 +39,13 @@ export class FakePaymentProvider implements PaymentProvider {
   ephemeralKeys = 0;
   /** Set to make createPayment throw (provider outage). */
   failPayments = false;
-  readonly refunds = new Map<string, RefundInput & { id: string }>();
+  readonly refunds = new Map<string, RefundInput & { id: string; status: string; failureReason: string | null; amountMinor: number }>();
+  /** Status new refunds get (specs set 'pending' to drive the webhook path). */
+  refundStatus: 'succeeded' | 'pending' | 'failed' = 'succeeded';
+  /** Set to make refundPayment throw (provider outage). */
+  failRefunds = false;
+  readonly reversals = new Map<string, ReverseTransferInput & { id: string }>();
+  private readonly reversalsByKey = new Map<string, string>();
   private readonly refundsByKey = new Map<string, string>();
   /** Saved cards per consumer customer. */
   readonly customerCards = new Map<string, string[]>();
@@ -162,14 +170,32 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.getPayment(paymentId);
   }
 
-  refundPayment(input: RefundInput): Promise<string> {
+  refundPayment(input: RefundInput): Promise<RefundInfo> {
+    if (this.failRefunds) return Promise.reject(new Error('fake provider: refund failed'));
     const existing = this.refundsByKey.get(input.idempotencyKey);
-    if (existing) return Promise.resolve(existing);
+    if (existing) return this.getRefund(existing);
     const p = this.payments.get(input.paymentId);
     if (!p || p.status !== 'succeeded') return Promise.reject(new Error(`fake provider: ${input.paymentId} cannot be refunded`));
     const id = `re_fake_${++this.seq}`;
-    this.refunds.set(id, { ...input, id });
+    const amountMinor = input.amountMinor ?? p.amountMinor;
+    this.refunds.set(id, { ...input, id, amountMinor, status: this.refundStatus, failureReason: this.refundStatus === 'failed' ? 'unknown' : null });
     this.refundsByKey.set(input.idempotencyKey, id);
+    return this.getRefund(id);
+  }
+
+  getRefund(refundId: string): Promise<RefundInfo> {
+    const r = this.refunds.get(refundId);
+    if (!r) return Promise.reject(new NotFoundException(`No such refund: ${refundId}`));
+    return Promise.resolve({ id: r.id, status: r.status, amountMinor: r.amountMinor, failureReason: r.failureReason });
+  }
+
+  reverseTransfer(input: ReverseTransferInput): Promise<string> {
+    const existing = this.reversalsByKey.get(input.idempotencyKey);
+    if (existing) return Promise.resolve(existing);
+    if (!this.transfers.has(input.transferId)) return Promise.reject(new Error(`fake provider: no transfer ${input.transferId}`));
+    const id = `trr_fake_${++this.seq}`;
+    this.reversals.set(id, { ...input, id });
+    this.reversalsByKey.set(input.idempotencyKey, id);
     return Promise.resolve(id);
   }
 
@@ -212,6 +238,14 @@ export class FakePaymentProvider implements PaymentProvider {
     this.customerCards.set(customerId, [...(this.customerCards.get(customerId) ?? []), card.paymentMethodId]);
   }
 
+  /** The provider settled a pending refund (specs then send `refund.updated`). */
+  fakeSetRefundStatus(refundId: string, status: 'succeeded' | 'failed' | 'canceled', failureReason: string | null = null): void {
+    const r = this.refunds.get(refundId);
+    if (!r) throw new Error(`Unknown fake refund ${refundId}`);
+    r.status = status;
+    r.failureReason = failureReason;
+  }
+
   /** A connected-account payout that includes these transfers; returns its id (specs then send the webhook). */
   fakeCreatePayout(accountId: string, transferIds: string[]): string {
     const id = `po_fake_${++this.seq}`;
@@ -248,6 +282,10 @@ export class FakePaymentProvider implements PaymentProvider {
     this.failTransfers = 0;
     this.transferCalls = 0;
     this.payouts.clear();
+    this.refundStatus = 'succeeded';
+    this.failRefunds = false;
+    this.reversals.clear();
+    this.reversalsByKey.clear();
   }
 
   fakeVerify(accountId: string): void {

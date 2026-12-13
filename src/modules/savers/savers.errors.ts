@@ -38,6 +38,8 @@ export const SAVERS_ERROR = {
   CODE_WRONG_SITE: 'SAVERS_CODE_WRONG_SITE',
   CODE_LOCKED: 'SAVERS_CODE_LOCKED',
   RECEIPT_ACK_NOT_REQUIRED: 'SAVERS_RECEIPT_ACK_NOT_REQUIRED',
+  CANCEL_TOO_LATE: 'SAVERS_CANCEL_TOO_LATE',
+  REFUND_EXCEEDS_REMAINING: 'SAVERS_REFUND_EXCEEDS_REMAINING',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -266,6 +268,16 @@ export function codeWrongSite(): SaversException {
 
 export function codeLocked(details: Record<string, unknown>): SaversException {
   return new SaversException(HttpStatus.TOO_MANY_REQUESTS, SAVERS_ERROR.CODE_LOCKED, 'Too many wrong codes. Try again later.', details);
+}
+
+/** R-ORD-20/21 (409): past `collectionStart − cancellationCutoffMinutes`. */
+export function cancelTooLate(details: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.CANCEL_TOO_LATE, 'This order can no longer be cancelled.', details);
+}
+
+/** R-PAY-03 (400): more than is left to refund. */
+export function refundExceedsRemaining(details: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.REFUND_EXCEEDS_REMAINING, 'The refund is more than what is left to refund.', details);
 }
 
 export function receiptAckNotRequired(details?: Record<string, unknown>): SaversException {

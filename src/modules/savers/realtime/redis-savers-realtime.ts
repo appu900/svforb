@@ -4,6 +4,7 @@ import { RedisService } from '../../../infra/redis/redis.service';
 import { SaversGateway } from './savers.gateway';
 import {
   ListingUpdatedEvent,
+  OrderCancelledEvent,
   OrderCollectedEvent,
   OrderCreatedEvent,
   OrderNoShowEvent,
@@ -72,6 +73,10 @@ export class RedisSaversRealtime implements SaversRealtime, OnModuleInit, OnModu
 
   orderNoShow(event: OrderNoShowEvent): void {
     this.publish(SAVERS_SOCKET_EVENT.ORDER_NO_SHOW, event);
+  }
+
+  orderCancelled(event: OrderCancelledEvent): void {
+    this.publish(SAVERS_SOCKET_EVENT.ORDER_CANCELLED, event);
   }
 
   private publish(event: string, payload: { siteId: number }): void {

@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Delete, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Consumer } from '@prisma/client';
 import { SkipSubscriptionCheck } from '../subscriptions/decorators/skip-subscription-check.decorator';
@@ -10,7 +10,16 @@ import { internalAuthInvalid } from '../savers/savers.errors';
 import { SaversEnabledGuard } from '../savers/savers-enabled.guard';
 import { InternalHmacGuard, InternalRequest } from './hmac.guard';
 import { InternalClient } from './internal-client.decorator';
-import { SaversConsumerOrderStatusDto, SaversPaymentStatusDto, SaversReceiptAckDto, SaversSavedCardDto } from './internal-orders.dto';
+import {
+  SaversCancelOrderDto,
+  SaversCancelPreviewDto,
+  SaversCancelResultDto,
+  SaversConsumerOrderStatusDto,
+  SaversPaymentStatusDto,
+  SaversReceiptAckDto,
+  SaversSavedCardDto,
+} from './internal-orders.dto';
+import { OrderCancellationService } from '../savers/orders/order-cancellation.service';
 import { ApiHmacHeaders } from './internal-savers.controller';
 
 const STATE_ERRORS =
@@ -40,6 +49,7 @@ export class InternalOrdersController {
     private readonly payments: OrderPaymentService,
     private readonly cards: ConsumerCardsService,
     private readonly redemption: RedemptionService,
+    private readonly cancellation: OrderCancellationService,
   ) {}
 
   @Get('orders/:publicId/status')
@@ -75,6 +85,27 @@ export class InternalOrdersController {
     const consumer = consumerOf(req);
     idempotencyKey(key);
     return this.redemption.acknowledgeReceipt(consumer, publicId);
+  }
+
+  @Get('orders/:publicId/cancel-preview')
+  @ApiOperation({ summary: 'C12.1: can the purchaser cancel now, until when, and the refund (CONTRACT C.5)' })
+  @ApiResponse({ status: 200, type: SaversCancelPreviewDto })
+  @ApiResponse({ status: 404, description: 'Unknown order, or the caller is not its purchaser' })
+  cancelPreview(@Req() req: InternalRequest, @Param('publicId') publicId: string) {
+    return this.cancellation.preview(consumerOf(req), publicId);
+  }
+
+  @Post('orders/:publicId/cancel')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'C12.1 cancel by the purchaser: full refund, Saveful absorbs the fee (R-ORD-20); a repeat returns the same 200' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'uuid' })
+  @ApiResponse({ status: 200, type: SaversCancelResultDto })
+  @ApiResponse({ status: 404, description: 'Unknown order, or the caller is not its purchaser' })
+  @ApiResponse({ status: 409, description: `SAVERS_CANCEL_TOO_LATE { cancelCutoffAt }; ${STATE_ERRORS}` })
+  cancel(@Req() req: InternalRequest, @Param('publicId') publicId: string, @Headers('idempotency-key') key: string | undefined, @Body() body: SaversCancelOrderDto) {
+    const consumer = consumerOf(req);
+    idempotencyKey(key);
+    return this.cancellation.cancelByConsumer(consumer, publicId, body.reason?.trim() || null);
   }
 
   @Post('orders/:publicId/payment-status')

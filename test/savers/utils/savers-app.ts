@@ -52,6 +52,7 @@ import {
   NewOrderNotice,
   NoShowNotice,
   PayoutFailedNotice,
+  OrderCancelledNotice,
   WindowStartingNotice,
   SaversBusinessNotifier,
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
@@ -65,6 +66,7 @@ import {
   OrderCollectedEvent,
   OrderCreatedEvent,
   OrderNoShowEvent,
+  OrderCancelledEvent,
   SAVERS_REALTIME,
   SaversRealtime,
 } from '../../../src/modules/savers/realtime/savers-realtime';
@@ -171,6 +173,15 @@ export class RecordingNotifier implements SaversBusinessNotifier {
     });
     return Promise.resolve();
   }
+  orderCancelled(n: OrderCancelledNotice): Promise<void> {
+    this.sent.push({
+      type: 'SAVERS_ORDER_CANCELLED',
+      organisationId: n.organisationId,
+      orderId: n.orderId,
+      reference: n.reference,
+    });
+    return Promise.resolve();
+  }
 }
 
 /**
@@ -234,8 +245,13 @@ export class RecordingOrdersQueue {
 /** Records payout enqueues; specs call PayoutService.pay / sweep themselves. */
 export class RecordingPayoutsQueue {
   enqueued: number[] = [];
+  refunds: number[] = [];
   enqueue(orderId: number): Promise<void> {
     this.enqueued.push(orderId);
+    return Promise.resolve();
+  }
+  enqueueRefund(refundId: number): Promise<void> {
+    this.refunds.push(refundId);
     return Promise.resolve();
   }
 }
@@ -246,6 +262,7 @@ export class RecordingRealtime implements SaversRealtime {
   orders: OrderCreatedEvent[] = [];
   collected: OrderCollectedEvent[] = [];
   noShows: OrderNoShowEvent[] = [];
+  cancelled: OrderCancelledEvent[] = [];
   listingUpdated(event: ListingUpdatedEvent): void {
     this.events.push(event);
   }
@@ -257,6 +274,9 @@ export class RecordingRealtime implements SaversRealtime {
   }
   orderNoShow(event: OrderNoShowEvent): void {
     this.noShows.push(event);
+  }
+  orderCancelled(event: OrderCancelledEvent): void {
+    this.cancelled.push(event);
   }
 }
 

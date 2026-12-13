@@ -44,7 +44,16 @@ export const SAVERS_SOCKET_EVENT = {
   ORDER_COLLECTED: 'order.collected',
   ORDER_NO_SHOW: 'order.no_show',
   LISTING_UPDATED: 'listing.updated',
+  ORDER_CANCELLED: 'order.cancelled',
 } as const;
+
+/** CONTRACT §J.1 `order.cancelled` (S9): by the consumer, the business (closure) or Saveful. */
+export interface OrderCancelledEvent {
+  siteId: number;
+  orderId: string;
+  shortRef: string;
+  by: 'CONSUMER' | 'BUSINESS' | 'ADMIN';
+}
 
 /** What services emit after a commit (S8c: RedisSaversRealtime → SaversGateway). Clients re-fetch on each event. */
 export interface SaversRealtime {
@@ -52,6 +61,7 @@ export interface SaversRealtime {
   orderCreated(event: OrderCreatedEvent): void;
   orderCollected(event: OrderCollectedEvent): void;
   orderNoShow(event: OrderNoShowEvent): void;
+  orderCancelled(event: OrderCancelledEvent): void;
 }
 
 /** Emits that go nowhere (apps or specs without the socket). */
@@ -68,5 +78,8 @@ export class NoopSaversRealtime implements SaversRealtime {
   }
   orderNoShow(): void {
     // S8c: socket `order.no_show` to the site room
+  }
+  orderCancelled(): void {
+    // S9: socket `order.cancelled` to the site room
   }
 }
