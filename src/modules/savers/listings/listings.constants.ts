@@ -7,7 +7,12 @@ export const SAVERS_LISTING_JOBS = {
   SWEEP: 'listing.sweep',
   /** S11 (R-CON-02): DONATED outcomes for collected claims the claims hook did not see (driver pickups, heal) */
   DONATION_OUTCOME_SWEEP: 'listing.donation_outcome_sweep',
+  /** S14a: generate recurring listings 24 h ahead, settle them, skip the unconfirmed */
+  RECURRING_SWEEP: 'listing.recurring_sweep',
 } as const;
+
+/** S14a: how often the recurring generator runs */
+export const RECURRING_SWEEP_EVERY_MS = 5 * 60 * 1000;
 
 /** R-LST-21 */
 export const EXPIRING_NOTICE_BEFORE_MS = 30 * 60 * 1000;

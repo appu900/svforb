@@ -88,6 +88,11 @@ export class EmailQueueService {
     });
   }
 
+  /** S14c: a Savers business notification for users who chose EMAIL or BOTH (CONTRACT B.9). */
+  async sendSaversNotification(payload: { to: string; subject: string; text: string; html: string }): Promise<void> {
+    await this.mailer.sendMail({ to: payload.to, subject: payload.subject, text: payload.text, html: payload.html });
+  }
+
   async sendModuleRequest(
     payload: Parameters<MailerService['sendModuleRequest']>[0],
   ): Promise<void> {

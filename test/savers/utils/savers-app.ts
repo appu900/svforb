@@ -58,6 +58,7 @@ import {
   SaversBusinessNotifier,
   StatementDelivery,
   StatementReadyNotice,
+  RecurringConfirmNotice,
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
 import {
@@ -146,7 +147,13 @@ export class RecordingNotifier implements SaversBusinessNotifier {
     orders?: number;
     items?: number;
     windowStart?: string;
+    reason?: string;
+    code?: string | null;
   }[] = [];
+  recurringConfirm(n: RecurringConfirmNotice): Promise<void> {
+    this.sent.push({ type: 'SAVERS_RECURRING_CONFIRM', organisationId: n.organisationId, listingId: n.listingId, reason: n.reason, code: n.code ?? null });
+    return Promise.resolve();
+  }
   verificationChanged(organisationId: number): Promise<void> {
     this.sent.push({ type: 'SAVERS_VERIFICATION_CHANGED', organisationId });
     return Promise.resolve();

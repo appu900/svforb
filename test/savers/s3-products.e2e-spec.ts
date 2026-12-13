@@ -335,7 +335,7 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
       await create(staffA, item({ siteId: siteA, imageUrl: res.body.url })).expect(201);
     });
 
-    it('GET /savers/taxonomy: categories, food types, storage, AU allergens (upper-case keys), dietary, no standard images yet', async () => {
+    it('GET /savers/taxonomy: categories, food types, storage, AU allergens (upper-case keys), dietary, one standard image per category (S14b)', async () => {
       const res = await http().get(`/api/v1/savers/taxonomy?siteId=${siteA}`).set(as(staffA)).expect(200);
       recordFixture('business/taxonomy.json', res.body, 'response200');
       expect(res.body.categories).toHaveLength(9);
@@ -347,7 +347,11 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
       expect(res.body.allergens).toContainEqual({ key: 'MILK', label: 'Milk/Dairy' });
       expect(res.body.allergens).toContainEqual({ key: 'TREE_NUTS', label: 'Tree nuts' });
       expect(res.body.dietary.map((d: { key: string }) => d.key)).toEqual(['VEGETARIAN', 'VEGAN', 'GLUTEN_FREE', 'DAIRY_FREE', 'HALAL']);
-      expect(res.body.standardImages).toEqual([]);
+      expect(res.body.standardImages).toHaveLength(9);
+      expect(res.body.standardImages[0]).toEqual({
+        categoryKey: expect.any(String),
+        url: expect.stringMatching(/^https:\/\/.+\.amazonaws\.com\/savers\/standard-images\/[a-z-]+\.jpg$/),
+      });
 
       // Without siteId: the organisation's market (enterprise org has region AU).
       await http().get('/api/v1/savers/taxonomy').set(as(entSuperAdmin)).expect(200);

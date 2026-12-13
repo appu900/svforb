@@ -4,6 +4,7 @@ import { Job } from 'bullmq';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { MfcClaimHookService } from '../../make-food-count/services/mfc-claim-hook.service';
 import { DonationOutcomeService } from '../../marketplace-core/outcomes/donation-outcome.service';
+import { RecurringGeneratorService } from '../recurring/recurring-generator.service';
 import { ListingLifecycleService } from './listing-lifecycle.service';
 import { SAVERS_LISTING_JOBS, SAVERS_LISTINGS_QUEUE } from './listings.constants';
 import { ListingJob } from './listings.queue';
@@ -17,6 +18,7 @@ export class ListingsWorker extends WorkerHost {
     private readonly donations: DonationOutcomeService,
     private readonly mfcHook: MfcClaimHookService,
     private readonly prisma: PrismaService,
+    private readonly recurring: RecurringGeneratorService,
   ) {
     super();
   }
@@ -39,6 +41,9 @@ export class ListingsWorker extends WorkerHost {
         await this.donations.sweep();
         // Same hourly job: Make Food Count events for claims collected by paths that skip the hook.
         await this.mfcHook.sweepCollected(this.prisma);
+        return;
+      case SAVERS_LISTING_JOBS.RECURRING_SWEEP:
+        await this.recurring.sweep();
         return;
       default:
         this.logger.warn(`Unhandled Savers listing job: ${job.name}`);

@@ -65,6 +65,13 @@ import { SaversListingsController } from './listings/listings.controller';
 import { ListingsQueue } from './listings/listings.queue';
 import { ListingsService } from './listings/listings.service';
 import { ListingsWorker } from './listings/listings.worker';
+import { SaversRecurringRulesController } from './recurring/recurring-rules.controller';
+import { BulkListingsService } from './listings/bulk-listings.service';
+import { SaversSiteSettingsController } from './site-settings/site-settings.controller';
+import { SiteSettingsService } from './site-settings/site-settings.service';
+import { NotificationPreferencesService, SaversNotificationPreferencesController } from './notifications/notification-preferences';
+import { RecurringRulesService } from './recurring/recurring-rules.service';
+import { RecurringGeneratorService } from './recurring/recurring-generator.service';
 import { SAVERS_REALTIME } from './realtime/savers-realtime';
 import { RedisSaversRealtime } from './realtime/redis-savers-realtime';
 import { SaversGateway } from './realtime/savers.gateway';
@@ -124,6 +131,9 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     SaversStripeReturnController,
     SaversBusinessPaymentMethodController,
     SaversListingsController,
+    SaversRecurringRulesController,
+    SaversSiteSettingsController,
+    SaversNotificationPreferencesController,
     SaversIssuesController,
     SaversRecallsController,
     SaversAdminRecallsController,
@@ -154,6 +164,11 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     { provide: SAVERS_REALTIME, useExisting: RedisSaversRealtime },
     ListingsQueue,
     ListingsService,
+    RecurringRulesService,
+    RecurringGeneratorService,
+    BulkListingsService,
+    SiteSettingsService,
+    NotificationPreferencesService,
     ListingLifecycleService,
     RemainingService,
     ListingsWorker,

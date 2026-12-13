@@ -43,6 +43,7 @@ import {
   versionConflict,
 } from '../savers.errors';
 import { StockService } from '../stock/stock.service';
+import { effectiveHours } from '../site-settings/effective-hours';
 import { allergenOptions } from '../taxonomy.constants';
 import {
   collectionHoursWarnings,
@@ -76,6 +77,10 @@ type Tx = Prisma.TransactionClient;
 /** R-LST-07 wording, stored with each declaration. */
 export const LISTING_DECLARATION_TEXT =
   'I confirm this listing is accurate, the food is safe and stored correctly, and I accept the Saveful Savers Terms & Conditions.';
+
+/** S14a: the recurring rule's declaration (R-LST-07 for every listing the rule publishes in the next 7 days). */
+export const RECURRING_DECLARATION_TEXT =
+  'I confirm the listings this recurring rule publishes will be accurate, the food will be safe and stored correctly, and I accept the Saveful Savers Terms & Conditions. I will renew this every 7 days.';
 
 /** Who changed a listing (ListingEvent.actorUserId; null for system jobs). */
 export interface ListingActor {
@@ -141,11 +146,15 @@ export interface SaversListingRow {
   derivedStatus: DerivedStatus;
   pausedReason: PauseReason | null;
   version: number;
+  /** S14a: a recurring draft waiting for POST /savers/listings/:id/confirm */
+  awaitingConfirmation: boolean;
 }
 
 /** CONTRACT B.3 `GET /savers/listings/:id` (B10). */
 export interface SaversListingDetail extends SaversListingRow {
   productId: string | null;
+  /** S14a: the recurring rule (public id) that generated this listing */
+  recurringRuleId: string | null;
   description: string;
   foodType: FoodType;
   allergens: string[];
@@ -337,10 +346,14 @@ export class ListingsService {
 
   // ─── Draft ──────────────────────────────────────────────────────────────────
 
-  async create(
+  /**
+   * Everything create checks, without writing: reach and view-only, the saved product, and the static rules.
+   * S14 recurring rules and bulk listing validate through this too.
+   */
+  async validateCreate(
     caller: ProductCaller,
     dto: SaversCreateListingDto,
-  ): Promise<SaversListingDetail> {
+  ): Promise<{ product: Product | null; draft: ListingDraft; ctx: SiteContext }> {
     await this.access.assertCanWriteSite(caller, dto.siteId);
     const product = dto.productId
       ? await this.productForSite(caller, dto.productId, dto.siteId)
@@ -361,9 +374,31 @@ export class ListingsService {
     const draft = draftFrom(dto, product, now);
     const ctx = await this.siteContext(dto.siteId, now);
     this.validateDraft(draft, ctx);
+    return { product, draft, ctx };
+  }
+
+  /**
+   * Creates a DRAFT. `recurring` (S14a) links it to the rule occurrence that generated it, in the same transaction:
+   * the occurrence moves PENDING → AWAITING_CONFIRMATION only once, so a second generator run rolls back.
+   */
+  async create(
+    caller: ProductCaller,
+    dto: SaversCreateListingDto,
+    recurring?: { ruleId: number; occurrenceId: number },
+  ): Promise<SaversListingDetail> {
+    return this.detail(await this.createRow(caller, dto, recurring));
+  }
+
+  /** create() without the response mapping (S14 bulk/recurring use the row). */
+  async createRow(
+    caller: ProductCaller,
+    dto: SaversCreateListingDto,
+    recurring?: { ruleId: number; occurrenceId: number },
+  ): Promise<SaversListing> {
+    const { product, draft, ctx } = await this.validateCreate(caller, dto);
     const snapshot = await this.enterprise.snapshotForSite(dto.siteId);
 
-    const created = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const row = await tx.saversListing.create({
         data: {
           ...toColumns(draft),
@@ -372,6 +407,7 @@ export class ListingsService {
           productId: product?.id ?? null,
           currency: ctx.currency,
           createdByUserId: caller.userId,
+          recurringRuleId: recurring?.ruleId ?? null,
           ...snapshot,
         },
       });
@@ -379,17 +415,23 @@ export class ListingsService {
         where: { id: row.id },
         data: { rootListingId: row.id },
       });
+      if (recurring) {
+        const linked = await tx.recurringListingOccurrence.updateMany({
+          where: { id: recurring.occurrenceId, status: 'PENDING', listingId: null },
+          data: { status: 'AWAITING_CONFIRMATION', listingId: row.id },
+        });
+        if (linked.count !== 1) throw new ConflictException('This occurrence already has a listing.');
+      }
       await this.event(
         tx,
         row.id,
         LISTING_EVENT.CREATED,
         caller.userId,
         null,
-        eventView(withRoot),
+        recurring ? { ...eventView(withRoot), recurringRuleId: recurring.ruleId } : eventView(withRoot),
       );
       return withRoot;
     });
-    return this.detail(created);
   }
 
   /** Duplicate any listing into a new draft (SPEC §5.8). Times are copied; edit them before publishing. */
@@ -439,6 +481,50 @@ export class ListingsService {
     await this.access.assertCanWriteSite(caller, listing.siteId);
     if (listing.status !== SaversListingStatus.DRAFT)
       throw new ConflictException('Only a draft can be published.');
+    const published = await this.publishDraft(
+      listing,
+      caller.userId,
+      { userId: caller.userId, kind: 'PUBLISH', termsVersion: dto.termsVersion, acceptedAt: null },
+      // R-PRD-01: saved before the listing goes out; a product saved for a publish that then fails is harmless.
+      () => (listing.saveAsProduct ? this.saveAsProduct(caller, listing) : Promise.resolve(listing.productId)),
+    );
+    return this.detail(published);
+  }
+
+  /**
+   * S14a autoPublish: publishes a recurring draft under the rule's stored declaration (kind RECURRING, by the user who
+   * made or renewed it, at that time). Same gate, rules, stock allocation and events as a business publish.
+   */
+  async publishRecurring(
+    listingId: number,
+    declaration: { userId: number; termsVersion: string; acceptedAt: Date },
+  ): Promise<SaversListing> {
+    if (declaration.termsVersion !== SAVERS_TERMS_VERSION)
+      throw termsRequired({ termsVersion: SAVERS_TERMS_VERSION });
+    const listing = await this.prisma.saversListing.findUniqueOrThrow({ where: { id: listingId } });
+    if (listing.status !== SaversListingStatus.DRAFT)
+      throw new ConflictException('Only a draft can be published.');
+    return this.publishDraft(
+      listing,
+      declaration.userId,
+      { ...declaration, kind: 'RECURRING' },
+      () => Promise.resolve(listing.productId),
+    );
+  }
+
+  /** The publish itself (R-LST-07, R-LST-10, R-LST-20): one place for business publish and recurring auto-publish. */
+  private async publishDraft(
+    listing: SaversListing,
+    actorUserId: number,
+    declaration: {
+      userId: number;
+      kind: 'PUBLISH' | 'RECURRING';
+      termsVersion: string;
+      /** null = now */
+      acceptedAt: Date | null;
+    },
+    resolveProductId: () => Promise<number | null>,
+  ): Promise<SaversListing> {
     await this.activation.assertCanList(listing.organisationId, listing.siteId);
 
     const now = this.clock.now();
@@ -447,10 +533,7 @@ export class ListingsService {
     this.validateDraft(draft, ctx);
     validateNotOver(draft, now);
 
-    // R-PRD-01: saved before the listing goes out; a product saved for a publish that then fails is harmless.
-    const productId = listing.saveAsProduct
-      ? await this.saveAsProduct(caller, listing)
-      : listing.productId;
+    const productId = await resolveProductId();
 
     const after: AfterCommit = [];
     const published = await this.prisma.$transaction(async (tx) => {
@@ -465,7 +548,7 @@ export class ListingsService {
             pathway: 'SAVERS',
             units: locked.quantityTotal,
             source: { type: LISTING_STOCK_SOURCE, id: locked.publicId },
-            actorUserId: caller.userId,
+            actorUserId,
           },
           tx,
         );
@@ -496,20 +579,27 @@ export class ListingsService {
       await tx.listingDeclaration.create({
         data: {
           listingId: locked.id,
-          userId: caller.userId,
-          kind: 'PUBLISH',
-          termsVersion: dto.termsVersion,
-          text: LISTING_DECLARATION_TEXT,
-          acceptedAt: now,
+          userId: declaration.userId,
+          kind: declaration.kind,
+          termsVersion: declaration.termsVersion,
+          text: declaration.kind === 'RECURRING' ? RECURRING_DECLARATION_TEXT : LISTING_DECLARATION_TEXT,
+          acceptedAt: declaration.acceptedAt ?? now,
         },
       });
+      if (locked.recurringRuleId !== null) {
+        // S14a: a generated draft published (confirm, normal publish or auto-publish) is no longer awaiting confirmation.
+        await tx.recurringListingOccurrence.updateMany({
+          where: { listingId: locked.id, status: 'AWAITING_CONFIRMATION' },
+          data: { status: 'PUBLISHED' },
+        });
+      }
       await this.event(
         tx,
         locked.id,
         LISTING_EVENT.PUBLISHED,
-        caller.userId,
+        actorUserId,
         { status: locked.status },
-        eventView(updated),
+        declaration.kind === 'RECURRING' ? { ...eventView(updated), autoPublished: true } : eventView(updated),
       );
       if (status === SaversListingStatus.LIVE)
         await this.publishedEvent(tx, updated, now);
@@ -518,7 +608,7 @@ export class ListingsService {
       return updated;
     });
     await runAfter(after, this.logger);
-    return this.detail(published);
+    return published;
   }
 
   // ─── Edit (B10 Save Changes) ────────────────────────────────────────────────
@@ -1083,7 +1173,7 @@ export class ListingsService {
 
   /** Public for RemainingService (S11). */
   async detail(l: SaversListing): Promise<SaversListingDetail> {
-    const [site, product] = await Promise.all([
+    const [site, product, rule] = await Promise.all([
       this.prisma.site.findUnique({
         where: { id: l.siteId },
         select: {
@@ -1091,6 +1181,8 @@ export class ListingsService {
           collectionDays: true,
           collectionStartTime: true,
           collectionEndTime: true,
+          collectionInstructions: true,
+          saversDefaults: true,
         },
       }),
       l.productId === null
@@ -1099,16 +1191,23 @@ export class ListingsService {
             where: { id: l.productId },
             select: { publicId: true },
           }),
+      l.recurringRuleId === null
+        ? null
+        : this.prisma.recurringListingRule.findUnique({
+            where: { id: l.recurringRuleId },
+            select: { publicId: true },
+          }),
     ]);
     const timezone =
       site?.timezone ??
       (await this.markets.marketForSite(l.siteId).catch(() => null))
         ?.timezoneDefault ??
       'UTC';
-    const warnings = site ? collectionHoursWarnings(l, site, timezone) : [];
+    const warnings = site ? collectionHoursWarnings(l, effectiveHours(site, site.saversDefaults), timezone) : [];
     return {
       ...toRow(l),
       productId: product?.publicId ?? null,
+      recurringRuleId: rule?.publicId ?? null,
       description: l.description,
       foodType: l.foodType,
       allergens: l.allergens,
@@ -1179,6 +1278,8 @@ export class ListingsService {
           collectionDays: true,
           collectionStartTime: true,
           collectionEndTime: true,
+          collectionInstructions: true,
+          saversDefaults: true,
         },
       }),
     ]);
@@ -1187,7 +1288,8 @@ export class ListingsService {
       settings,
       currency: market.currency,
       marketCode: market.code,
-      hours: site,
+      // S14b: the Savers collection hours when saved, else the site's (Connect) hours.
+      hours: effectiveHours(site, site.saversDefaults),
     };
   }
 
@@ -1379,11 +1481,12 @@ function toRow(l: SaversListing): SaversListingRow {
     derivedStatus: derivedStatus(l),
     pausedReason: l.pausedReason,
     version: l.version,
+    awaitingConfirmation: l.status === SaversListingStatus.DRAFT && l.recurringRuleId !== null,
   };
 }
 
 /** The create body, with product details filling anything left out. */
-function draftFrom(
+export function draftFrom(
   dto: SaversCreateListingDto,
   p: Product | null,
   now: Date,

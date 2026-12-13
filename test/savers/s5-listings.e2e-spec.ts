@@ -411,6 +411,7 @@ describe('S5 listings over HTTP (local test DB)', () => {
         derivedStatus: 'LIVE',
         pausedReason: null,
         version: 1,
+        awaitingConfirmation: false,
       });
       await http().get('/api/v1/savers/listings?tab=NOPE').set(as(owner)).expect(400);
     });

@@ -5,6 +5,7 @@ import {
   DONATION_OUTCOME_SWEEP_EVERY_MS,
   EXPIRING_NOTICE_BEFORE_MS,
   LISTING_SWEEP_EVERY_MS,
+  RECURRING_SWEEP_EVERY_MS,
   SAVERS_LISTING_JOB_OPTIONS,
   SAVERS_LISTING_JOBS,
   SAVERS_LISTINGS_QUEUE,
@@ -53,6 +54,15 @@ export class ListingsQueue implements OnModuleInit {
       );
     } catch (err) {
       this.logger.warn(`Could not schedule the Savers donation outcome sweep: ${(err as Error).message}`);
+    }
+    try {
+      await this.queue.add(
+        SAVERS_LISTING_JOBS.RECURRING_SWEEP,
+        {},
+        { ...SAVERS_LISTING_JOB_OPTIONS, attempts: 1, jobId: 'savers-recurring-sweep', repeat: { every: RECURRING_SWEEP_EVERY_MS } },
+      );
+    } catch (err) {
+      this.logger.warn(`Could not schedule the Savers recurring listings sweep: ${(err as Error).message}`);
     }
   }
 

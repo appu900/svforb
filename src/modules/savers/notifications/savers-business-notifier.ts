@@ -22,12 +22,29 @@ export const SAVERS_BUSINESS_NOTIFICATION_TYPES = [
 export type SaversBusinessNotificationType =
   (typeof SAVERS_BUSINESS_NOTIFICATION_TYPES)[number];
 
-/** Channel per type (CONTRACT B.9). Email is not sent yet. */
-export type SaversNotificationChannel = 'PUSH' | 'EMAIL' | 'BOTH' | 'OFF';
+/** Channel per type (CONTRACT B.9). */
+export const SAVERS_NOTIFICATION_CHANNELS = ['PUSH', 'EMAIL', 'BOTH', 'OFF'] as const;
+export type SaversNotificationChannel = (typeof SAVERS_NOTIFICATION_CHANNELS)[number];
 
-/** Until S14 stores preferences (B.9) every type goes by push. */
+/** S14c: a type with no stored preference goes by push. */
 export const DEFAULT_SAVERS_NOTIFICATION_CHANNEL: SaversNotificationChannel =
   'PUSH';
+
+/** Who gets a notification by which channel, from their stored preferences (S14c, CONTRACT B.9). */
+export function splitByChannel(
+  userIds: readonly number[],
+  prefs: readonly { userId: number; channel: string }[],
+): { push: number[]; email: number[] } {
+  const chosen = new Map(prefs.map((p) => [p.userId, p.channel as SaversNotificationChannel]));
+  const push: number[] = [];
+  const email: number[] = [];
+  for (const id of userIds) {
+    const channel = chosen.get(id) ?? DEFAULT_SAVERS_NOTIFICATION_CHANNEL;
+    if (channel === 'PUSH' || channel === 'BOTH') push.push(id);
+    if (channel === 'EMAIL' || channel === 'BOTH') email.push(id);
+  }
+  return { push, email };
+}
 
 export interface ListingExpiringNotice {
   organisationId: number;
@@ -88,7 +105,28 @@ export interface PayoutFailedNotice {
   reference: string | null;
 }
 
+/**
+ * S14a (SPEC §5.8, SAVERS_RECURRING_CONFIRM): a recurring rule generated a draft that needs the business to confirm.
+ * `reason`: CONFIRM (the rule asks every time), DECLARATION_EXPIRED (auto-publish paused until the 7-day declaration is
+ * renewed), AUTO_PUBLISH_FAILED (auto-publish was refused, e.g. stock or payouts; `code` says why).
+ */
+export interface RecurringConfirmNotice {
+  organisationId: number;
+  siteId: number;
+  listingId: string;
+  ruleId: string;
+  name: string;
+  collectionStart: Date;
+  timezone: string;
+  /** When the push is sent, to say "today's" or "tomorrow's" */
+  now: Date;
+  reason: 'CONFIRM' | 'DECLARATION_EXPIRED' | 'AUTO_PUBLISH_FAILED';
+  code?: string | null;
+}
+
 export interface SaversBusinessNotifier {
+  /** S14a: SAVERS_RECURRING_CONFIRM. */
+  recurringConfirm(notice: RecurringConfirmNotice): Promise<void>;
   verificationChanged(organisationId: number): Promise<void>;
   /** S7b: an order was paid (SPEC §9 SAVERS_NEW_ORDER). */
   newOrder(notice: NewOrderNotice): Promise<void>;
@@ -235,6 +273,25 @@ export function windowStartingCopy(n: WindowStartingNotice): {
   };
 }
 
+/** DRAFT copy, awaiting sign-off (SPEC §5.8 "Confirm today's Bakery Bag"; no design yet). */
+export function recurringConfirmCopy(n: RecurringConfirmNotice): { title: string; body: string } {
+  const day = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: n.timezone }).format(at);
+  const today = day(n.now);
+  const tomorrow = day(new Date(n.now.getTime() + 24 * 60 * 60 * 1000));
+  const which = day(n.collectionStart) === today ? "today's" : day(n.collectionStart) === tomorrow ? "tomorrow's" : 'the';
+  const when = new Intl.DateTimeFormat('en-AU', { timeZone: n.timezone, weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+    .format(n.collectionStart)
+    .replace(/\s(?=[ap]m$)/, '');
+  const ask = "Confirm it's ready to go out, or it won't be listed.";
+  const body =
+    n.reason === 'DECLARATION_EXPIRED'
+      ? `Collection from ${when}. Auto-publish is paused until you renew the weekly food safety confirmation. ${ask}`
+      : n.reason === 'AUTO_PUBLISH_FAILED'
+        ? `Collection from ${when}. We couldn't publish it automatically. Check it, then confirm, or it won't be listed.`
+        : `Collection from ${when}. ${ask}`;
+  return { title: `Confirm ${which} ${n.name}`, body };
+}
+
 /** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_ORDER_CANCELLED; no design yet). */
 export function orderCancelledCopy(n: OrderCancelledNotice): { title: string; body: string } {
   const who = n.by === 'CONSUMER' ? 'the customer' : 'Saveful';
@@ -263,8 +320,9 @@ export function payoutFailedCopy(n: PayoutFailedNotice): {
 }
 
 /**
- * Push to the organisation's admins through the existing NotificationService (business app). Per-type preferences
- * (B.9) arrive later; until then every admin gets it. Never throws: a failed push must not fail a webhook job.
+ * Sends to the organisation's admins (and the site's users for a site event) through the existing NotificationService
+ * (business app push) and/or email, as each user chose per type (S14c, CONTRACT B.9; default push). Statements are
+ * always emailed. Never throws: a failed send must not fail a webhook job.
  */
 @Injectable()
 export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
@@ -300,6 +358,15 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
       }
     }
     return { sentTo, complete: sentTo.length === to.length };
+  }
+
+  async recurringConfirm(n: RecurringConfirmNotice): Promise<void> {
+    await this.send(n.organisationId, n.siteId, 'SAVERS_RECURRING_CONFIRM', recurringConfirmCopy(n), `savefulbusiness://savers/listings/${n.listingId}`, {
+      listingId: n.listingId,
+      ruleId: n.ruleId,
+      siteId: String(n.siteId),
+      reason: n.reason,
+    });
   }
 
   async verificationChanged(organisationId: number): Promise<void> {
@@ -396,7 +463,21 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
     );
   }
 
-  /** Org admins, plus (for a site event) the non-driver users with access to that site. */
+  /** S14c: the same title and body by email, to active users who chose EMAIL or BOTH. One failed address never stops the rest. */
+  private async email_(type: SaversBusinessNotificationType, userIds: number[], copy: { title: string; body: string }): Promise<void> {
+    const users = await this.prisma.user.findMany({ where: { id: { in: userIds }, isActive: true }, select: { email: true } });
+    const text = `${copy.body}\n\nOpen the Saveful for Business app for details. You can change how you get these in Notification settings.`;
+    const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;"><p>${escapeHtml(copy.body)}</p><p>Open the Saveful for Business app for details. You can change how you get these in Notification settings.</p></div>`;
+    for (const address of new Set(users.map((u) => u.email).filter(Boolean))) {
+      try {
+        await this.email.sendSaversNotification({ to: address, subject: copy.title, text, html });
+      } catch (err) {
+        this.logger.warn(`Savers ${type} email to one user failed: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  /** Org admins, plus (for a site event) the non-driver users with access to that site; each by their chosen channel. */
   private async send(
     organisationId: number,
     siteId: number | null,
@@ -406,11 +487,6 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
     data: Record<string, string>,
   ): Promise<void> {
     try {
-      if (
-        DEFAULT_SAVERS_NOTIFICATION_CHANNEL === 'OFF' ||
-        DEFAULT_SAVERS_NOTIFICATION_CHANNEL === 'EMAIL'
-      )
-        return;
       const admins = await this.prisma.orgMemeberShip.findMany({
         where: {
           organisationId,
@@ -432,18 +508,25 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
               },
               select: { userId: true },
             });
-      const userIds = [
-        ...new Set([...admins, ...siteUsers].map((u) => String(u.userId))),
-      ];
-      if (!userIds.length) return;
-      await this.notifications.send({
-        title: copy.title,
-        body: copy.body,
-        data: { type, organisationId: String(organisationId), ...data },
-        deepLink,
-        targetUserIds: userIds,
-        targetApp: 'business',
+      const recipients = [...new Set([...admins, ...siteUsers].map((u) => u.userId))];
+      if (!recipients.length) return;
+      // S14c (CONTRACT B.9): each user's channel for this type; no preference = push.
+      const prefs = await this.prisma.businessNotificationPreference.findMany({
+        where: { userId: { in: recipients }, type },
+        select: { userId: true, channel: true },
       });
+      const { push, email } = splitByChannel(recipients, prefs);
+      if (push.length) {
+        await this.notifications.send({
+          title: copy.title,
+          body: copy.body,
+          data: { type, organisationId: String(organisationId), ...data },
+          deepLink,
+          targetUserIds: push.map(String),
+          targetApp: 'business',
+        });
+      }
+      if (email.length) await this.email_(type, email, copy);
     } catch (err) {
       this.logger.error(
         `Savers ${type} notification failed for org ${organisationId}: ${(err as Error).message}`,

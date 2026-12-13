@@ -630,15 +630,19 @@ model Site {
   marketCode String?
   market     Market? @relation(fields: [marketCode], references: [code])
 
-  siteModules      SiteModule[]
-  modulePrices     ModulePrice[]
-  products         Product[]
-  stockBalances    StockBalance[]
-  stockAllocations StockAllocation[]
-  stockMovements   StockMovement[]
-  saversSite       SaversSite?
-  saversListings   SaversListing[]
-  saversOrders     SaversOrder[]
+  siteModules           SiteModule[]
+  modulePrices          ModulePrice[]
+  products              Product[]
+  stockBalances         StockBalance[]
+  stockAllocations      StockAllocation[]
+  stockMovements        StockMovement[]
+  saversSite            SaversSite?
+  saversListings        SaversListing[]
+  saversOrders          SaversOrder[]
+  /// S14a
+  recurringListingRules RecurringListingRule[]
+  /// S14b: Savers defaults (never Connect's collection* columns above)
+  saversDefaults        SiteSaversDefaults?
 
   @@unique([organisationId, siteCode])
   @@index([organisationId])
@@ -3071,10 +3075,12 @@ model Product {
   createdAt                  DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt                  DateTime     @updatedAt @db.Timestamptz(3)
 
-  stockBalances    StockBalance[]
-  stockAllocations StockAllocation[]
-  stockMovements   StockMovement[]
-  saversListings   SaversListing[]
+  stockBalances         StockBalance[]
+  stockAllocations      StockAllocation[]
+  stockMovements        StockMovement[]
+  saversListings        SaversListing[]
+  /// S14a
+  recurringListingRules RecurringListingRule[]
 
   @@index([organisationId, kind, archivedAt])
   @@index([siteId, archivedAt])
@@ -3299,6 +3305,8 @@ enum ListingDeclarationKind {
   PUBLISH
   RELIST
   DONATE
+  /// S14a: published automatically under a recurring rule's stored declaration (renewed every 7 days)
+  RECURRING
 }
 
 enum OutboxStatus {
@@ -3377,11 +3385,13 @@ model SaversListing {
   createdAt              DateTime                               @default(now()) @db.Timestamptz(3)
   updatedAt              DateTime                               @updatedAt @db.Timestamptz(3)
 
-  declarations ListingDeclaration[]
-  events       ListingEvent[]
-  orderLines   SaversOrderLine[]
-  reservations StockReservation[]
-  connectLinks SaversConnectLink[]
+  declarations         ListingDeclaration[]
+  events               ListingEvent[]
+  orderLines           SaversOrderLine[]
+  reservations         StockReservation[]
+  connectLinks         SaversConnectLink[]
+  /// S14a: the recurring occurrence that generated this listing
+  recurringOccurrences RecurringListingOccurrence[]
 
   @@index([status, collectionEnd])
   @@index([status, availableFrom])
@@ -4380,4 +4390,189 @@ model SaversStatement {
   @@index([organisationId, period])
   @@index([emailedAt, createdAt])
   @@map("savers_statements")
+}
+
+/// S14a: where one recurring occurrence is (SPEC §5.8)
+enum RecurringOccurrenceStatus {
+  /// Claimed by the generator; the listing is being created
+  PENDING
+  /// Draft created; the business must confirm it (POST /savers/listings/:id/confirm)
+  AWAITING_CONFIRMATION
+  PUBLISHED
+  /// Not listed: not confirmed before the window ended, the rule was deleted, or generation/publishing was refused
+  SKIPPED
+}
+
+/// S14a: a basic recurring listing (SPEC §5.8, CONTRACT B.3 recurring). Weekdays and times are in the site's timezone.
+model RecurringListingRule {
+  id                      Int         @id @default(autoincrement())
+  publicId                String      @unique @default(cuid())
+  organisationId          Int
+  siteId                  Int
+  site                    Site        @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId               Int?
+  product                 Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
+  kind                    ProductKind
+  /// CONTRACT B.3 create fields the business set (no site, times or batch); the product fills the rest at generation
+  template                Json
+  /// ISO weekdays, 1 = Monday … 7 = Sunday (site-local)
+  daysOfWeek              Int[]
+  /// Site-local "HH:mm"; an end at or before the start ends the next day
+  windowStartLocal        String
+  windowEndLocal          String
+  /// Site-local "HH:mm" on the occurrence day; null = available as soon as published
+  availableFromLocal      String?
+  /// foodDate = occurrence date + this many days (USE_BY / BEST_BEFORE)
+  foodDateOffsetDays      Int         @default(0)
+  /// Local date of the next occurrence to generate, and when (its collection start − 24 h). Null when inactive
+  nextOccurrenceDate      DateTime?   @db.Date
+  generateAt              DateTime?   @db.Timestamptz(3)
+  autoPublish             Boolean     @default(false)
+  /// The rule's stored safety declaration (R-LST-07), valid for 7 days from here
+  declarationRenewedAt    DateTime?   @db.Timestamptz(3)
+  declarationUserId       Int?
+  declarationTermsVersion String?
+  active                  Boolean     @default(true)
+  deletedAt               DateTime?   @db.Timestamptz(3)
+  /// CONTRACT §A Idempotency-Key on create, with a hash of the body (same key + other body → 409)
+  idempotencyKey          String?
+  requestHash             String?
+  createdByUserId         Int
+  createdAt               DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime    @updatedAt @db.Timestamptz(3)
+
+  occurrences RecurringListingOccurrence[]
+
+  @@unique([organisationId, idempotencyKey])
+  /// The generator: due rules
+  @@index([active, generateAt])
+  @@index([organisationId, siteId])
+  @@index([siteId])
+  @@index([productId])
+  @@map("recurring_listing_rules")
+}
+
+/// S14a: one generated day of a rule. The unique (ruleId, occurrenceDate) makes generation exactly-once.
+model RecurringListingOccurrence {
+  id              Int                       @id @default(autoincrement())
+  ruleId          Int
+  rule            RecurringListingRule      @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  /// Site-local date the collection window starts
+  occurrenceDate  DateTime                  @db.Date
+  collectionStart DateTime                  @db.Timestamptz(3)
+  collectionEnd   DateTime                  @db.Timestamptz(3)
+  status          RecurringOccurrenceStatus @default(PENDING)
+  listingId       Int?
+  listing         SaversListing?            @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  /// Why it was skipped (SAVERS_* code, NOT_CONFIRMED, RULE_DELETED) or why auto-publish fell back to confirm
+  reason          String?
+  /// SAVERS_RECURRING_CONFIRM sent (or auto-publish settled): the repair pass does not repeat it
+  notifiedAt      DateTime?                 @db.Timestamptz(3)
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@unique([ruleId, occurrenceDate])
+  /// Skip sweep (unconfirmed drafts whose window ended) and the repair pass
+  @@index([status, collectionEnd])
+  @@index([listingId])
+  @@map("recurring_listing_occurrences")
+}
+
+/// S14b: Savers defaults for a site (CONTRACT B.3 site settings). Separate from Connect's Site.collection* columns,
+/// which are only read as the fallback; Connect is never affected.
+model SiteSaversDefaults {
+  id                      Int      @id @default(autoincrement())
+  siteId                  Int      @unique
+  site                    Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  /// Site-local "HH:mm" prefilled on B06 (null = fall back to the site's collection hours)
+  defaultWindowStartLocal String?
+  defaultWindowEndLocal   String?
+  collectionInstructions  String?
+  /// Savers collection hours (R-LST-03 warning); empty days = fall back to the site's
+  collectionDays          String[] @default([])
+  collectionStartLocal    String?
+  collectionEndLocal      String?
+  updatedByUserId         Int?
+  createdAt               DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("site_savers_defaults")
+}
+
+enum SaversBulkRequestStatus {
+  RUNNING
+  COMPLETED
+}
+
+/// S14b: one POST /savers/listings/bulk by Idempotency-Key, with each row's outcome stored as it goes, so a retry
+/// returns the same result (or resumes after a crash) and never lists the same row twice.
+model SaversBulkListingRequest {
+  id             Int                     @id @default(autoincrement())
+  organisationId Int
+  siteId         Int
+  userId         Int
+  idempotencyKey String
+  requestHash    String
+  status         SaversBulkRequestStatus @default(RUNNING)
+  /// { "<index>": { listingId } | { code, message } }
+  result         Json                    @default("{}")
+  createdAt      DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @db.Timestamptz(3)
+
+  @@unique([organisationId, idempotencyKey])
+  @@index([createdAt])
+  @@map("savers_bulk_listing_requests")
+}
+
+/// S14c: a business user's channel for one Savers notification type (CONTRACT B.9). No row = PUSH (the default).
+model BusinessNotificationPreference {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  /// SAVERS_NEW_ORDER, … (SPEC §9 business types)
+  type      String
+  /// PUSH | EMAIL | BOTH | OFF
+  channel   String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, type])
+  @@map("business_notification_preferences")
+}
+
+enum ProductImportStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// S14c table for the PB1 product CSV import (CONTRACT B.2): one upload, processed by the `savers-product-import` job.
+model ProductImportJob {
+  id             Int                 @id @default(autoincrement())
+  /// `jobId` in the API
+  publicId       String              @unique @default(cuid())
+  organisationId Int
+  userId         Int
+  /// Site for SITE-scope rows (null = ORG rows only)
+  siteId         Int?
+  idempotencyKey String
+  requestHash    String?
+  status         ProductImportStatus @default(QUEUED)
+  rowsTotal      Int                 @default(0)
+  rowsOk         Int                 @default(0)
+  rowsFailed     Int                 @default(0)
+  /// [{ row, field, code }]
+  errors         Json                @default("[]")
+  /// The uploaded CSV (≤ 2 MB), cleared once the job has finished
+  csv            String?
+  /// Rows already processed (a restarted job continues from here)
+  rowsDone       Int                 @default(0)
+  startedAt      DateTime?           @db.Timestamptz(3)
+  finishedAt     DateTime?           @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@unique([organisationId, idempotencyKey])
+  @@index([status, createdAt])
+  @@map("product_import_jobs")
 }

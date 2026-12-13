@@ -54,7 +54,19 @@ export const SAVERS_DIETARY_KEYS: readonly string[] = SAVERS_DIETARY.map((d) => 
  * Standard Saveful images per category: S3 object keys in the uploads bucket. A category with no key has no
  * standard image (fallback none) and is left out of `standardImages`. Fill these in when the images are uploaded.
  */
-export const SAVERS_STANDARD_IMAGE_KEYS: Readonly<Partial<Record<SaversCategoryKey, string>>> = {};
+export const SAVERS_STANDARD_IMAGE_KEYS: Readonly<Partial<Record<SaversCategoryKey, string>>> = {
+  // S14b: one standard Saveful image per category, in the app's S3 bucket. Upload the files to these keys before
+  // release (DEPLOYMENT.md); a category removed from this map simply has no standard image.
+  SANDWICHES_WRAPS: 'savers/standard-images/sandwiches-wraps.jpg',
+  BAKERY: 'savers/standard-images/bakery.jpg',
+  FRUIT_VEG: 'savers/standard-images/fruit-veg.jpg',
+  DAIRY_EGGS: 'savers/standard-images/dairy-eggs.jpg',
+  MEAT_SEAFOOD: 'savers/standard-images/meat-seafood.jpg',
+  PREPARED_MEALS: 'savers/standard-images/prepared-meals.jpg',
+  PANTRY: 'savers/standard-images/pantry.jpg',
+  DRINKS: 'savers/standard-images/drinks.jpg',
+  OTHER: 'savers/standard-images/other.jpg',
+};
 
 /**
  * API allergen keys are the market's seeded keys in upper case (`tree_nuts` → `TREE_NUTS`), matching every other
