@@ -518,7 +518,8 @@ deleting the user and retries on failure (steps are safe to repeat; `anonymisedA
 - Kept: orders, payments, flags and the pseudonymous `consumerRef` (tax retention). Cleared: `displayName` (later calls
   never restore it), saved cards (detached at the provider), names and messages on invites they sent, their cancel
   reasons.
-- Open invites on their orders are revoked; nominee / gift-recipient access they hold on others' orders is revoked (an
+- Links on their orders that nobody has accepted are revoked; an accepted gift or nominee keeps its access, so an order
+  past its cut-off can still be collected. Nominee / gift-recipient access they hold on others' orders is revoked (an
   accepted gift goes back to its purchaser: self-collect, `giftState` CANCELLED; no event).
 - Upcoming orders still before their cancel cut-off are cancelled with a full refund (C.5; `savers.order.cancelled`
   `by: CONSUMER`, `reason: null`, then `savers.order.refunded`); `cancelledOrders` counts them. Orders past the cut-off
