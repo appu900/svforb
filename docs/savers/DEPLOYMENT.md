@@ -164,6 +164,18 @@ confirms it). New routes: `POST /internal/savers/orders/:publicId/payment-status
 `DELETE /internal/savers/payment-methods[/:id]` (HMAC, sv1). Late payment after expiry with the offer gone is refunded
 in full automatically (order `PAYMENT_FAILED` / `STOCK_GONE`); watch the logs for `savers late payment refunded`.
 
+S8c: no migration and no new environment variables. Deploy notes:
+- Socket.io namespace `/savers` on the API host (path `/socket.io`, as the existing `/listings`): the load balancer
+  must pass WebSocket upgrades (it already does for `/listings`). Browser origins come from the existing
+  `SOCKET_CORS_ORIGINS` (include the portal origin).
+- Each svforb process opens one extra Redis connection, subscribed to `savers:realtime:db<N>` (N = the Redis
+  database): events published by any process (HTTP or a queue job) reach sockets on every process. Redis must allow
+  PUBLISH/SUBSCRIBE (managed Redis does by default). If Redis is down, events reach only the same process; the apps
+  keep polling every 15 s.
+- `savers-orders` queue gains a delayed `order.window_starting` job per site and window start (15 min before; push
+  `SAVERS_WINDOW_STARTING`).
+- Rollback: deploy the S8b build; nothing to undo in the database.
+
 S8b rollback (run before S8a's; deploy the S8a build first):
 ```sql
 DROP INDEX "consumer_flags_open_key";

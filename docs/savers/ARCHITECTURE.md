@@ -312,7 +312,9 @@ queue → push with deep link `saveful://savers/offer/{publicId}`.
 ## 7. Real-time
 svforb `savers.gateway.ts`: socket.io namespace `/savers`, JWT verified in `handleConnection` (reject otherwise),
 joins `site:{siteId}` rooms only for reachable sites. Events: `order.created`, `order.cancelled`,
-`order.collected`, `order.no_show`, `listing.updated`. Business app and portal also poll every **15 s** (one value everywhere) while the
+`order.collected`, `order.no_show`, `listing.updated` (payloads: CONTRACT §J.1). Emits are published on a Redis channel
+and every svforb process delivers them to its own sockets (works with one or many processes; the `/listings`
+gateway is unchanged). Business app and portal also poll every **15 s** (one value everywhere) while the
 Collections screen is open (fallback). Consumer C10 polls sv1 every 5 s while open (lightweight
 `GET /savers/orders/:id/status`) and on app foreground.
 

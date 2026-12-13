@@ -533,3 +533,20 @@ Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteI
 `order.created` (S7), `order.cancelled` (S9), `order.collected` `{ orderId, shortRef, lines, collectedAt, method }`
 (S8), `order.no_show` (S8), `listing.updated { listingId, sold, reserved, remaining, status }` (every stock change,
 via `ListingsService.onRemainingChanged`).
+
+**J.1 Details (S8c).** socket.io, path `/socket.io`, namespace `/savers`, on the API host (no `/api/v1` prefix).
+- **Handshake:** `auth: { token }` (or `Authorization: Bearer` header) with the business JWT of an active user. No
+  token, an invalid or expired one, or `SAVERS_ENABLED` off → the server emits `error { message: "Unauthorized" }` and
+  disconnects (`io server disconnect`). The socket is also disconnected when the token expires: reconnect with a fresh
+  token and subscribe again. Browser origins: `SOCKET_CORS_ORIGINS` (the portal).
+- **`subscribe { siteId }`** → ack `{ ok: true }`, or `{ ok: false, code: "SAVERS_FORBIDDEN_SITE" }` for a site outside
+  the user's reach (same rule as the HTTP routes) or a bad `siteId`. Subscribe once per site; one socket can watch
+  several sites. **`unsubscribe { siteId }`** → ack `{ ok: true }`. Rooms are not restored after a reconnect.
+- **Events** (to the site's subscribers, after the change is committed; every payload carries `siteId`; no consumer
+  details; clients re-fetch what they show):
+  - `order.created { siteId, orderId, shortRef }`: an order was paid.
+  - `order.collected { siteId, orderId, shortRef, lines: [{ name, quantity }], collectedAt, method }`.
+  - `order.no_show { siteId, orderId, shortRef, lines: [{ name, quantity }] }`.
+  - `listing.updated { siteId, listingId, sold, reserved, remaining, status }`.
+- Delivery is best effort: keep the 15 s poll while Collections is open (ARCHITECTURE §7). Fixture
+  `business/socket-events.json`.

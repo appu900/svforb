@@ -1,0 +1,46 @@
+{
+  "subscribeAckOk": {
+    "ok": true
+  },
+  "subscribeAckForbidden": {
+    "ok": false,
+    "code": "SAVERS_FORBIDDEN_SITE"
+  },
+  "order.created": {
+    "orderId": "cmxm4hgex0004v5rf27djc4s6",
+    "siteId": 1,
+    "shortRef": "#0EJQ"
+  },
+  "listing.updated": {
+    "siteId": 1,
+    "listingId": "cmxm4hgct0003v5rfcvrpwbxo",
+    "sold": 0,
+    "reserved": 1,
+    "remaining": 9,
+    "status": "LIVE"
+  },
+  "order.collected": {
+    "orderId": "cmxm4hgex0004v5rf27djc4s6",
+    "siteId": 1,
+    "shortRef": "#0EJQ",
+    "lines": [
+      {
+        "name": "Bakery Bag",
+        "quantity": 1
+      }
+    ],
+    "collectedAt": "2026-11-30T04:30:00.000Z",
+    "method": "CONSUMER_SWIPE"
+  },
+  "order.no_show": {
+    "orderId": "cmxm4hgjn0007v5rf0w526txe",
+    "siteId": 1,
+    "shortRef": "#0W2Y",
+    "lines": [
+      {
+        "name": "Bakery Bag",
+        "quantity": 1
+      }
+    ]
+  }
+}
