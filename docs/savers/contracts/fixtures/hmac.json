@@ -1,0 +1,21 @@
+{
+  "_comment": "Shared HMAC test vector (ARCHITECTURE \u00a74). svforb InternalHmacGuard, sv1 SvforbClient/InternalHmacGuard and saveful-india-web svforbClient must all reproduce `signature` exactly. Never use this secret outside tests.",
+  "secret": "test-secret-do-not-use-in-prod",
+  "keyId": "SV1_2026A",
+  "method": "POST",
+  "pathWithQuery": "/api/v1/internal/savers/checkout?dryRun=false",
+  "timestamp": "1764460800000",
+  "nonce": "3f2b7c1e-9a4d-4e2b-8c1a-5d6e7f8a9b0c",
+  "rawBody": "{\"siteRef\":\"site_12\",\"lines\":[{\"listingId\":\"ckx1listing\",\"quantity\":1}],\"fulfilmentType\":\"SELF_COLLECT\",\"termsAccepted\":true,\"saveCard\":false,\"expectedTotalMinor\":600}",
+  "bodySha256": "8257a1a273ead82f61ebcbb44b10e010ce1c947eebf3395590d2676467dd86d9",
+  "canonicalString": "POST\n/api/v1/internal/savers/checkout?dryRun=false\n1764460800000\n3f2b7c1e-9a4d-4e2b-8c1a-5d6e7f8a9b0c\n8257a1a273ead82f61ebcbb44b10e010ce1c947eebf3395590d2676467dd86d9",
+  "signature": "e2a26b1484ee09c82ebaa0be78915fe89d35bc4335abba70c37b285862490461",
+  "headers": {
+    "X-Saveful-Key-Id": "SV1_2026A",
+    "X-Saveful-Timestamp": "1764460800000",
+    "X-Saveful-Nonce": "3f2b7c1e-9a4d-4e2b-8c1a-5d6e7f8a9b0c",
+    "X-Saveful-Signature": "e2a26b1484ee09c82ebaa0be78915fe89d35bc4335abba70c37b285862490461",
+    "X-Saveful-Consumer": "usr_665f1c2ab3d4e5f6a7b8c9d0",
+    "X-Saveful-Consumer-Name": "Mike"
+  }
+}

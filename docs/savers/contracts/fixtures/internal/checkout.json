@@ -1,0 +1,38 @@
+{
+  "request": {
+    "siteRef": "site_12",
+    "lines": [
+      {
+        "listingId": "ckx1listing",
+        "quantity": 1
+      }
+    ],
+    "fulfilmentType": "SELF_COLLECT",
+    "termsAccepted": true,
+    "saveCard": false,
+    "expectedTotalMinor": 600
+  },
+  "response201": {
+    "orderId": "ckx1order",
+    "reference": "SV-7K4D2Q",
+    "totalMinor": 600,
+    "currency": "AUD",
+    "savingMinor": 1200,
+    "reservationExpiresAt": "2026-11-30T01:10:00Z",
+    "payment": {
+      "provider": "STRIPE",
+      "clientSecret": "pi_test_secret_fixture",
+      "customerId": "cus_fixture",
+      "ephemeralKeySecret": "ek_test_fixture",
+      "merchantCountry": "AU"
+    }
+  },
+  "response409PriceChanged": {
+    "statusCode": 409,
+    "code": "SAVERS_PRICE_CHANGED",
+    "message": "The price has changed.",
+    "details": {
+      "totalMinor": 700
+    }
+  }
+}
