@@ -73,9 +73,12 @@ import { JwtModule } from '@nestjs/jwt';
 import { DiscoveryService } from './discovery/discovery.service';
 import { SaversOutboxAdminController } from './admin/outbox-admin.controller';
 import { SaversInsightsController } from './insights/insights.controller';
+import { SaversStatementsController } from './statements/statements.controller';
+import { StatementService } from './statements/statement.service';
 import { InsightsQuery } from './insights/insights.query';
 import { InsightsScopeService } from './insights/insights-scope';
 import { InsightsService } from './insights/insights.service';
+import { SaversAnalyticsService } from './insights/analytics.service';
 
 /**
  * Saveful Savers HTTP layer. Every route sits behind SaversEnabledGuard (404 while SAVERS_ENABLED is off).
@@ -126,6 +129,7 @@ import { InsightsService } from './insights/insights.service';
     SaversStoreClosureController,
     // S12: B17–B23 insights and payments
     SaversInsightsController,
+    SaversStatementsController,
   ],
   providers: [
     SaversClock,
@@ -177,6 +181,8 @@ import { InsightsService } from './insights/insights.service';
     InsightsQuery,
     InsightsScopeService,
     InsightsService,
+    SaversAnalyticsService,
+    StatementService,
   ],
   exports: [
     StockService,
@@ -196,6 +202,7 @@ import { InsightsService } from './insights/insights.service';
     IssuesService,
     InsightsQuery,
     InsightsScopeService,
+    SaversAnalyticsService,
   ],
 })
 export class SaversModule {}

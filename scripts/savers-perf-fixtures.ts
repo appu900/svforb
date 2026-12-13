@@ -163,6 +163,18 @@ async function main(): Promise<void> {
       period: { from, to },
       priorPeriod: { from, to },
     };
+    const platform: InsightsScope = { ...scope, organisationId: null };
+    const novScope: InsightsScope = { ...scope, period: { from: '2026-11-01', to: '2026-11-30' }, priorPeriod: { from: '2026-11-01', to: '2026-11-30' } };
+    const statementMonth = async () => {
+      const totals = await query.paymentTotals(novScope);
+      let rows = 0;
+      for (let skip = 0; ; skip += 5000) {
+        const page = await query.paymentRows(novScope, { skip, take: 5000 });
+        rows += page.rows.length;
+        if (page.rows.length < 5000) break;
+      }
+      return { totals, rows };
+    };
     const group = await prisma.enterpriseGroup.findFirstOrThrow({ where: { organisationId: orgId }, select: { id: true } });
     const cases: [string, () => Promise<unknown>][] = [
       ['overview (B17, 5 queries)', () => service.overview(scope)],
@@ -171,6 +183,14 @@ async function main(): Promise<void> {
       ['customers (B21)', () => service.customers(scope)],
       ['payments page 1 (B22)', () => service.payments(scope, { page: 1, pageSize: 25 })],
       ['overview, groupId filter', () => service.overview({ ...scope, groupId: group.id })],
+      // S13: india-web analytics run the same layer across every organisation (platform scope).
+      ['analytics cohort, platform', () => query.cohort(platform, 'NONE')],
+      ['analytics sales-series by day', () => query.cohort(platform, 'DAY', undefined, { orders: true })],
+      ['analytics buyers, platform', () => query.buyers(platform, platform.period, { acrossBusinesses: true })],
+      ['analytics payment totals', () => query.paymentTotals(platform)],
+      ['analytics purchasers p1/500', () => query.purchasers({ ...platform, currency: null }, { skip: 0, take: 500 })],
+      // S13: one monthly statement (totals + every row, pages of 5,000) of the whole enterprise.
+      ['statement month (all rows)', () => statementMonth()],
     ];
     console.log(`90-day enterprise query ${from} → ${to}, ${RUNS} runs each (after 2 warm-up runs):`);
     for (const [name, run] of cases) {
@@ -182,9 +202,11 @@ async function main(): Promise<void> {
         await run();
         ms.push(Number(process.hrtime.bigint() - t0) / 1e6);
       }
-      console.log(`  ${name.padEnd(28)} ${stats(ms)}`);
+      console.log(`  ${name.padEnd(30)} ${stats(ms)}`);
     }
     const ov = (await service.overview(scope)) as { soldUnits: number; salesMinor: number; uniqueBuyers: number };
+    const st = await statementMonth();
+    console.log(`  statement Nov 2026: ${st.rows} rows, ${st.totals.orders} orders, net ${st.totals.netMinor}`);
     console.log(`  sanity: soldUnits ${ov.soldUnits}, salesMinor ${ov.salesMinor}, uniqueBuyers ${ov.uniqueBuyers}`);
   } finally {
     await prisma.$disconnect();

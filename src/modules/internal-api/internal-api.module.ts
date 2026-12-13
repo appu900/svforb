@@ -3,6 +3,7 @@ import { InternalCheckoutController } from './internal-checkout.controller';
 import { InternalInvitesController } from './internal-invites.controller';
 import { InternalConsumerOrdersController } from './internal-consumer-orders.controller';
 import { InternalIssuesController } from './internal-issues.controller';
+import { InternalAnalyticsController } from './internal-analytics.controller';
 import { Module } from '@nestjs/common';
 import { SaversModule } from '../savers/savers.module';
 import { ConsumerContextService } from './consumer-context.service';
@@ -15,7 +16,7 @@ import { InternalSaversController } from './internal-savers.controller';
  */
 @Module({
   imports: [SaversModule],
-  controllers: [InternalSaversController, InternalCheckoutController, InternalOrdersController, InternalInvitesController, InternalConsumerOrdersController, InternalIssuesController],
+  controllers: [InternalSaversController, InternalCheckoutController, InternalOrdersController, InternalInvitesController, InternalConsumerOrdersController, InternalIssuesController, InternalAnalyticsController],
   providers: [ConsumerContextService, InternalHmacGuard],
   exports: [ConsumerContextService],
 })

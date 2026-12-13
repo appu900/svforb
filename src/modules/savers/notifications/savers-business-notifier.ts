@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EnterpriseRole, OrgRole, SiteRole } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { EmailQueueService } from '../../notifications/queues/email.queue.service';
 import { NotificationService } from '../../notifications/services/notification.service';
 
 /** Injection token, so specs (and apps without NotificationModule) can swap the sender. */
@@ -103,7 +104,54 @@ export interface SaversBusinessNotifier {
   payoutFailed(notice: PayoutFailedNotice): Promise<void>;
   /** S11c: R-ORD-33 (SPEC §9 SAVERS_ISSUE_RAISED). */
   issueRaised(notice: IssueRaisedNotice): Promise<void>;
+  /**
+   * S13 (R-PAY-07): the monthly statement is ready; email it, CSV attached, to the organisation's admins. Resolves
+   * true when it reached at least one admin, or there is nobody to send to (the job then stamps `emailedAt`); false
+   * when every send failed, so the next run retries without emailing anyone twice.
+   */
+  statementReady(notice: StatementReadyNotice): Promise<boolean>;
 }
+
+export interface StatementReadyNotice {
+  organisationId: number;
+  statementId: string;
+  /** YYYY-MM */
+  period: string;
+  currency: string;
+  netMinor: number;
+  grossMinor: number;
+  feesMinor: number;
+  commissionMinor: number;
+  refundsMinor: number;
+  donatedBySavefulMinor: number;
+  donationRecipientName: string | null;
+  csv: string;
+  filename: string;
+}
+
+const money = (minor: number, currency: string) =>
+  new Intl.NumberFormat('en-AU', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).format(minor / 100);
+
+/** DRAFT copy, awaiting sign-off (no design). "November 2026". */
+export function statementCopy(n: StatementReadyNotice): { subject: string; lines: string[] } {
+  const [y, m] = n.period.split('-').map(Number);
+  const month = new Intl.DateTimeFormat('en-AU', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 1)));
+  const lines = [
+    `Here is your Saveful Savers statement for ${month}.`,
+    `Sales: ${money(n.grossMinor, n.currency)}`,
+    `Refunds: ${money(n.refundsMinor, n.currency)}`,
+    `Payment processing fees: ${money(n.feesMinor, n.currency)}`,
+    `Saveful commission: ${money(n.commissionMinor, n.currency)}`,
+    `Net earnings: ${money(n.netMinor, n.currency)}`,
+  ];
+  if (n.donatedBySavefulMinor > 0 && n.donationRecipientName) {
+    lines.push(`Saveful donated ${money(n.donatedBySavefulMinor, n.currency)} from its commission on your sales to ${n.donationRecipientName}.`);
+  }
+  lines.push('Every sale is in the attached CSV. You can also see your payments in the Saveful for Business app.');
+  return { subject: `Your Saveful Savers statement for ${month}`, lines };
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
 /** DRAFT copy, awaiting sign-off (SPEC §9 SAVERS_ISSUE_RAISED; no design yet). Never the consumer's details. */
 export function issueRaisedCopy(n: IssueRaisedNotice): { title: string; body: string } {
@@ -220,7 +268,33 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
+    private readonly email: EmailQueueService,
   ) {}
+
+  async statementReady(n: StatementReadyNotice): Promise<boolean> {
+    const admins = await this.prisma.orgMemeberShip.findMany({
+      where: {
+        organisationId: n.organisationId,
+        user: { isActive: true },
+        OR: [{ orgRole: { in: [OrgRole.SUPER_ADMIN, OrgRole.ORG_ADMIN] } }, { enterpriseRole: EnterpriseRole.SUPER_ADMIN }],
+      },
+      select: { user: { select: { email: true } } },
+    });
+    const to = [...new Set(admins.map((a) => a.user.email).filter(Boolean))];
+    if (!to.length) return true; // nobody to tell; the statement is still in the app
+    const { subject, lines } = statementCopy(n);
+    const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div>`;
+    let sent = 0;
+    for (const address of to) {
+      try {
+        await this.email.sendSaversStatement({ to: address, subject, text: lines.join('\n\n'), html, attachment: { filename: n.filename, content: n.csv } });
+        sent++;
+      } catch (err) {
+        this.logger.warn(`Savers statement ${n.statementId} not emailed to one admin of organisation ${n.organisationId}: ${(err as Error).message}`);
+      }
+    }
+    return sent > 0;
+  }
 
   async verificationChanged(organisationId: number): Promise<void> {
     await this.send(

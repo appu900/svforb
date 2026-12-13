@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { RefundService } from '../refunds/refund.service';
+import { StatementService } from '../statements/statement.service';
 import { BusinessChargesService } from './business-charges.service';
 import { PayoutService } from './payout.service';
 import { ReconciliationService } from './reconciliation.service';
@@ -17,6 +18,7 @@ export class PayoutsWorker extends WorkerHost {
     private readonly refunds: RefundService,
     private readonly charges: BusinessChargesService,
     private readonly reconciliation: ReconciliationService,
+    private readonly statements: StatementService,
   ) {
     super();
   }
@@ -39,6 +41,9 @@ export class PayoutsWorker extends WorkerHost {
         return;
       case SAVERS_PAYOUT_JOBS.RECONCILE:
         await this.reconciliation.runDue();
+        return;
+      case SAVERS_PAYOUT_JOBS.STATEMENTS:
+        await this.statements.runDue();
         return;
       default:
         this.logger.warn(`Unhandled Savers payout job: ${job.name}`);

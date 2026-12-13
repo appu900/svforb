@@ -6,7 +6,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-const REL = /^(business|internal|events|admin)\/[a-z0-9._-]+\.json$/;
+const REL = /^(business|internal|events|admin|analytics)\/[a-z0-9._-]+\.json$/;
 
 export function contractWriteEnabled(): boolean {
   return !!process.env.SAVERS_CONTRACT_OUT;

@@ -56,6 +56,7 @@ import {
   OrderCancelledNotice,
   WindowStartingNotice,
   SaversBusinessNotifier,
+  StatementReadyNotice,
 } from '../../../src/modules/savers/notifications/savers-business-notifier';
 import { assertTestDatabaseUrl } from '../../../scripts/assert-test-db';
 import {
@@ -196,6 +197,14 @@ export class RecordingNotifier implements SaversBusinessNotifier {
   issueRaised(n: IssueRaisedNotice): Promise<void> {
     this.sent.push({ type: 'SAVERS_ISSUE_RAISED', organisationId: n.organisationId, orderId: n.orderId });
     return Promise.resolve();
+  }
+  /** S13: statements "emailed"; set `statementFails` to make the next sends fail. */
+  statements: StatementReadyNotice[] = [];
+  statementFails = false;
+  statementReady(n: StatementReadyNotice): Promise<boolean> {
+    if (this.statementFails) return Promise.resolve(false);
+    this.statements.push(n);
+    return Promise.resolve(true);
   }
 }
 

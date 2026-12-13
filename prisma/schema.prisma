@@ -4353,3 +4353,29 @@ model SaversRecall {
   @@index([organisationId, createdAt])
   @@map("savers_recalls")
 }
+
+/// S13 (R-PAY-07, CONTRACT B.11): one monthly Savers statement per organisation and currency, written on the 1st of
+/// the month (organisation timezone) for the previous month. A snapshot: later refunds never change it. No FK to
+/// organisations on purpose (like food_outcomes), so nothing here touches existing tables.
+model SaversStatement {
+  id             Int       @id @default(autoincrement())
+  publicId       String    @unique @default(cuid())
+  organisationId Int
+  /// YYYY-MM in `timezone`
+  period         String
+  currency       String
+  timezone       String
+  /// { grossMinor, feesMinor, commissionMinor, refundsMinor, netMinor, donatedBySavefulMinor, donationRecipientName, orders }
+  totalsJson     Json
+  /// The month's payment rows (B22 shape), so the CSV is reproducible exactly
+  rowsJson       Json
+  /// Reserved for an S3 copy of the CSV; the export is built from rowsJson
+  csvKey         String?
+  emailedAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([organisationId, period, currency])
+  @@index([organisationId, period])
+  @@index([emailedAt, createdAt])
+  @@map("savers_statements")
+}

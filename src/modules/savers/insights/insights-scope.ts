@@ -34,9 +34,16 @@ export interface InsightsScope {
   clusterId?: number;
   territoryId?: number;
   categoryKey?: string;
+  /** Platform analytics (S13 §D `categories=`): any of these taxonomy keys */
+  categoryKeys?: string[];
+  /** Platform analytics (S13 §D `businessTypes=`): organisations with one of these venue types */
+  venueTypes?: string[];
   kind?: ProductKind;
-  /** Money is never summed across currencies: every query is for one currency */
-  currency: string;
+  /**
+   * Money is never summed across currencies: every money query is for one currency. null = every currency, for
+   * counts only (units, orders, buyers, businesses); money methods refuse it.
+   */
+  currency: string | null;
   /** Platform scope: only these markets (null = all) */
   marketCodes: string[] | null;
   /** IANA zone the period and day/window buckets are read in (R-RPT-11) */
@@ -47,7 +54,9 @@ export interface InsightsScope {
 }
 
 export interface PlatformScopeInput {
-  currency: string;
+  currency: string | null;
+  categoryKeys?: string[];
+  venueTypes?: string[];
   marketCodes?: string[] | null;
   timezone?: string;
   from?: string;
@@ -197,6 +206,8 @@ export class InsightsScopeService {
       currency: input.currency,
       marketCodes: input.marketCodes?.length ? input.marketCodes : null,
       categoryKey: input.categoryKey,
+      categoryKeys: input.categoryKeys?.length ? input.categoryKeys : undefined,
+      venueTypes: input.venueTypes?.length ? input.venueTypes : undefined,
       kind: input.kind,
       timezone,
       period,

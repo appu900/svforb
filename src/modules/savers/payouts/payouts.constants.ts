@@ -11,7 +11,11 @@ export const SAVERS_PAYOUT_JOBS = {
   CHARGES: 'business-charges.collect',
   /** S9c: hourly: compares the previous UTC day with the provider's balance transactions (R-PAY-08). */
   RECONCILE: 'reconciliation.daily',
+  /** S13: hourly: writes and emails last month's statement once an organisation's local month has turned (R-PAY-07). */
+  STATEMENTS: 'statements.monthly',
 } as const;
+
+export const STATEMENTS_EVERY_MS = 60 * 60 * 1000;
 
 export const BUSINESS_CHARGES_EVERY_MS = 60 * 60 * 1000;
 /** R-PAY-04: netted from payouts for this long, then charged to the saved payment method. */

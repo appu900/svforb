@@ -27,8 +27,9 @@ function sum(rows: CohortRow[]): Omit<CohortRow, 'key' | 'name'> {
       sold: a.sold + r.sold,
       salesMinor: a.salesMinor + r.salesMinor,
       retailValueSoldMinor: a.retailValueSoldMinor + r.retailValueSoldMinor,
+      orders: a.orders + r.orders,
     }),
-    { listed: 0, sold: 0, salesMinor: 0, retailValueSoldMinor: 0 },
+    { listed: 0, sold: 0, salesMinor: 0, retailValueSoldMinor: 0, orders: 0 },
   );
 }
 
