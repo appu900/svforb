@@ -12,9 +12,9 @@ report, and do not release.
 | D9 | Tips leaves the tab bar; opened from the Tips row on the Feed home (as C01 shows) | as stated | A0b |
 | D10 | Order reference `SV-` + 6 chars | as stated | S7 |
 | D11 | Several listings from one shop in one checkout (brief §17) | API ready, app buys one listing per checkout | A4 |
-| D12 | Module billing: actually charge per site/module + one monthly tax invoice (brief §21.2) | not built; draft S16 on hold | S16 |
+| D12 | Module billing (brief §21.2) | **answered Dec 2026**: opt-in, in advance, one invoice, billing code per site → S16 | S16 |
 | D13 | "Verified consumer" = existing email-OTP sign-up; name required | as stated | V2 |
-| D14 | Admin "marketplace communications" area; "Departments" in multi-site reporting | not in Phase 1 | — |
+| D14 | Admin "marketplace communications" area; "Departments" in multi-site reporting | departments answered (Groups/Clusters/Territories → R-RPT-14); communications: recipients + channels still open (Q6) | S12, PB1, PF1 |
 | — | Unauthenticated svforb routes listed in S0 (`/proximity/*`, `/geo/nearby-charities`, `/search/driver/*`, `PATCH /organization/ccordinates/:id`): lock down or leave | ask in S0 | S0 |
 | — | Markets: NZ/UK launch data (prices, recipients, tax) and how NZ/UK sites get their market | NZ DRAFT, UK NOT_SET_UP; set per site by admin | S1 |
 | — | Default module prices ($49 single MFC; multi $69/$69/$99) confirmed | as SPEC R-MOD-05 | S2 |

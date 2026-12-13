@@ -26,7 +26,7 @@ saveful-india-web (D04).
 | `BASE_PROMPT.md` | Rules every AI/engineer session follows |
 | `TRACEABILITY.md` | Screen / brief section → spec → milestone |
 | `NEEDS_FROM_OTHERS.md` | Every external input (keys, accounts, decisions, copy, art) and the milestone it blocks |
-| `milestones/1-svforb.md` | S0–S15 (Basir) + S16 module billing (⏸ needs decision) |
+| `milestones/1-svforb.md` | S0–S16 (Basir); S16 = module billing per client answers |
 | `milestones/2-saveful-business.md` | BA0–BA10 (frontend team) |
 | `milestones/3-saveful-enterprise.md` | PB0–PB3 (svforb, portal-owned) + PF0–PF6 (portal): one engineer |
 | `milestones/4-sv1.md` | V0–V8 (Basir) |
@@ -64,4 +64,4 @@ Savers menu in Business + Enterprise portal sidebars and the site workspace; liv
 design's `#2C5545`); fonts not copied (identical files already in every frontend); Saveful-Business `.gitignore`
 changed so `docs/savers/` is tracked; saveful-app `.easignore` excludes `/docs`; Tips moves off the tab bar when Savers
 is on, opened from the Tips row on the Feed home (D9); order refs `SV-XXXXXX` (D10); one listing per checkout (D11);
-module billing not built yet (D12); verified consumer = existing OTP sign-up (D13).
+module billing per client answers, opt-in (D12, S16); verified consumer = existing OTP sign-up (D13).
