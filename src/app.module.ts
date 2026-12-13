@@ -17,6 +17,7 @@ import { RedisGeoSearchModule } from './modules/redis-geo-search/redis-geo-searc
 import { FoodListingModule } from './modules/foodlisting/foodlisting.module';
 import { GatewayModule } from './gateway/gateway.module';
 import { MarketplaceCoreModule } from './modules/marketplace-core/marketplace-core.module';
+import { SaversModule } from './modules/savers/savers.module';
 import { DriversModule } from './modules/drivers/drivers.module';
 import { ClaimsModule } from './modules/claims/claims.module';
 import { ImpactModule } from './modules/impact/impact.module';
@@ -34,6 +35,7 @@ import { MfcModule } from './modules/make-food-count/mfc.module';
     ConfigModule.forRoot({ isGlobal: true }),
     GatewayModule,
     MarketplaceCoreModule,
+    SaversModule,
     DriversModule,
     ClaimsModule,
     PrismaModule,

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditArea, ModuleKey, ModuleScope, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { forbiddenSite } from '../../savers/savers.errors';
 
 export interface ModuleSwitchActor {
   userId: number | null;
@@ -66,7 +67,10 @@ export class ModuleSwitchService {
     actor: ModuleSwitchActor,
     reason?: string | null,
   ): Promise<ModuleSwitchResult> {
-    const orgChanges = Object.entries(changes.org ?? {}) as [ModuleKey, boolean][];
+    // Absent keys (incl. DTO fields left undefined) are "no change".
+    const orgChanges = (Object.entries(changes.org ?? {}) as [ModuleKey, boolean | undefined][]).filter(
+      (e): e is [ModuleKey, boolean] => e[1] !== undefined,
+    );
     const siteChanges = changes.sites ?? [];
     const why = reason?.trim() || null;
 
@@ -95,7 +99,7 @@ export class ModuleSwitchService {
       });
       const siteById = new Map(sites.map((s) => [s.id, s]));
       for (const c of siteChanges) {
-        if (!siteById.has(c.siteId)) throw new NotFoundException('Site not found');
+        if (!siteById.has(c.siteId)) throw forbiddenSite({ siteId: c.siteId });
       }
 
       const saversBefore = await this.saversInEffect(tx, organisationId, sites.map((s) => s.id));

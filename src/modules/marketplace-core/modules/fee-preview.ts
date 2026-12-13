@@ -1,5 +1,4 @@
 import { ModuleKey, ModulePriceKey } from '@prisma/client';
-import { pickEffective } from '../fees/compute-fee';
 
 /**
  * Monthly fee preview (R-MOD-05, D06/D07). Pure: the caller loads switches and prices.
@@ -50,6 +49,8 @@ export interface PreviewSiteLine {
 
 export interface MonthlyFeePreview {
   asOf: Date;
+  /** The instant prices were read at (= asOf unless PreviewOptions.pricesAsOf was given). */
+  pricesAsOf: Date;
   currency: string;
   /** First day of the month after `asOf`, in the organisation's timezone (YYYY-MM-DD). */
   monthlyFeeFrom: string;
@@ -69,17 +70,16 @@ export const DEFAULT_MODULE_PRICES: Record<PreviewScope, Partial<Record<ModulePr
   ENTERPRISE: { SELL_MORE: 9900 },
 };
 
-export function previewMonthlyFee(input: PreviewInput, asOf: Date): MonthlyFeePreview {
+export interface PreviewOptions {
+  /** Price the lines at this instant instead of `asOf` (e.g. the 1st of next month, for "fees from…"). */
+  pricesAsOf?: Date;
+}
+
+export function previewMonthlyFee(input: PreviewInput, asOf: Date, opts: PreviewOptions = {}): MonthlyFeePreview {
+  const priceAt = opts.pricesAsOf ?? asOf;
   const orgOn = (m: ModuleKey) => input.orgModules[m] === true;
-  const priceFor = (key: ModulePriceKey, siteId: number | null): number | null => {
-    if (input.scope === 'SINGLE' && key === ModulePriceKey.CONNECT) return 0; // Connect free for single sites
-    const rows = input.prices.filter((p) => p.priceKey === key);
-    const own = siteId === null ? null : pickEffective(rows.filter((p) => p.siteId === siteId), asOf);
-    const org = pickEffective(rows.filter((p) => p.siteId === null), asOf);
-    const chosen = own ?? org;
-    if (chosen) return chosen.amountMinor;
-    return DEFAULT_MODULE_PRICES[input.scope][key] ?? null;
-  };
+  const priceFor = (key: ModulePriceKey, siteId: number | null) =>
+    resolveModulePrice(input.scope, input.prices, key, siteId, priceAt);
 
   let total = 0;
   let complete = true;
@@ -113,6 +113,7 @@ export function previewMonthlyFee(input: PreviewInput, asOf: Date): MonthlyFeePr
   const next = firstDayOfNextMonth(asOf, input.timezone);
   return {
     asOf,
+    pricesAsOf: priceAt,
     currency: input.currency ?? 'AUD',
     monthlyFeeFrom: next.date,
     monthlyFeeFromAt: next.at,
@@ -121,6 +122,34 @@ export function previewMonthlyFee(input: PreviewInput, asOf: Date): MonthlyFeePr
     totalMinor: total,
     complete,
   };
+}
+
+/**
+ * The price for one key at `at`: the site's own row, else the org row, else the scope default; null when none
+ * (enterprise without D06 prices). Rows are append-only: the latest `effectiveFrom ≤ at` wins and, on a tie, the
+ * row that comes later in `prices` (load them in insertion order). Connect is always free for single sites.
+ */
+export function resolveModulePrice(
+  scope: PreviewScope,
+  prices: readonly PreviewPrice[],
+  key: ModulePriceKey,
+  siteId: number | null,
+  at: Date,
+): number | null {
+  if (scope === 'SINGLE' && key === ModulePriceKey.CONNECT) return 0;
+  const latest = (rows: PreviewPrice[]) => {
+    let best: PreviewPrice | null = null;
+    for (const row of rows) {
+      if (row.effectiveFrom.getTime() > at.getTime()) continue;
+      if (!best || row.effectiveFrom.getTime() >= best.effectiveFrom.getTime()) best = row;
+    }
+    return best;
+  };
+  const rows = prices.filter((p) => p.priceKey === key);
+  const own = siteId === null ? null : latest(rows.filter((p) => p.siteId === siteId));
+  const chosen = own ?? latest(rows.filter((p) => p.siteId === null));
+  if (chosen) return chosen.amountMinor;
+  return DEFAULT_MODULE_PRICES[scope][key] ?? null;
 }
 
 // ─── Time zone helpers (Intl only, no dependency) ────────────────────────────

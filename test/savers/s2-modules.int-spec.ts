@@ -125,7 +125,35 @@ describe('S2 module registry and switches (local test DB)', () => {
     });
   });
 
+  describe('orgState', () => {
+    it('matches isEffective for every site and module', async () => {
+      const org = await createOrganisation(prisma, { organizationType: OrgType.BUSINESS_MULTI });
+      const [a, b] = [await createSite(prisma, org.id), await createSite(prisma, org.id)];
+      await subscribe(org.id, BillingModule.CONNECT);
+      await switches.apply(
+        org.id,
+        { org: { SAVERS: true, SELL_MORE: true }, sites: [{ siteId: b.id, module: SAVERS, enabled: false }] },
+        actor,
+      );
+      const state = await access.orgState(org.id);
+      expect(state.org).toEqual({ MFC: false, CONNECT: true, SAVERS: true, SELL_MORE: true });
+      for (const site of state.sites) {
+        for (const m of [MFC, CONNECT, SAVERS, SELL_MORE]) {
+          expect(state.org[m] && site.modules[m]).toBe(await access.isEffective(site.siteId, m));
+        }
+      }
+      expect((await access.orgState(org.id, [a.id])).sites.map((s) => s.siteId)).toEqual([a.id]);
+    });
+  });
+
   describe('ModuleSwitchService.apply', () => {
+    it('ignores org keys sent as undefined (DTO fields)', async () => {
+      const org = await createOrganisation(prisma);
+      await createSite(prisma, org.id);
+      const res = await switches.apply(org.id, { org: { SAVERS: true, MFC: undefined } as never }, actor);
+      expect(res.applied.map((x) => x.module)).toEqual([SAVERS]);
+    });
+
     it('writes one audit row per real change with who, when, before and after', async () => {
       const org = await createOrganisation(prisma);
       const site = await createSite(prisma, org.id, { name: 'Bondi Café' });
@@ -179,7 +207,7 @@ describe('S2 module registry and switches (local test DB)', () => {
       const theirSite = await createSite(prisma, theirs.id);
       await expect(
         switches.apply(mine.id, { org: { SAVERS: true }, sites: [{ siteId: theirSite.id, module: SAVERS, enabled: false }] }, actor),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      ).rejects.toMatchObject({ status: 404, response: { code: 'SAVERS_FORBIDDEN_SITE' } });
       expect(await prisma.orgModule.count()).toBe(0);
       expect(await prisma.siteModule.count()).toBe(0);
       expect(await prisma.auditLog.count()).toBe(0);

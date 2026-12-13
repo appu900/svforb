@@ -4,6 +4,10 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 export const SAVERS_ERROR = {
   MARKET_NOT_LIVE: 'SAVERS_MARKET_NOT_LIVE',
   MODULE_OFF: 'SAVERS_MODULE_OFF',
+  VIEW_ONLY: 'SAVERS_VIEW_ONLY',
+  FORBIDDEN_SITE: 'SAVERS_FORBIDDEN_SITE',
+  REASON_REQUIRED: 'SAVERS_REASON_REQUIRED',
+  INVALID_PRICE: 'SAVERS_INVALID_PRICE',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -31,4 +35,26 @@ export function moduleOff(details?: Record<string, unknown>): SaversException {
     'Saveful Savers is switched off for this site.',
     details,
   );
+}
+
+/** R-PERM-02: view-only enterprise roles (ENTERPRISE_ADMIN) on a write. */
+export function viewOnly(): SaversException {
+  return new SaversException(
+    HttpStatus.FORBIDDEN,
+    SAVERS_ERROR.VIEW_ONLY,
+    'Your role is view only. Ask an Enterprise Super Admin to make this change.',
+  );
+}
+
+/** R-PERM-01: a site outside the caller's organisation or reach looks like it does not exist. */
+export function forbiddenSite(details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.NOT_FOUND, SAVERS_ERROR.FORBIDDEN_SITE, 'Site not found.', details);
+}
+
+export function reasonRequired(): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.REASON_REQUIRED, 'A reason is required for this change.');
+}
+
+export function invalidPrice(message: string, details?: Record<string, unknown>): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.INVALID_PRICE, message, details);
 }
