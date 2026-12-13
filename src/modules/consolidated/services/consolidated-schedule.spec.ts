@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConsolidatedRecurrence } from '@prisma/client';
 import {
+  assertTodayListByAhead,
   occurrenceDates,
   resolveOccurrence,
   validateScheduleInput,
@@ -206,5 +207,41 @@ describe('resolveOccurrence', () => {
     expect(w.handoverStartAt.getTime()).toBeLessThan(w.handoverEndAt.getTime());
     expect(w.handoverEndAt.getTime()).toBeLessThanOrEqual(w.pickupStartAt.getTime());
     expect(w.pickupStartAt.getTime()).toBeLessThan(w.pickupEndAt.getTime());
+  });
+});
+
+describe('assertTodayListByAhead', () => {
+  // Mike's case: saved 13 Dec 3:10 pm Melbourne with "list food by" 3:20 am.
+  const SAVED = new Date('2026-12-13T04:10:00.000Z');
+  const times = {
+    submissionsCloseTime: '03:20',
+    handoverStartTime: '17:15',
+    handoverEndTime: '17:45',
+    pickupStartTime: '18:15',
+    pickupEndTime: '19:15',
+  };
+  const schedule = (over: Partial<ConsolidatedScheduleInput> = {}) =>
+    validateScheduleInput(input({ ...times, startDate: d('2026-12-13'), ...over }), SAVED);
+
+  it('refuses a one-off today whose list-by time has passed, naming the time', () => {
+    expect(() => assertTodayListByAhead(schedule(), SAVED)).toThrow(BadRequestException);
+    expect(() => assertTodayListByAhead(schedule(), SAVED)).toThrow(/3:20 am/);
+  });
+
+  it('allows a list-by time still ahead today (3:20 pm)', () => {
+    expect(() => assertTodayListByAhead(schedule({ submissionsCloseTime: '15:20' }), SAVED)).not.toThrow();
+  });
+
+  it('allows the same times on a later date', () => {
+    expect(() => assertTodayListByAhead(schedule({ startDate: d('2026-12-14') }), SAVED)).not.toThrow();
+  });
+
+  it('checks recurring schedules only when today is a collection day', () => {
+    expect(() => assertTodayListByAhead(schedule({ recurrence: ConsolidatedRecurrence.DAILY }), SAVED))
+      .toThrow(BadRequestException);
+    // 13 Dec 2026 is a Sunday (7); a Monday-only schedule starts tomorrow.
+    expect(() => assertTodayListByAhead(
+      schedule({ recurrence: ConsolidatedRecurrence.WEEKLY, daysOfWeek: [1] }), SAVED,
+    )).not.toThrow();
   });
 });

@@ -181,6 +181,29 @@ export function validateScheduleInput(
   };
 }
 
+/** "3:20 am" for local minutes past midnight. */
+function formatLocalMinutes(minutes: LocalMinutes): string {
+  const h = Math.floor(minutes / 60);
+  const m = String(minutes % 60).padStart(2, '0');
+  return `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+/**
+ * A new schedule whose first collection is today must still be ahead of its
+ * list-by time. Otherwise submissions close at once (sites can't list food) and
+ * preferred charities are never asked: the collection opens to everyone.
+ */
+export function assertTodayListByAhead(schedule: NormalisedSchedule, now: Date = new Date()): void {
+  const today = localDateAt(schedule.timezone, now);
+  if (!occurrenceDates(schedule, today, today).length) return;
+  const { submissionsCloseAt } = resolveOccurrence(schedule, today);
+  if (submissionsCloseAt.getTime() <= now.getTime()) {
+    throw new BadRequestException(
+      `The time sites must list food by (${formatLocalMinutes(schedule.submissionsCloseMinutes)}) has already passed today. Choose a later time or date.`,
+    );
+  }
+}
+
 /**
  * Local dates this schedule collects on, within `[from, to]` inclusive.
  *

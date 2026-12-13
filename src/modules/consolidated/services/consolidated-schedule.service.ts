@@ -17,7 +17,7 @@ import { ConsolidatedPreferredService, sameList } from './consolidated-preferred
 import { deriveOfferStage, describeChange, listByAt, seriesEditApplies } from './consolidated-preferred';
 import { PreferredOutbox } from './preferred-outbox';
 import {
-  NormalisedSchedule, occurrenceDates, resolveOccurrence, toLocalDate, validateScheduleInput,
+  NormalisedSchedule, assertTodayListByAhead, occurrenceDates, resolveOccurrence, toLocalDate, validateScheduleInput,
 } from './consolidated-schedule';
 
 const RECURRENCE_WORDS: Record<string, string> = {
@@ -87,6 +87,7 @@ export class ConsolidatedScheduleService {
       pickupStartTime: dto.pickupStartTime,
       pickupEndTime: dto.pickupEndTime,
     });
+    assertTodayListByAhead(normalised);
 
     // Preferred charities (SPEC §9.2): BR1–BR3, checked for this point before anything is written.
     const collectorMode = dto.collectorMode ?? ConsolidatedCollectorMode.ANY_NEARBY;
