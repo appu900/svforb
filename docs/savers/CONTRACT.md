@@ -321,6 +321,21 @@ overlap of the lines' windows. Errors (`details` in braces):
 - `payment.provider` is `STRIPE` when deployed (fixtures show `FAKE`, the test provider). `merchantCountry` = the
   shop's market code. `reservationExpiresAt` = now + the market's reservation TTL (AU 10 min).
 
+**C.3 Payment status and saved cards (S7b).**
+- **`POST /internal/savers/orders/:publicId/payment-status`** (HMAC + `X-Saveful-Consumer`, no body, no
+  Idempotency-Key: it only reads the provider and applies its state) → 200 `{ orderId, reference, status,
+  failureReason }`. `status` is the stored order status (`PENDING_PAYMENT` while the consumer has not paid,
+  `AWAITING_COLLECTION` once paid; `PAID` is never returned). `failureReason` is null unless `status` is
+  `PAYMENT_FAILED`: `DECLINED` | `CANCELLED` | `EXPIRED` (reservation ran out) | `STOCK_GONE` (paid after expiry with
+  the offer gone; refunded in full automatically). A reservation past its expiry is expired by this call. The order
+  is confirmed only from the provider's own state (R-ORD-07), so calling this is always safe. Not the caller's order,
+  or unknown → 404.
+- Checkout with an Idempotency-Key whose order is `PAYMENT_FAILED` (or past its reservation) → 409
+  `SAVERS_RESERVATION_EXPIRED { orderId }`: back to the offer, new key.
+- **`GET /internal/savers/payment-methods`** → 200 `[{ id, brand, last4, expMonth, expYear }]` (a plain array, not
+  paginated: a consumer's own saved cards, newest first as the provider lists them; `[]` before the first checkout).
+  **`DELETE /internal/savers/payment-methods/:id`** → 204; an id that is not one of the caller's cards → 404.
+
 **C.1 Discovery details (S6).** Every `/internal/savers/*` route: HMAC headers (ARCHITECTURE §4), `@InternalClient('SV1')`,
 404 while `SAVERS_ENABLED` is off; any auth failure is 401 `INTERNAL_AUTH_INVALID`. Never cached by svforb.
 - **Buyable now** (the only offers ever returned, R-DSC-04): status `LIVE`, `availableFrom` passed, `collectionEnd` not

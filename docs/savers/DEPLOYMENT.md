@@ -67,9 +67,17 @@ Unchanged existing variables (DB, Redis, Firebase, SMTP, AWS, Stripe secret key,
 ## Stripe dashboard (test first, then live)
 - Connect enabled (Express, AU), branding, platform terms; payout schedule set per account by API (daily).
 - Webhook endpoints: `https://s4b.saveful.app/api/v1/payments/webhook/stripe` (platform events:
-  `setup_intent.succeeded` (S4, backup card), `payment_intent.*`, `charge.refunded`, `charge.dispute.*`) and `/payments/webhook/stripe-connect` (Connect events:
+  `setup_intent.succeeded` (S4, backup card), `payment_intent.succeeded` / `payment_intent.payment_failed` / `payment_intent.canceled` (S7b, consumer orders), `charge.refunded`, `charge.dispute.*`) and `/payments/webhook/stripe-connect` (Connect events:
   `account.updated`, `payout.paid`, `payout.failed`, `transfer.reversed`).
 - Apple Pay: merchant id + certificate; Google Pay enabled.
+
+### Stripe test-mode check (S7b, staging; needs sv1 V2 or a signed internal call)
+1. Checkout (`POST /internal/savers/checkout`) → confirm the returned `clientSecret` with card `4242 4242 4242 4242`
+   → within seconds `payment_intent.succeeded` arrives; `POST …/orders/:id/payment-status` shows
+   `AWAITING_COLLECTION`; `outbox_events` has one `savers.order.paid`; `payment_records.feeMinor` = Stripe's fee.
+2. Decline card `4000 0000 0000 9995` → `payment_failed` → `PAYMENT_FAILED` / `DECLINED`, units back on sale.
+3. Leave a checkout unpaid for the reservation TTL (AU 10 min) → order `PAYMENT_FAILED` / `EXPIRED`, PaymentIntent
+   canceled in the dashboard.
 
 ### Stripe test-mode check (S4, staging)
 1. Set `STRIPE_PAYMENTS_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET` from the two test-mode endpoints above
@@ -89,6 +97,7 @@ release before any real data exists; otherwise roll back by turning the flags of
 | Milestone | Migration | Rollback |
 |---|---|---|
 | S7 | `20261219090000_savers_orders`: `savers_orders` (unique `reference`, `paymentIntentId`, `(purchaserId, idempotencyKey)`; CHECK on amounts), `savers_order_lines` (CHECK quantity ≥ 1, 0 < unit price < reference price), `order_events`, `stock_reservations` (CHECK units ≥ 1), `collection_codes`, `collection_authorisations`; 13 enum types | see below |
+| S7b | `20261220090000_savers_payments`: `savers_orders.paymentFailureReason` (new enum `PaymentFailureReason`), partial unique index `collection_codes_site_active_key` on `(siteId, codeHash)` where `ACTIVE` | see below |
 | S6 | `20261218090000_savers_internal_api`: `consumers` (unique `consumerRef`) | see below |
 | S5 | `20261217090000_savers_listings`: `savers_listings` (GIST index on `location`, partial index on LIVE rows, CHECKs on quantities, prices and window), `listing_declarations`, `listing_events`, `outbox_events` | see below |
 | S4 | `20261216090000_savers_activation_payments`: `savers_activations`, `savers_sites`, `payout_accounts`, `payment_records`, `business_payment_methods`; `stripe_webhook_events.source` (default `BILLING`), unique key moved from `(stripeEventId)` to `(source, stripeEventId)` | see below |
@@ -127,6 +136,21 @@ nudge after each outbox insert. The dispatcher sends `PENDING`/`FAILED` rows to 
 first deploy once the three `SV1_*` variables are set; sv1 must be able to receive them (V3) or they will go `DEAD` and
 need a replay (`POST /admin/savers/outbox/:eventId/replay`). New routes: `/internal/savers/*` (HMAC, sv1) and
 `/admin/savers/outbox/:id/replay` (platform admin), both 404 while `SAVERS_ENABLED=false`.
+
+S7b rollback (run before S7's; deploy the S7a build first):
+```sql
+DROP INDEX "collection_codes_site_active_key";
+ALTER TABLE savers_orders DROP COLUMN "paymentFailureReason";
+DROP TYPE "PaymentFailureReason";
+DELETE FROM _prisma_migrations WHERE migration_name = '20261220090000_savers_payments';
+```
+S7b adds the BullMQ queue `savers-orders` (prefix `{svforb}`): a delayed `order.expire_reservation` job per checkout
+(at `reservationExpiresAt`) and a repeatable 1-minute sweep (`savers-order-expiry-sweep`). `SAVERS_CODE_ENC_KEY` and
+`SAVERS_CODE_HMAC_PEPPER` must be set before the first paid order: without them the paid webhook job fails and
+retries (the order stays `PENDING_PAYMENT` and then expires; set them and the retry or the app's payment-status
+confirms it). New routes: `POST /internal/savers/orders/:publicId/payment-status`, `GET` and
+`DELETE /internal/savers/payment-methods[/:id]` (HMAC, sv1). Late payment after expiry with the offer gone is refunded
+in full automatically (order `PAYMENT_FAILED` / `STOCK_GONE`); watch the logs for `savers late payment refunded`.
 
 S7 rollback (run before S6's; deploy the S6 build first):
 ```sql
