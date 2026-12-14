@@ -925,7 +925,7 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 | `POST /savers/locations/last-known` `{ lat, lng }` | consented foreground location for nearby notifications → 204; 403 `SAVERS_LOCATION_CONSENT_REQUIRED` unless `locationConsent` is true; 30/min/user |
 | `GET /savers/savings?period=WEEK\|MONTH\|YEAR\|ALL` | C13 (default ALL; rolling 7/30/365 days): `{ period, savers: { moneySavedMinor, retailValueMinor, spentMinor, purchases, currency (null when no own purchase), weekly: [12 × { weekStart (Monday, Melbourne, yyyy-mm-dd), moneySavedMinor, purchases }], byKind{bags, items}, recent: [≤5 × { orderId, collectedAt, siteName, gift, moneySavedMinor, retailValueMinor, spentMinor, currency, bags, items, status: ACTIVE\|REDUCED\|REVERSED }] }, cooking: { potentialSavedMinor, meals } }`. Money = the user's own collected orders after refunds (a full refund is not a purchase); a gift counts for the purchaser's money and as food (byKind, `recent` with money null) for the recipient. `cooking` = Track figures (lifetime for ALL; food-saved events in the window otherwise). Fixture `sv1/savings.json` |
 
-Feature flag for the app (existing endpoints, V8): `GET /api/app-config/flags` and the redesign-rules GET/PUT responses
+Feature flag for the app (existing endpoints, V8): `GET /api/app-config` (`redesign.savers`) and the redesign-rules GET/PUT responses
 carry the `savers` rule (`minAppVersion`, allow list, percent) only while sv1 `SAVERS_ENABLED=true`; with the flag off
 the key is absent, so the app treats Savers as off. All other keys are unchanged.
 
