@@ -1,0 +1,11 @@
+{
+  "request": {
+    "lat": -37.8,
+    "lng": 144.9
+  },
+  "response403ConsentRequired": {
+    "statusCode": 403,
+    "code": "SAVERS_LOCATION_CONSENT_REQUIRED",
+    "message": "Turn on location for nearby offers first."
+  }
+}

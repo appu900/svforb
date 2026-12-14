@@ -906,9 +906,9 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 
 | Method & path | Notes |
 |---|---|
-| `GET /savers/home?lat&lng` | C01: up to 3 nearest offers, or `saviRecommendation` |
-| `GET /savers/discover?…` | → §C discover (+`isFavourite`) |
-| `GET /savers/offers/:id?lat&lng` | → §C listing + `mealIdeas[]` for INGREDIENT items (C06B) |
+| `GET /savers/home?lat&lng` | C01: `{ offers: Card[] (≤3 nearest within 25 km, +isFavourite), saviRecommendation: null \| { key: "SAVERS_HOME_NONE_NEARBY", ctaKey: "SAVERS_EXPLORE" } }` (copy keys; the app owns the text). Fixture `sv1/home.json` |
+| `GET /savers/discover?…` | → §C discover (+`isFavourite`); extra sv1 param `favouritesOnly=true` (sv1 sends the user's 100 most recent favourite siteRefs; none → empty page, no svforb call). lat/lng rounded to 3 dp, cached 30 s per query (not per user). Fixture `sv1/discover.json` |
+| `GET /savers/offers/:id?lat&lng` | → §C listing + `isFavourite` + `mealIdeas[]` (≤3 `{ recipeId, title, heroImageUrl }`, only for `foodType` INGREDIENT, user's country; else `[]`) (C06B). Fixture `sv1/offer.json` |
 | `POST /savers/checkout` | → §C checkout (Idempotency-Key forwarded) |
 | `POST /savers/orders/:id/payment-status` | → §C |
 | `GET /savers/orders?scope=` · `GET /savers/orders/:id` · `GET /savers/orders/:id/status` | → §C |
@@ -919,10 +919,10 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 | `GET/DELETE /savers/payment-methods` | → §C |
 | `POST /savers/events` `{ type: SAVERS_TAB_OPENED\|NOTIFICATION_OPENED, notificationType?, listingId?, source }` | sv1-owned funnel capture (R-RPT-13), 202, rate-limited |
 | `GET /savers/orders/:id/post-collection` | sv1-owned: `{ celebrateSavingMinor, kitchenAdded: [{inventoryItemId, name}], needsManualAdd: bool, recipes: [...] }` (C11/C14) |
-| `GET/POST/DELETE /savers/favourites` `{ siteRef }` · `GET /savers/favourites?tab=SHOPS\|OFFERS` | sv1 Mongo (C15) |
-| `GET/PUT /savers/preferences` | `{ notifyFavourites, discovery: { enabled, radiusKm, categories[], times: ["LUNCH","DINNER"], maxPerDay, pausedUntil }, locationConsent, marketingConsent }` |
-| `GET/POST/PATCH/DELETE /savers/locations` | saved places (Home/Work/…, C02.1/C03) `{ label, address, lat, lng }` |
-| `POST /savers/locations/last-known` | consented foreground location for nearby notifications |
+| `GET/POST/DELETE /savers/favourites` `{ siteRef }` · `GET /savers/favourites?tab=SHOPS\|OFFERS` | sv1 Mongo (C15). POST → 201 `{ siteRef, createdAt }` (200 when already a favourite); DELETE (body `{ siteRef }`) → 204, idempotent. SHOPS (`lat`/`lng` optional, `page`, `pageSize`): page of `{ siteRef, available, name, businessName, businessType, distanceMeters, liveOfferCount, favouritedAt }`, `available:false` + nulls for sites svforb no longer returns (grey card). OFFERS (`lat`/`lng` required): discover page of the favourite sites' live offers. Fixtures `sv1/favourites-*.json` |
+| `GET/PUT /savers/preferences` | `{ notifyFavourites, discovery: { enabled, radiusKm, categories[], times: ["LUNCH","DINNER"], maxPerDay, pausedUntil }, locationConsent, marketingConsent }`. Defaults: notifyFavourites true, discovery off (radius 5 km, both times, maxPerDay 2), consents false. PUT is partial (send only what changed; `discovery` merges field by field); radiusKm 1–25, maxPerDay 1–5. `locationConsent:false` also deletes the stored last-known location. Fixture `sv1/preferences.json` |
+| `GET/POST/PATCH/DELETE /savers/locations` | saved places (Home/Work/…, C02.1/C03) `{ label ≤40, address ≤200, lat, lng, isDefault? }` → `{ id, label, address, lat, lng, isDefault, createdAt }`. First place is the default; exactly one default; deleting it promotes the oldest. Max 10 per user (409 `SAVERS_LOCATION_LIMIT`). Fixture `sv1/locations.json` |
+| `POST /savers/locations/last-known` `{ lat, lng }` | consented foreground location for nearby notifications → 204; 403 `SAVERS_LOCATION_CONSENT_REQUIRED` unless `locationConsent` is true; 30/min/user |
 | `GET /savers/savings?period=` | C13: `{ savers: { moneySavedMinor, retailValueMinor, spentMinor, purchases, weekly[], byKind{bags, items}, recent[] }, cooking: { potentialSavedMinor, meals } }` |
 
 ## H. sv1 internal
@@ -941,7 +941,7 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
 `SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_MODULE_BILLING_UNAVAILABLE` (409, S16, `details.reason`),
-`SAVERS_ALREADY_MODULE_BILLING` (409, S16), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
+`SAVERS_ALREADY_MODULE_BILLING` (409, S16), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403), `SAVERS_LOCATION_LIMIT` (sv1, 409: an 11th saved place), `SAVERS_LOCATION_NOT_FOUND` (sv1, 404: a saved place that is not the user's or is gone), `SAVERS_LOCATION_CONSENT_REQUIRED` (sv1, 403: last-known location without `locationConsent`).
 
 ## J. Socket (svforb `/savers` namespace)
 Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits

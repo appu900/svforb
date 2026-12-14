@@ -553,6 +553,23 @@ there are none. S7a adds `POST /internal/savers/checkout` (HMAC, sv1; 404 while 
 PaymentIntents use separate charges and transfers (`transfer_group` = order reference, metadata `orderId`,
 `reference`); consumer Stripe customers carry only `metadata.consumerRef` (no name or email).
 
+## sv1 Mongo changes (additive) and release steps
+The sv1 database is shared with saveful-india-web. Every sv1 Savers change is additive: new `savers_*` collections, new
+optional fields, new enum values and new indexes. Nothing existing is renamed, retyped, removed or made required. sv1
+runs with Mongoose `autoIndex: true`, so the indexes below are built by the new build on startup; all are on **new,
+empty collections**, so the build is instant and touches no existing data. To build them ahead of the deploy instead,
+run `scripts/savers/ensure-indexes.ts` (added with V8) against production yourself.
+
+| Milestone | Collection / change | Indexes |
+|---|---|---|
+| V1 | `savers_favourites` (new) | unique `(userId, siteRef)`; `(userId, createdAt -1)`; `(siteRef, userId)` |
+| V1 | `savers_locations` (new) | `(userId, createdAt)`; `location` 2dsphere |
+| V1 | `savers_preferences` (new) | unique `userId`; `lastKnownLocation.point` 2dsphere (sparse) |
+
+Release: deploy the new build with `SAVERS_ENABLED=false` → check the existing app (recipes, meal plans, My Kitchen,
+perks, notifications, subscriptions) → set the svforb keys → `SAVERS_ENABLED=true`. Rollback: `SAVERS_ENABLED=false`
+(the new collections can stay; the old build ignores them).
+
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
 expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and

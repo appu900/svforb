@@ -1,0 +1,43 @@
+{
+  "response200Defaults": {
+    "notifyFavourites": true,
+    "discovery": {
+      "enabled": false,
+      "radiusKm": 5,
+      "categories": [],
+      "times": [
+        "LUNCH",
+        "DINNER"
+      ],
+      "maxPerDay": 2,
+      "pausedUntil": null
+    },
+    "locationConsent": false,
+    "marketingConsent": false
+  },
+  "requestPut": {
+    "marketingConsent": true,
+    "discovery": {
+      "enabled": true,
+      "radiusKm": 10,
+      "times": [
+        "DINNER"
+      ]
+    }
+  },
+  "response200": {
+    "notifyFavourites": true,
+    "discovery": {
+      "enabled": true,
+      "radiusKm": 10,
+      "categories": [],
+      "times": [
+        "DINNER"
+      ],
+      "maxPerDay": 2,
+      "pausedUntil": null
+    },
+    "locationConsent": false,
+    "marketingConsent": true
+  }
+}

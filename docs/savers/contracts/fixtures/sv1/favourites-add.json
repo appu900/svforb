@@ -1,0 +1,9 @@
+{
+  "request": {
+    "siteRef": "site_1"
+  },
+  "response201": {
+    "siteRef": "site_1",
+    "createdAt": "2026-12-14T10:40:18.178Z"
+  }
+}
