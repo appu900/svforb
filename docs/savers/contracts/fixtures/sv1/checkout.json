@@ -1,0 +1,83 @@
+{
+  "request": {
+    "siteRef": "site_1",
+    "lines": [
+      {
+        "listingId": "cmxmj2ian0000ntrfzd7ti1l2",
+        "quantity": 1
+      }
+    ],
+    "fulfilmentType": "SELF_COLLECT",
+    "termsAccepted": true,
+    "saveCard": false,
+    "expectedTotalMinor": 600
+  },
+  "response201": {
+    "orderId": "cmxmj2ibb0001ntrfjf1877p5",
+    "reference": "SV-ZSFYEM",
+    "totalMinor": 600,
+    "currency": "AUD",
+    "savingMinor": 1200,
+    "reservationExpiresAt": "2026-11-30T00:10:00.000Z",
+    "payment": {
+      "provider": "FAKE",
+      "clientSecret": "pi_fake_2_secret_fake",
+      "customerId": "cus_fake_1",
+      "ephemeralKeySecret": "ek_fake_cus_fake_1_1",
+      "merchantCountry": "AU"
+    }
+  },
+  "response400KeyRequired": {
+    "statusCode": 400,
+    "code": "SAVERS_IDEMPOTENCY_KEY_REQUIRED",
+    "message": "Idempotency-Key header (uuid) is required."
+  },
+  "response403AccountIncomplete": {
+    "statusCode": 403,
+    "code": "SAVERS_ACCOUNT_INCOMPLETE",
+    "message": "Add your name to your account before buying.",
+    "details": {
+      "missing": [
+        "name"
+      ]
+    }
+  },
+  "response409PriceChanged": {
+    "statusCode": 409,
+    "code": "SAVERS_PRICE_CHANGED",
+    "message": "The price has changed.",
+    "details": {
+      "totalMinor": 600
+    }
+  },
+  "response409InsufficientStock": {
+    "statusCode": 409,
+    "code": "SAVERS_INSUFFICIENT_STOCK",
+    "message": "Not enough stock available.",
+    "details": {
+      "listingId": "cmxmj2j4o000ontrf9xopsr3r",
+      "available": 5
+    }
+  },
+  "response409NotAvailable": {
+    "statusCode": 409,
+    "code": "SAVERS_LISTING_NOT_AVAILABLE",
+    "message": "This offer is no longer available.",
+    "details": {
+      "listingId": "cmxmj2j6s000pntrfw4xgk1ap"
+    }
+  },
+  "response409IdempotencyConflict": {
+    "statusCode": 409,
+    "code": "SAVERS_IDEMPOTENCY_CONFLICT",
+    "message": "This request key was already used for a different request."
+  },
+  "response409ReservationExpired": {
+    "statusCode": 409,
+    "code": "SAVERS_RESERVATION_EXPIRED",
+    "message": "Your reservation has expired. Please try again.",
+    "details": {
+      "orderId": "cmxmj2kvv000mntrf6a7yind4"
+    }
+  }
+}

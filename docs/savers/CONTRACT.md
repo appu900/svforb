@@ -909,11 +909,11 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 | `GET /savers/home?lat&lng` | C01: `{ offers: Card[] (≤3 nearest within 25 km, +isFavourite), saviRecommendation: null \| { key: "SAVERS_HOME_NONE_NEARBY", ctaKey: "SAVERS_EXPLORE" } }` (copy keys; the app owns the text). Fixture `sv1/home.json` |
 | `GET /savers/discover?…` | → §C discover (+`isFavourite`); extra sv1 param `favouritesOnly=true` (sv1 sends the user's 100 most recent favourite siteRefs; none → empty page, no svforb call). lat/lng rounded to 3 dp, cached 30 s per query (not per user). Fixture `sv1/discover.json` |
 | `GET /savers/offers/:id?lat&lng` | → §C listing + `isFavourite` + `mealIdeas[]` (≤3 `{ recipeId, title, heroImageUrl }`, only for `foodType` INGREDIENT, user's country; else `[]`) (C06B). Fixture `sv1/offer.json` |
-| `POST /savers/checkout` | → §C checkout (Idempotency-Key forwarded) |
-| `POST /savers/orders/:id/payment-status` | → §C |
-| `GET /savers/orders?scope=` · `GET /savers/orders/:id` · `GET /savers/orders/:id/status` | → §C |
+| `POST /savers/checkout` | → §C checkout. `Idempotency-Key` (uuid) required (missing → 400 `SAVERS_IDEMPOTENCY_KEY_REQUIRED`) and forwarded unchanged. Needs `User.name` (403 `SAVERS_ACCOUNT_INCOMPLETE { missing: ["name"] }`); sv1 sends the first word as `X-Saveful-Consumer-Name`. 10/min/user (429 `SAVERS_RATE_LIMITED`). Fixture `sv1/checkout.json` |
+| `POST /savers/orders/:id/payment-status` | → §C (no body, no key; safe to repeat). Fixture `sv1/payment-status.json` |
+| `GET /savers/orders?scope=` · `GET /savers/orders/:id` · `GET /savers/orders/:id/status` | → §C (C.7, C.4). sv1 removes money from anything a `GIFT_RECIPIENT` sees and `savingMinor` for non-purchasers again, whatever svforb sends. `/status` is cached 2 s per order and user; events and the user's own cancel / acknowledge clear it. Fixtures `sv1/orders-*.json`, `sv1/order-status.json` |
 | `POST /savers/orders/:id/collect` | → §C redeem |
-| `POST /savers/orders/:id/acknowledge-receipt` · `GET /savers/orders/:id/cancel-preview` · `POST /savers/orders/:id/cancel` | → §C |
+| `POST /savers/orders/:id/acknowledge-receipt` · `GET /savers/orders/:id/cancel-preview` · `POST /savers/orders/:id/cancel` | → §C (C.4, C.5). Both POSTs: `Idempotency-Key` required and forwarded; rate-limited. Fixtures `sv1/cancel*.json`, `sv1/acknowledge-receipt.json` |
 | `POST /savers/orders/:id/invites` · `POST /savers/invites/:id/revoke` · `GET /savers/invites/resolve?token=` · `POST /savers/invites/accept` · `POST /savers/invites/decline` | → §C |
 | `POST /savers/orders/:id/issues` · `POST /savers/uploads/presign` · `PUT /savers/order-lines/:lineId/rating` | → §C |
 | `GET/DELETE /savers/payment-methods` | → §C |
@@ -941,7 +941,7 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
 `SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_MODULE_BILLING_UNAVAILABLE` (409, S16, `details.reason`),
-`SAVERS_ALREADY_MODULE_BILLING` (409, S16), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403), `SAVERS_LOCATION_LIMIT` (sv1, 409: an 11th saved place), `SAVERS_LOCATION_NOT_FOUND` (sv1, 404: a saved place that is not the user's or is gone), `SAVERS_LOCATION_CONSENT_REQUIRED` (sv1, 403: last-known location without `locationConsent`).
+`SAVERS_ALREADY_MODULE_BILLING` (409, S16), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403), `SAVERS_LOCATION_LIMIT` (sv1, 409: an 11th saved place), `SAVERS_LOCATION_NOT_FOUND` (sv1, 404: a saved place that is not the user's or is gone), `SAVERS_LOCATION_CONSENT_REQUIRED` (sv1, 403: last-known location without `locationConsent`), `SAVERS_IDEMPOTENCY_KEY_REQUIRED` (sv1, 400: a money or state POST without an `Idempotency-Key` uuid), `SAVERS_RATE_LIMITED` (sv1, 429, `details.retryAfterSeconds`).
 
 ## J. Socket (svforb `/savers` namespace)
 Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits

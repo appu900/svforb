@@ -1,0 +1,14 @@
+{
+  "response200Paid": {
+    "orderId": "cmxmj2kny000dntrf8w1ctbb0",
+    "reference": "SV-W798VV",
+    "status": "AWAITING_COLLECTION",
+    "failureReason": null
+  },
+  "response200Failed": {
+    "orderId": "cmxmj2kvv000mntrf6a7yind4",
+    "reference": "SV-NV6T66",
+    "status": "PAYMENT_FAILED",
+    "failureReason": "DECLINED"
+  }
+}

@@ -6,36 +6,36 @@
     "lng": 144.9929
   },
   "response201": {
-    "id": "6b1fc7921b48cd26239b2ab9",
+    "id": "6b1fc8f3afebf64a974601fa",
     "label": "Home",
     "address": "12 Chapel St, Windsor VIC 3181",
     "lat": -37.8556,
     "lng": 144.9929,
     "isDefault": true,
-    "createdAt": "2026-12-14T10:40:18.245Z",
-    "updatedAt": "2026-12-14T10:40:18.245Z"
+    "createdAt": "2026-12-14T10:46:11.216Z",
+    "updatedAt": "2026-12-14T10:46:11.216Z"
   },
   "response200List": {
     "rows": [
       {
-        "id": "6b1fc7921b48cd26239b2ab9",
+        "id": "6b1fc8f3afebf64a974601fa",
         "label": "Home",
         "address": "12 Chapel St, Windsor VIC 3181",
         "lat": -37.8556,
         "lng": 144.9929,
         "isDefault": false,
-        "createdAt": "2026-12-14T10:40:18.245Z",
-        "updatedAt": "2026-12-14T10:40:18.254Z"
+        "createdAt": "2026-12-14T10:46:11.216Z",
+        "updatedAt": "2026-12-14T10:46:11.233Z"
       },
       {
-        "id": "6b1fc7921b48cd26239b2abd",
+        "id": "6b1fc8f3afebf64a974601fe",
         "label": "Work",
         "address": "12 Chapel St, Windsor VIC 3181",
         "lat": -37.81,
         "lng": 144.96,
         "isDefault": true,
-        "createdAt": "2026-12-14T10:40:18.249Z",
-        "updatedAt": "2026-12-14T10:40:18.255Z"
+        "createdAt": "2026-12-14T10:46:11.225Z",
+        "updatedAt": "2026-12-14T10:46:11.234Z"
       }
     ],
     "pagination": {
