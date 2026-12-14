@@ -9,7 +9,8 @@ dashboard steps, rollback. Values are **never** written in this file: only names
 0. Per repo: QA milestone ✅ → pull request `feature/savers` → `main` (merge `main` in first, gate green) → deploy.
 1. svforb: migrations (additive) → deploy with `SAVERS_ENABLED=false` → Stripe webhooks + Connect configured → flag on
    for staging, then production.
-2. sv1: indexes created (savers collections) → deploy with `SAVERS_ENABLED=false` → keys exchanged with svforb → flag on.
+2. sv1: indexes created (savers collections) → deploy with `SAVERS_ENABLED=false` → keys exchanged with svforb → flag on
+   → svforb `SV1_EVENTS_URL` set and svforb restarted (exact steps: "sv1 release (V8)").
 3. Saveful-enterPrise + Saveful-Business: deploy with Savers flags off → turn on for pilot orgs.
 4. saveful-app: store build with native modules (A0) → sv1 redesign rule `savers` with `minAppVersion`, allow list for the
    pilot → percent rollout.
@@ -557,8 +558,9 @@ PaymentIntents use separate charges and transfers (`transfer_group` = order refe
 The sv1 database is shared with saveful-india-web. Every sv1 Savers change is additive: new `savers_*` collections, new
 optional fields, new enum values and new indexes. Nothing existing is renamed, retyped, removed or made required. sv1
 runs with Mongoose `autoIndex: true`, so the indexes below are built by the new build on startup; all are on **new,
-empty collections**, so the build is instant and touches no existing data. To build them ahead of the deploy instead,
-run `scripts/savers/ensure-indexes.ts` (added with V8) against production yourself.
+empty collections**, except `savers_order_line_unique` on the existing `userinventoryitems` (see the V4 row). Build
+them **before** the deploy with `scripts/savers/ensure-indexes.ts` (V8; commands under "sv1 release (V8)" below), so
+the new build starts with nothing left to build.
 
 | Milestone | Collection / change | Indexes |
 |---|---|---|
@@ -575,6 +577,7 @@ run `scripts/savers/ensure-indexes.ts` (added with V8) against production yourse
 | V7 | `savers_savings`: new optional field `gift` (default false; a gift now also writes a row for the purchaser) | none |
 | V7 | `savers_funnel_events` (new; R-RPT-13, user id + type + listing/source only) | `(type, at)`; `(userId, at)`; TTL 400 days on `at` |
 | V7 | `savers_funnel_daily` (new; nightly rollup per Melbourne day and market) | unique `(date, market)` |
+| V8 | `savers_order_states` (account deletion looks rows up by food recipient) | `foodRecipientUserId` (sparse) |
 
 Release: deploy the new build with `SAVERS_ENABLED=false` → check the existing app (recipes, meal plans, My Kitchen,
 perks, notifications, subscriptions) → set the svforb keys → `SAVERS_ENABLED=true`. Rollback: `SAVERS_ENABLED=false`
@@ -609,6 +612,35 @@ the deletion carries on. `APP_DEEP_LINK_PATHS` gains `savers` → `/savers` and 
 receipt email's button now uses `https://backend.saveful.app/api/deeplink/savers-orders`). No backfill: savings rows
 written before V7 have no `gift` field and read as `false`.
 
+**sv1 release (V8).** Exact steps, in this order (svforb first: its Savers build and migrations are already live with
+`SAVERS_ENABLED=false`):
+1. **Indexes (production Mongo, you run it).** Only creates indexes (23: nine new collections plus
+   `savers_order_line_unique` on `userinventoryitems`); skips any that already exist; never drops or changes one; prints
+   collection and index names only, never the URI. Dry run first, then apply:
+   ```bash
+   cd sv1 && npx dotenv -e .env -- npx ts-node --transpile-only scripts/savers/ensure-indexes.ts
+   cd sv1 && npx dotenv -e .env -- npx ts-node --transpile-only scripts/savers/ensure-indexes.ts --apply --production-confirmed
+   ```
+   On a copy of production (restored locally) it took 115 ms for `savers_order_line_unique` and changed no data.
+   There is **no backfill** for sv1 Savers.
+2. **sv1 env** (Railway/host secrets; values never in this file): `SVFORB_INTERNAL_BASE_URL` (svforb public URL incl.
+   `/api/v1`), `SVFORB_KEY_ID=SV1_2026A`, `SVFORB_HMAC_SECRET` (= svforb `INTERNAL_HMAC_KEYS` entry `SV1_2026A`),
+   `SVFORB_EVENTS_KEY_ID=SVFORB_2026A`, `SVFORB_EVENTS_HMAC_SECRET` (= svforb `SV1_HMAC_SECRET`; svforb `SV1_HMAC_KEY_ID`
+   must be `SVFORB_2026A`), `SAVERS_ENABLED=false`, `SAVERS_DISCOVERY_NOTIFICATIONS_ENABLED=false`. Keep the existing
+   OTEL endpoints set (unset endpoints fall back to a hard-coded collector address in `src/instrumentation.ts`).
+3. **Deploy sv1** (`feature/savers` merged to `main`) and run the read-only smoke check:
+   `scripts/savers-smoke-live.sh` (expects Savers routes 404, existing routes 401, health 200, deep links 302).
+   Check the existing app by hand (recipes, meal plans, My Kitchen, perks, notifications, subscriptions).
+4. **Switch on:** `SAVERS_ENABLED=true`, restart sv1, then `SAVERS_EXPECT=on scripts/savers-smoke-live.sh`
+   (Savers routes 401 instead of 404).
+5. **svforb events:** set svforb `SV1_EVENTS_URL=https://backend.saveful.app/api/internal/savers/events` (with
+   `SV1_HMAC_KEY_ID` / `SV1_HMAC_SECRET` from step 2) and restart svforb. Outbox rows queued until then go out now; watch
+   for `SAVERS_EVENTS_AUTH` warnings in sv1 (keys differ) and `DEAD` outbox rows in svforb.
+6. **App:** set the redesign rule `savers` (`minAppVersion`, pilot allow list) via the admin app-config, then OTA /
+   store release of saveful-app. Later, `SAVERS_DISCOVERY_NOTIFICATIONS_ENABLED=true`.
+Rollback: `SAVERS_ENABLED=false` (app-config then stops returning the `savers` rule, so the app hides Savers).
+Load (local, k6 `scripts/load/savers-discover.js`, 50 users): discover p95 17.5 ms with cache, zero 5xx.
+
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
 expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and
@@ -641,3 +673,8 @@ warnings (event batches refused: svforb's `SV1_HMAC_*` and sv1's `SVFORB_EVENTS_
 sv1 (V7): `SAVERS_ANONYMISE_FAILED` errors (an account deletion whose svforb anonymisation could not be queued or gave
 up after all retries: call `POST /internal/savers/consumers/anonymise` for that consumer by hand), failed jobs in
 `savers-account`, `savers funnel rollup failed` errors and a missing `savers_funnel_daily` row for yesterday.
+sv1 (V8): `SAVERS_EVENTS_FAILED_JOBS` errors (event jobs that failed and stayed failed for over 10 minutes; checked every
+5 minutes), `SAVERS_SVFORB_BREAKER_OPEN` errors (sv1 stopped calling svforb for 15 s after 5 failures in 30 s) and
+`SAVERS_EVENT_LAG` warnings (an event handled more than 2 minutes after svforb's `occurredAt`; `lagMs` in the line).
+All sv1 alerts are JSON log lines with an `alert` field; sv1 ships its logs through OpenTelemetry (its console shows
+nothing after startup), so set the alert rules on the OTEL log backend.
