@@ -109,7 +109,8 @@ release before any real data exists; otherwise roll back by turning the flags of
 **Production migration safety (no data loss, nothing else affected).** Every svforb migration from
 `20261213120000_savers_markets_fees_verification` onwards is additive, and `npm run migrations:check` (part of the gate)
 fails the build otherwise. What reaches existing production tables is only: new nullable / defaulted columns
-(`organisations.timezone`, `sites.marketCode`, `org_membership.canBuy/canSell`, `stripe_webhook_events.source`),
+(`organisations.timezone`, `sites.marketCode`, `org_membership.canBuy/canSell`, `stripe_webhook_events.source`;
+S16: `organisations.billingModel` default `PLAN`, `sites.billingCode`, `org_subscriptions.modulesBillingFrom`),
 small indexes on `sites` and `stripe_webhook_events`, new enum values, backfills of the new columns only, and the
 billing webhook unique index swap (new `(source, stripeEventId)` index created before the old one is dropped; billing
 dedupe keeps working for the old and the new build). No column, row or table of Connect, MFC, Consolidated,
@@ -140,6 +141,7 @@ Release steps (expand first, then deploy code):
 | S14a | `20270101090000_savers_recurring_rules`: tables `recurring_listing_rules` (unique `publicId`, `(organisationId, idempotencyKey)`; indexes `(active, generateAt)` for the generator, `(organisationId, siteId)`, `(siteId)`, `(productId)`; FKs to `sites` (cascade) and `products` (set null)) and `recurring_listing_occurrences` (unique `(ruleId, occurrenceDate)` = exactly one listing per rule and day; indexes `(status, collectionEnd)`, `(listingId)`; FKs to the rule (cascade) and `savers_listings` (set null)); enum `RecurringOccurrenceStatus`; `ListingDeclarationKind` gains `RECURRING`. New tables + one enum value; nothing existing changes | see below |
 | S14b | `20270101100000_savers_bulk_site_defaults`: tables `site_savers_defaults` (unique `siteId`, FK `sites` cascade; Savers default window, instructions and hours, kept apart from Connect's `sites.collection*` columns, which are only read) and `savers_bulk_listing_requests` (unique `(organisationId, idempotencyKey)`, index `(createdAt)`); enum `SaversBulkRequestStatus`. New tables only | see below |
 | S14c | `20270101110000_savers_notification_prefs_import_jobs`: tables `business_notification_preferences` (unique `(userId, type)`) and `product_import_jobs` (unique `publicId`, `(organisationId, idempotencyKey)`; index `(status, createdAt)`; for PB1's CSV import); enum `ProductImportStatus`. New tables only, no foreign keys | see below |
+| S16 | `20270102100000_s16_module_billing`: enum `BillingModel`; `organisations.billingModel` (NOT NULL DEFAULT `'PLAN'`, metadata-only), nullable `sites.billingCode` (varchar 40), `site_modules.offFrom` (+ index), `org_subscriptions.modulesBillingFrom`; tables `module_billing_products` (unique `key`, index `organisationId`) and `billing_payment_notices` (unique `(stripeInvoiceId, kind, attempt)`, index `(organisationId, createdAt)`). No foreign keys, no backfill, no existing value changes | see below |
 | S10b | `20261227090000_savers_consumer_order_views`: index `savers_orders (purchaserId, status, collectionStart)` (My Orders) | see below |
 | S10a | `20261226090000_savers_invites_ratings`: `collection_invites` (unique `publicId`, `tokenHash`; indexes `(orderId, status)`, `(status, expiresAt)`, `(acceptedByConsumerId, status)`; FKs to `savers_orders` (cascade) and `consumers` (set null)), `item_ratings` (unique `(orderLineId, consumerId)`; index `(consumerId)`; written from S10b); index `savers_orders (fulfilmentType, status, collectionStart)`; 2 enum types | see below |
 | S9c | `20261225090000_savers_disputes_reconciliation`: `disputes` (unique `providerDisputeId`; indexes `(orderId, status)`, `(status, createdAt)`; FK to `savers_orders`; CHECK amount ≥ 0), `reconciliation_runs` (unique `day`; index `(status, day)`; CHECK counts ≥ 0); `AdminTaskType` gains `DISPUTE_OPENED`; 2 enum types | see below |
@@ -163,6 +165,18 @@ DROP TYPE "StripeWebhookSource", "SaversActivationStatus", "PaymentProviderKey",
 DELETE FROM _prisma_migrations WHERE migration_name = '20261216090000_savers_activation_payments';
 ```
 Deploy the previous svforb build **before** running it (the S4 billing webhook code filters on `source`).
+
+S16 rollback (only if no organisation has opted in: `SELECT count(*) FROM organisations WHERE "billingModel" = 'MODULES'`
+must be 0; deploy the PB2 build first). Otherwise keep the schema and roll back the build only (see S16 above):
+```sql
+DROP TABLE billing_payment_notices, module_billing_products;
+ALTER TABLE org_subscriptions DROP COLUMN "modulesBillingFrom";
+ALTER TABLE site_modules DROP COLUMN "offFrom";
+ALTER TABLE sites DROP COLUMN "billingCode";
+ALTER TABLE organisations DROP COLUMN "billingModel";
+DROP TYPE "BillingModel";
+DELETE FROM _prisma_migrations WHERE migration_name = '20270102100000_s16_module_billing';
+```
 
 S5 rollback (run before S4's; deploy the S4 build first):
 ```sql
@@ -302,6 +316,22 @@ DELETE FROM _prisma_migrations WHERE migration_name IN ('20270101090000_savers_r
   cancel/refund, issues + propose/resolve, flags + review); 404 while `SAVERS_ENABLED=false`. Market setting changes are
   new rows only (effective from tomorrow or later), so a release never changes a live rate by itself. No new jobs or
   environment variables.
+- **S16 (module billing), what changes in production:** one additive migration `20270102100000_s16_module_billing`:
+  enum `BillingModel`; `organisations.billingModel` NOT NULL DEFAULT `'PLAN'` (metadata-only on PostgreSQL 11+, no
+  table rewrite, every existing org reads PLAN); nullable `sites.billingCode` VARCHAR(40), `site_modules.offFrom`,
+  `org_subscriptions.modulesBillingFrom`; new tables `module_billing_products`, `billing_payment_notices`; indexes on
+  the new columns only. The old build ignores all of it. **PLAN organisations are unchanged**: no job or route touches
+  them, except that a failed subscription payment now emails + pushes the org admins once per Stripe attempt ("Your
+  Saveful payment didn't go through…") and a payment after a failure sends "Payment received, thanks" — this is live
+  for every plan org on deploy (client Q3; DRAFT copy). PAST_DUE access is unchanged. New routes (404 while
+  `SAVERS_ENABLED=false`): `POST /billing/modules/switch`, `PUT /admin/sites/:siteId/billing-code`,
+  `POST /admin/organisations/:orgId/billing/modules-switch`, `GET /admin/billing/past-due`. Jobs: none new — the
+  existing 5-minute `listing.sweep` applies due switch-offs (DB only) and the hourly
+  `listing.donation_outcome_sweep` reconciles MODULES orgs with Stripe (never charges). Stripe: the existing billing
+  webhook must send `invoice.payment_failed`, `invoice.paid`/`invoice.payment_succeeded`,
+  `customer.subscription.updated`, `subscription_schedule.released|completed|canceled` (all already handled). No new
+  environment variables. Rollback: redeploy the previous build; MODULES orgs keep their Stripe items and are billed
+  correctly by Stripe, but switches no longer resync items until S16 is back (avoid opt-ins right before a rollback).
 - S13 adds `GET /savers/statements`, `GET /savers/statements/:id/export.csv` (business JWT) and
   `GET /internal/analytics/savers/{kpis,sales-series,order-outcomes,by-market,businesses,purchasers,export.csv}`
   (HMAC, client `INDIA_WEB`); all 404 while `SAVERS_ENABLED=false`. No new environment variables: saveful-india-web
@@ -543,3 +573,6 @@ lag, many occurrences SKIPPED with a `SAVERS_*` reason for one rule, `Savers …
 `Bulk listing: draft … not removed` errors (S14).
 `Product import … stopped` / `Product import sweep failed` errors, `product_import_jobs` rows RUNNING for more than 15
 minutes, and p95 of `GET /savers/insights/*/export.csv` / `payments/export.csv` above 5 s (PB1).
+`Module billing reconcile failed for org=…` / `Module billing sync skipped` / `Could not release opt-in schedule`
+errors, `Module switch-off sweep failed`, `Billing PAYMENT_FAILED … no active admin to tell` warnings, and a growing
+`GET /admin/billing/past-due` list (S16).

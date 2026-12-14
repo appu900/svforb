@@ -20,6 +20,8 @@ device/browser and build number. Any fail blocks release. Scenarios E1–E20 (TE
 7. Insights B17–B23 numbers equal svforb fixture/report; payments statuses; donation banner.
 8. Issues B24: reply, accept refund. Push for every SAVERS_* type opens the right screen.
 9. View-only enterprise user: no write buttons anywhere.
+10. Billing (S16): a failed subscription payment (Stripe test card `4000 0000 0000 0341`) → one push "Your payment didn't go
+   through" + email per attempt, opens billing; paying it → "Payment received, thanks". Opt-in preview/confirm from billing.
 
 ## Consumer app (saveful-app) — iOS + Android
 1. Flag off: app unchanged (Hack/Tips tab). Flag on: Feed · Make · Savers · Track · Nutrition; Feed home matches C01
@@ -42,6 +44,10 @@ device/browser and build number. Any fail blocks release. Scenarios E1–E20 (TE
 3. Browser workflows: activation, list food, collections board, issues.
 4. D07 switch Savers off at a site → its listings hidden immediately; fee preview from next month.
 5. Admin: D05 market change with reason (history + audit), D06 prices/modules, orders search/refund, issues triage.
+6. Module billing (S16, Stripe test mode): org on a plan is unchanged until it confirms; confirm → plan runs to the 1st;
+   (use a test clock) on the 1st one invoice, one line per site "<Site> · <Module> · <code>", D06 fixture = $882;
+   switch MFC on mid-month → prorated invoice now; off → "until 1 <month>", no credit, gone next invoice; back on before
+   the 1st → no charge. Admin sets a billing code (audited); `GET /admin/billing/past-due` lists a failed org.
 
 ## Admin analytics (saveful-india-web)
 1. D04 Savers tab KPIs equal svforb analytics for the same period/market; per-currency rows; CSV.

@@ -483,6 +483,24 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
   SUPER_ADMIN or ENTERPRISE_ADMIN (sites limited to reach); write: SUPER_ADMIN only. Non-enterprise org → 403.
 - `POST /billing/modules/switch` `{ confirm: boolean }` (org admin / enterprise SUPER_ADMIN, S16) → `confirm:false`:
   `{ currentMonthlyMinor, newMonthlyMinor, lines[] }` preview; `confirm:true`: `{ billingModel: "MODULES", nextInvoiceOn }`.
+- **S16 details (as built).** Both confirm values return 200 with the same body; `type: "PREVIEW"|"SWITCHED"`:
+  `{ type, billingModel, startsOn, nextInvoiceOn (= startsOn, "YYYY-MM-DD", 1st of next month, org timezone), currency,
+  currentPlan: { name, currency, amountMinor, interval: "month"|"year" }, currentMonthlyMinor, newMonthlyMinor
+  (= monthlyFeeMinor), sites[] (= lines[]): { siteId, name, billingCode, priceKey, monthlyFeeMinor, modules: { MFC,
+  CONNECT, SAVERS } }, monthlyFeeMinor, complete }`. Amounts are ex. tax; Stripe adds GST as for plans. The plan keeps
+  running until `startsOn`; the first module invoice credits the unused part of the plan period. Errors: 403 (not org
+  admin / Enterprise Super Admin; `SAVERS_VIEW_ONLY` for Enterprise Admins); 409 `SAVERS_ALREADY_MODULE_BILLING`; 409
+  `SAVERS_MODULE_BILLING_UNAVAILABLE` with `details.reason` = `NO_SUBSCRIPTION` | `NOT_CARD_BILLED` (enterprise
+  contract invoiced offline) | `TRIALING` | `PAST_DUE` | `NOT_ACTIVE` | `CURRENCY_MISMATCH` | `PRICES_INCOMPLETE`.
+  Once on MODULES, plan routes (`POST /billing/trial|checkout|change-plan|preview-change`, cancel pending change) return
+  409 `{ error: "MODULE_BILLING_ACTIVE" }`; entitlements (`GET` subscription/entitlements) add `billingModel` and, for
+  MODULES, `modules: ["MFC","CONNECT"]` and `maxSites: null` (site switches decide).
+- **Under MODULES:** a paid module (MFC/CONNECT) switched **on** (or a dearer price, e.g. MFC → MFC+Connect) is on at
+  once and `PUT` returns `chargedNowMinor` (prorated rest of the month, invoiced now; 0 when nothing was charged).
+  Switched **off**: the site keeps it until the 1st of next month (`sites[].offFrom.{MFC|CONNECT}` = ISO instant,
+  `modules.X` stays true until then), no refund or credit, gone from next month's invoice. Switching it back on before
+  then clears `offFrom` and charges nothing. An organisation-level MFC/CONNECT off does the same for every site. PLAN
+  organisations behave exactly as before (switches apply at once, no `offFrom`, no `chargedNowMinor`).
 
 ### B.9 Business notification preferences
 - `GET/PUT /savers/notification-preferences` `{ types: { SAVERS_NEW_ORDER: "PUSH"|"EMAIL"|"BOTH"|"OFF", … } }`
@@ -787,6 +805,14 @@ Multi-currency: totals are returned **per currency**; never summed across curren
 - `GET /admin/savers/markets` · `GET /admin/savers/markets/:code` · `POST /admin/savers/markets/:code/settings`
   `{ …settings, effectiveFrom, reason }` (D05; reason required; audit) · `GET /admin/savers/markets/:code/history`
 - `PUT /admin/sites/:siteId/billing-code` `{ billingCode (≤40, null clears), reason }` · `POST /admin/organisations/:orgId/billing/modules-switch` `{ reason }` · `GET /admin/billing/past-due` → `rows[{orgId, orgName, amountMinor, currency, since, attempts}]` (S16)
+  - **S16 details (additive).** Platform admins only; 404 while `SAVERS_ENABLED=false`. `reason` 3–500 characters
+    (else 400 `SAVERS_REASON_REQUIRED`). Billing code: trimmed, ≤ 40 printable characters, `""`/`null` clears; audited
+    (area MODULES, `site.billing_code_set`); the site's invoice line name follows (no charge); response
+    `{ siteId, organisationId, billingCode }`; 404 unknown site. Business users have no write route for it (the shared
+    site create/update DTOs do not accept it). Admin modules-switch takes an optional `confirm` (default **true**;
+    `false` previews) and returns the B.8 switch body; audit `billing.modules_opt_in` with `via: "ADMIN"` and the reason.
+    Past-due rows also carry `billingModel`, `plan`, `stripeInvoiceId`; `since` = first failure on that invoice (ISO);
+    `attempts` = Stripe's attempt count; `pagination { page, pageSize (default 25, ≤ 100), total, totalPages }`.
 - `GET/PUT /admin/organisations/:orgId/modules` (D06 switches) · `GET/POST /admin/organisations/:orgId/prices`
   `{ items: [{ priceKey: MFC|CONNECT|MFC_CONNECT|SELL_MORE, siteId?, amountMinor }], saversCommissionBpsOverride?,
   sellMoreAgreement?: { monthlyFeeMinor, creditAgainstCommission, commissionBps, onboardingFeeMinor },
@@ -914,7 +940,8 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 `SAVERS_CODE_LOCKED` (429), `SAVERS_RECEIPT_ACK_NOT_REQUIRED` (409), `SAVERS_CANCEL_TOO_LATE`, `SAVERS_INVITE_INVALID`, `SAVERS_INVITE_EXPIRED`,
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
-`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
+`SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_MODULE_BILLING_UNAVAILABLE` (409, S16, `details.reason`),
+`SAVERS_ALREADY_MODULE_BILLING` (409, S16), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403).
 
 ## J. Socket (svforb `/savers` namespace)
 Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits
