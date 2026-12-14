@@ -1,0 +1,149 @@
+{
+  "response200": {
+    "period": "ALL",
+    "savers": {
+      "moneySavedMinor": 7500,
+      "retailValueMinor": 12000,
+      "spentMinor": 4500,
+      "purchases": 4,
+      "currency": "AUD",
+      "weekly": [
+        {
+          "weekStart": "2026-09-28",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-10-05",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-10-12",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-10-19",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-10-26",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-11-02",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-11-09",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-11-16",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-11-23",
+          "moneySavedMinor": 1500,
+          "purchases": 1
+        },
+        {
+          "weekStart": "2026-11-30",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        },
+        {
+          "weekStart": "2026-12-07",
+          "moneySavedMinor": 4000,
+          "purchases": 2
+        },
+        {
+          "weekStart": "2026-12-14",
+          "moneySavedMinor": 0,
+          "purchases": 0
+        }
+      ],
+      "byKind": {
+        "bags": 4,
+        "items": 8
+      },
+      "recent": [
+        {
+          "orderId": "ord_s1",
+          "collectedAt": "2026-12-12T11:49:32.075Z",
+          "siteName": null,
+          "gift": false,
+          "moneySavedMinor": 2000,
+          "retailValueMinor": 3200,
+          "spentMinor": 1200,
+          "currency": "AUD",
+          "bags": 1,
+          "items": 2,
+          "status": "ACTIVE"
+        },
+        {
+          "orderId": "ord_g1",
+          "collectedAt": "2026-12-11T11:49:32.075Z",
+          "siteName": null,
+          "gift": false,
+          "moneySavedMinor": 2000,
+          "retailValueMinor": 3200,
+          "spentMinor": 1200,
+          "currency": "AUD",
+          "bags": 1,
+          "items": 2,
+          "status": "ACTIVE"
+        },
+        {
+          "orderId": "ord_s2",
+          "collectedAt": "2026-11-24T11:49:32.075Z",
+          "siteName": null,
+          "gift": false,
+          "moneySavedMinor": 1500,
+          "retailValueMinor": 2400,
+          "spentMinor": 900,
+          "currency": "AUD",
+          "bags": 1,
+          "items": 2,
+          "status": "REDUCED"
+        },
+        {
+          "orderId": "ord_s3",
+          "collectedAt": "2026-05-28T11:49:32.075Z",
+          "siteName": null,
+          "gift": false,
+          "moneySavedMinor": 0,
+          "retailValueMinor": 0,
+          "spentMinor": 0,
+          "currency": "AUD",
+          "bags": 1,
+          "items": 2,
+          "status": "REVERSED"
+        },
+        {
+          "orderId": "ord_s4",
+          "collectedAt": "2025-08-01T11:49:32.075Z",
+          "siteName": null,
+          "gift": false,
+          "moneySavedMinor": 2000,
+          "retailValueMinor": 3200,
+          "spentMinor": 1200,
+          "currency": "AUD",
+          "bags": 1,
+          "items": 2,
+          "status": "ACTIVE"
+        }
+      ]
+    },
+    "cooking": {
+      "potentialSavedMinor": 4321,
+      "meals": 3
+    }
+  }
+}

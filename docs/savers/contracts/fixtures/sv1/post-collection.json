@@ -23,12 +23,12 @@
     "currency": "AUD",
     "kitchenAdded": [
       {
-        "inventoryItemId": "6b1fd447acf05bd24d0157ae",
+        "inventoryItemId": "6b1fd7cbacf05bd24d019aea",
         "name": "Bakery Bag",
         "note": "Saver Bag – check contents"
       },
       {
-        "inventoryItemId": "6b1fd447acf05bd24d0157af",
+        "inventoryItemId": "6b1fd7cbacf05bd24d019aeb",
         "name": "Sourdough loaf",
         "note": null
       }

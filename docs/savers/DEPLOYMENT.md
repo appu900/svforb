@@ -572,6 +572,9 @@ run `scripts/savers/ensure-indexes.ts` (added with V8) against production yourse
 | V4 | `savers_savings` (new; one row per collected order for the person who got the food) | unique `(userId, orderId)`; `(userId, collectedAt -1)`; `orderId` |
 | V4 | `savers_order_states`: new optional fields `foodRecipientUserId`, `receiptAckRequired`, `receiptAcknowledgedAt`, `kitchenAddedAt` | none |
 | V4 | **existing** `userinventoryitems`: new enum value `source: "savers"`; new optional fields `saversOrderId`, `saversLineId`, `saversNote` | `savers_order_line_unique`: unique `(userId, saversOrderId, saversLineId)`, partial `{ saversOrderId: { $exists: true } }`. No existing document has `saversOrderId`, so the index holds no existing document and builds in moments, but it is built on an existing, large collection: autoIndex does it on startup, or run `ensure-indexes.ts` first |
+| V7 | `savers_savings`: new optional field `gift` (default false; a gift now also writes a row for the purchaser) | none |
+| V7 | `savers_funnel_events` (new; R-RPT-13, user id + type + listing/source only) | `(type, at)`; `(userId, at)`; TTL 400 days on `at` |
+| V7 | `savers_funnel_daily` (new; nightly rollup per Melbourne day and market) | unique `(date, market)` |
 
 Release: deploy the new build with `SAVERS_ENABLED=false` → check the existing app (recipes, meal plans, My Kitchen,
 perks, notifications, subscriptions) → set the svforb keys → `SAVERS_ENABLED=true`. Rollback: `SAVERS_ENABLED=false`
@@ -593,6 +596,18 @@ lunch/dinner runs) and Redis keys `savers:notif:listing:{listingId}` (set, 48 h)
 (counter, 48 h). Switch on separately, after Savers itself works: `SAVERS_DISCOVERY_NOTIFICATIONS_ENABLED=true` (read on
 every run; set it back to `false` to stop all discovery pushes at once, including runs already queued). Each run logs
 one line `savers discovery run` with `listingId`, `slot`, `outcome`, counts and `ms`.
+
+**V7 My Savings, funnel, account deletion.** New BullMQ queues `savers-funnel` (job scheduler `savers-funnel-daily`,
+02:15 Australia/Melbourne: rebuilds yesterday and the day before in `savers_funnel_daily`; does nothing while
+`SAVERS_ENABLED=false`) and `savers-account` (anonymise retries, job id `savers-anon-{userId}`, 15 attempts from 1 min,
+exponential: about three weeks). Redis keys `savers:funnel:{userId}:{type}:{listingId|-}` (5 min, view de-duplication).
+**Existing code changed:** `AuthService.deleteAccount` now calls the Savers hook after the sessions are deleted and before
+the user is: it removes the user's `savers_preferences/locations/favourites/savings/funnel_events`, deletes their
+`savers_deliveries` rows, nulls their id in `savers_order_states`, then calls svforb
+`POST /internal/savers/consumers/anonymise`; if svforb fails (or `SAVERS_ENABLED=false`) the retry job does it later and
+the deletion carries on. `APP_DEEP_LINK_PATHS` gains `savers` → `/savers` and `savers-orders` → `/savers/orders` (the
+receipt email's button now uses `https://backend.saveful.app/api/deeplink/savers-orders`). No backfill: savings rows
+written before V7 have no `gift` field and read as `false`.
 
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
@@ -623,3 +638,6 @@ warnings (event batches refused: svforb's `SV1_HMAC_*` and sv1's `SVFORB_EVENTS_
 `SAVERS_EVENT_FAILED` errors (an event failed 5 times: `savers_event_receipts` row `FAILED`, see its `error`),
 `SAVERS_EVENTS_STUCK` warnings (the recovery sweep re-queued PENDING events: Redis lost jobs) and 503
 `SAVERS_UPSTREAM_UNAVAILABLE` rate on `/api/savers/*` (svforb down or sv1's circuit breaker open).
+sv1 (V7): `SAVERS_ANONYMISE_FAILED` errors (an account deletion whose svforb anonymisation could not be queued or gave
+up after all retries: call `POST /internal/savers/consumers/anonymise` for that consumer by hand), failed jobs in
+`savers-account`, `savers funnel rollup failed` errors and a missing `savers_funnel_daily` row for yesterday.
