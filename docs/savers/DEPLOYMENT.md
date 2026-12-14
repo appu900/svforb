@@ -569,10 +569,24 @@ run `scripts/savers/ensure-indexes.ts` (added with V8) against production yourse
 | V3 | `savers_order_states` (new; what sv1 learnt about each order from events) | unique `orderId`; `(purchaserUserId, createdAt -1)` |
 | V3 | `savers_deliveries` (new; one row per push/email sent, so nobody is notified twice) | unique `key`; TTL 60 days on `createdAt` |
 | V3 | existing email queue: new job types `savers-receipt`, `savers-recall` (additive enum values; the old build never receives them) | none |
+| V4 | `savers_savings` (new; one row per collected order for the person who got the food) | unique `(userId, orderId)`; `(userId, collectedAt -1)`; `orderId` |
+| V4 | `savers_order_states`: new optional fields `foodRecipientUserId`, `receiptAckRequired`, `receiptAcknowledgedAt`, `kitchenAddedAt` | none |
+| V4 | **existing** `userinventoryitems`: new enum value `source: "savers"`; new optional fields `saversOrderId`, `saversLineId`, `saversNote` | `savers_order_line_unique`: unique `(userId, saversOrderId, saversLineId)`, partial `{ saversOrderId: { $exists: true } }`. No existing document has `saversOrderId`, so the index holds no existing document and builds in moments, but it is built on an existing, large collection: autoIndex does it on startup, or run `ensure-indexes.ts` first |
 
 Release: deploy the new build with `SAVERS_ENABLED=false` → check the existing app (recipes, meal plans, My Kitchen,
 perks, notifications, subscriptions) → set the svforb keys → `SAVERS_ENABLED=true`. Rollback: `SAVERS_ENABLED=false`
 (the new collections can stay; the old build ignores them).
+
+**Rolling back the build after V4 (not just the flag):** the pre-V4 build cannot save a My Kitchen item with
+`source: "savers"` (Mongoose validates the whole document on save), so discarding or consuming such an item would fail
+for those users. Prefer the flag. If the build must go back, first run, yourself, against production (dry run, then
+apply; idempotent; sets those items to `source: "manual"` and keeps the `savers*` fields):
+```bash
+cd sv1 && npx dotenv -e .env -- npx ts-node --transpile-only scripts/savers/rollback-inventory-source.ts
+cd sv1 && npx dotenv -e .env -- npx ts-node --transpile-only scripts/savers/rollback-inventory-source.ts --apply --production-confirmed
+```
+saveful-india-web (reads `userinventoryitems`): unaffected; `savers` items count in its totals and appear in its
+source breakdown only once it adds the value to its own enum.
 
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
