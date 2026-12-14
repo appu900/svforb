@@ -7,6 +7,7 @@ import { ModuleAccessService } from './modules/module-access.service';
 import { ModuleSwitchService } from './modules/module-switch.service';
 import { SiteModuleGuard } from './modules/requires-site-module';
 import { SiteResolverRegistry } from './modules/site-resolver.registry';
+import { SaversClock } from '../savers/savers-clock';
 
 /**
  * Shared marketplace foundations (brief §35): markets/settings, fee engine, verification (S1),
@@ -23,6 +24,8 @@ import { SiteResolverRegistry } from './modules/site-resolver.registry';
     ModuleSwitchService,
     SiteResolverRegistry,
     SiteModuleGuard,
+    // S16: switch-off dates and access read "now" from the same overridable clock as Savers.
+    SaversClock,
   ],
   exports: [
     MarketSettingsService,

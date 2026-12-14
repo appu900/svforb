@@ -39,8 +39,10 @@ export class AdminOrgModulesController {
   ) {
     const reason = dto.reason?.trim();
     if (!reason) throw reasonRequired();
-    await this.switches.apply(orgId, { org: dto.org, sites: dto.sites }, await this.policy.actor(req), reason);
-    return this.view.modulesView(orgId);
+    const result = await this.switches.apply(orgId, { org: dto.org, sites: dto.sites }, await this.policy.actor(req), reason);
+    const view = await this.view.modulesView(orgId);
+    // S16: under module billing, what was invoiced now for modules switched on.
+    return result.billingModel === 'MODULES' ? { ...view, chargedNowMinor: result.chargedNowMinor ?? 0 } : view;
   }
 
   @Get('prices')

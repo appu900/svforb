@@ -49,6 +49,10 @@ export const SAVERS_ERROR = {
   ISSUE_NOT_ACTIONABLE: 'SAVERS_ISSUE_NOT_ACTIONABLE',
   ENTERPRISE_ONLY: 'SAVERS_ENTERPRISE_ONLY',
   MULTI_SITE_ONLY: 'SAVERS_MULTI_SITE_ONLY',
+  /** S16: the organisation cannot move to module billing yet (details.reason says why). */
+  MODULE_BILLING_UNAVAILABLE: 'SAVERS_MODULE_BILLING_UNAVAILABLE',
+  /** S16: already on module billing. */
+  ALREADY_MODULE_BILLING: 'SAVERS_ALREADY_MODULE_BILLING',
 } as const;
 
 export type SaversErrorCode = (typeof SAVERS_ERROR)[keyof typeof SAVERS_ERROR];
@@ -346,4 +350,32 @@ export function enterpriseOnly(details?: Record<string, unknown>): SaversExcepti
 /** D03 sites tab: only for organisations with more than one site (CONTRACT §I, 403). */
 export function multiSiteOnly(): SaversException {
   return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.MULTI_SITE_ONLY, 'The sites view is for businesses with more than one site.');
+}
+
+/** S16: why module billing cannot start (details.reason). */
+export type ModuleBillingBlock =
+  | 'NO_SUBSCRIPTION'
+  | 'NOT_CARD_BILLED'
+  | 'TRIALING'
+  | 'PAST_DUE'
+  | 'NOT_ACTIVE'
+  | 'CURRENCY_MISMATCH'
+  | 'PRICES_INCOMPLETE';
+
+const MODULE_BILLING_BLOCK_MESSAGE: Record<ModuleBillingBlock, string> = {
+  NO_SUBSCRIPTION: 'Your organisation has no Saveful subscription to move to module billing.',
+  NOT_CARD_BILLED: 'Your organisation is billed by invoice. Saveful will move you to module billing.',
+  TRIALING: 'You can move to module billing once your free trial has ended.',
+  PAST_DUE: 'Please settle your last payment before moving to module billing.',
+  NOT_ACTIVE: 'Your subscription is not active.',
+  CURRENCY_MISMATCH: 'Module prices for your organisation are in a different currency from your subscription.',
+  PRICES_INCOMPLETE: 'Module prices for your organisation have not been set yet. Saveful will set them up.',
+};
+
+export function moduleBillingUnavailable(reason: ModuleBillingBlock): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.MODULE_BILLING_UNAVAILABLE, MODULE_BILLING_BLOCK_MESSAGE[reason], { reason });
+}
+
+export function alreadyModuleBilling(): SaversException {
+  return new SaversException(HttpStatus.CONFLICT, SAVERS_ERROR.ALREADY_MODULE_BILLING, 'Your organisation is already billed per site and module.');
 }

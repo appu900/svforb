@@ -364,6 +364,8 @@ model PlanFeature {
 
 model Organisation {
   id                 Int        @id @default(autoincrement())
+  /// S16: PLAN = billed by its plan (everyone today); MODULES = opted in to per-site module billing.
+  billingModel       BillingModel @default(PLAN)
   name               String
   organizationType   OrgType
   region             Region?
@@ -471,6 +473,10 @@ model OrgSubscription {
   pendingChangeEffectiveAt DateTime?
   stripeScheduleId         String?
 
+  /// S16: module billing starts at this instant (1st of the month after opt-in, org timezone). Until then the
+  /// plan items stay on the subscription and module items wait in the schedule's next phase.
+  modulesBillingFrom DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -572,6 +578,8 @@ model Site {
   name             String?
   /// The Enterprise's own internal site code, unique within the Enterprise
   siteCode         String?
+  /// S16: Saveful-set code printed on this site's module invoice lines (free text, ≤ 40).
+  billingCode      String?  @db.VarChar(40)
   address          String
   postcode         String?
   contactName      String
@@ -2900,6 +2908,12 @@ enum ModuleBillingKind {
   ORG_MONTHLY
 }
 
+/// S16: how an organisation is billed. Opt-in only: PLAN orgs are never touched by module billing.
+enum BillingModel {
+  PLAN
+  MODULES
+}
+
 enum ModulePriceKey {
   MFC
   CONNECT
@@ -2940,11 +2954,15 @@ model SiteModule {
   site            Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
   module          ModuleKey
   enabled         Boolean
+  /// S16 (MODULES orgs): a paid module switched off mid-month stays on until this instant (1st of next month,
+  /// org timezone), then the sweep sets enabled = false. Access treats offFrom ≤ now as off.
+  offFrom         DateTime? @db.Timestamptz(3)
   updatedByUserId Int?
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
 
   @@unique([siteId, module])
+  @@index([offFrom])
   @@map("site_modules")
 }
 
@@ -4575,4 +4593,36 @@ model ProductImportJob {
   @@unique([organisationId, idempotencyKey])
   @@index([status, createdAt])
   @@map("product_import_jobs")
+}
+
+/// S16: one Stripe product per (site, module price) so each invoice line reads "<Site> · <Module> · <code>".
+/// key = "site:<siteId>:<priceKey>" or "org:<orgId>:SELL_MORE".
+model ModuleBillingProduct {
+  id              Int      @id @default(autoincrement())
+  organisationId  Int
+  key             String   @unique
+  stripeProductId String
+  name            String
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([organisationId])
+  @@map("module_billing_products")
+}
+
+/// S16: billing payment notices sent (failed once per invoice attempt; recovered once per invoice). The unique key
+/// makes Stripe's retried webhooks send nothing twice.
+model BillingPaymentNotice {
+  id              Int      @id @default(autoincrement())
+  organisationId  Int
+  stripeInvoiceId String
+  kind            String
+  attempt         Int
+  amountMinor     Int
+  currency        String
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([stripeInvoiceId, kind, attempt])
+  @@index([organisationId, createdAt])
+  @@map("billing_payment_notices")
 }

@@ -232,7 +232,7 @@ describe('S2 module registry and switches (local test DB)', () => {
       const one = await switches.apply(org.id, { sites: [{ siteId: a.id, module: SAVERS, enabled: false }] }, actor, 'closing');
       expect(one.saversSwitchedOffSiteIds).toEqual([a.id]);
       expect(hook).toHaveBeenCalledTimes(1);
-      expect(hook.mock.calls[0][1]).toEqual({ organisationId: org.id, siteIds: [a.id], actor, reason: 'closing' });
+      expect(hook.mock.calls[0][1]).toEqual({ organisationId: org.id, siteIds: [a.id], actor, reason: 'closing', afterCommit: expect.any(Array) });
 
       hook.mockClear();
       const all = await switches.apply(org.id, { org: { SAVERS: false } }, actor);

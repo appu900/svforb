@@ -1,16 +1,30 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ModuleKey, ModuleScope, PlatformRole } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service';
 import { isPlanModule } from '../../subscriptions/subscription.constants';
+import { SaversClock } from '../../savers/savers-clock';
+
+/** S16: a site switch is on when enabled and not past its scheduled switch-off (`offFrom`). */
+export function siteSwitchOn(row: { enabled: boolean; offFrom?: Date | null } | null | undefined, now: Date): boolean {
+  if (!row) return true;
+  if (!row.enabled) return false;
+  return !(row.offFrom && row.offFrom.getTime() <= now.getTime());
+}
 
 export interface OrgModuleState {
   organisationId: number;
   /** Org-level state in effect (switch ∧ plan for MFC/CONNECT ∧ def active). */
   org: Record<ModuleKey, boolean>;
   /** Site switches; true = not off. */
-  sites: { siteId: number; name: string | null; modules: Record<ModuleKey, boolean> }[];
+  sites: {
+    siteId: number;
+    name: string | null;
+    modules: Record<ModuleKey, boolean>;
+    /** S16: paid modules switched off mid-month, still on until this instant (ISO). */
+    offFrom: Partial<Record<ModuleKey, string>>;
+  }[];
 }
 
 /**
@@ -26,6 +40,7 @@ export class ModuleAccessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly subscriptions: SubscriptionAccessService,
+    @Optional() private readonly clock: SaversClock = new SaversClock(),
   ) {}
 
   async isEffective(siteId: number, module: ModuleKey): Promise<boolean> {
@@ -51,7 +66,7 @@ export class ModuleAccessService {
     const orgOn = orgRow ? orgRow.enabled : planModule;
     if (!orgOn) return false;
     if (def.scope === ModuleScope.ORG) return true;
-    return siteRow ? siteRow.enabled : true;
+    return siteSwitchOn(siteRow, this.clock.now());
   }
 
   /**
@@ -85,16 +100,19 @@ export class ModuleAccessService {
     }
 
     const orgScoped = new Set(defs.filter((d) => d.scope === ModuleScope.ORG).map((d) => d.key));
+    const now = this.clock.now();
     return {
       organisationId,
       org,
       sites: sites.map((site) => {
         const modules = {} as Record<ModuleKey, boolean>;
+        const offFrom: Partial<Record<ModuleKey, string>> = {};
         for (const key of Object.values(ModuleKey)) {
           const row = siteRows.find((r) => r.siteId === site.id && r.module === key);
-          modules[key] = orgScoped.has(key) ? true : row ? row.enabled : true;
+          modules[key] = orgScoped.has(key) ? true : siteSwitchOn(row, now);
+          if (modules[key] && row?.offFrom && !orgScoped.has(key)) offFrom[key] = row.offFrom.toISOString();
         }
-        return { siteId: site.id, name: site.name ?? site.organisationName ?? null, modules };
+        return { siteId: site.id, name: site.name ?? site.organisationName ?? null, modules, offFrom };
       }),
     };
   }

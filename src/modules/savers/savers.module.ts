@@ -29,6 +29,10 @@ import { Module } from '@nestjs/common';
 import { EnterpriseScopeService } from '../enterprise/services/enterprise-scope.service';
 import { MarketplaceCoreModule } from '../marketplace-core/marketplace-core.module';
 import { AdminOrgModulesController } from './modules-admin/admin-org-modules.controller';
+import { AdminModuleBillingController, ModuleBillingController } from './modules-admin/module-billing.controller';
+import { ModuleBillingService } from './modules-admin/module-billing.service';
+import { SaversModuleOffHandler } from './listings/savers-module-off.handler';
+import { BillingModule } from '../billing/billing.module';
 import { ModulePricesService } from './modules-admin/module-prices.service';
 import { ModulesCallerPolicy } from './modules-admin/modules-caller';
 import { ModulesViewService } from './modules-admin/modules-view.service';
@@ -118,6 +122,8 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     FoodListingModule,
     // S13 follow-up: the hourly sweep repairs Make Food Count claim events (MfcClaimHookService.sweepCollected).
     MfcModule,
+    // S16: module billing reuses the org's Stripe subscription (StripeService, BillingService).
+    BillingModule,
     // S8c socket handshake: same secret AuthModule signs tokens with.
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -135,6 +141,9 @@ import { SaversAnalyticsService } from './insights/analytics.service';
   controllers: [
     SaversModulesController,
     AdminOrgModulesController,
+    // S16: module billing (opt-in, billing codes, past-due)
+    ModuleBillingController,
+    AdminModuleBillingController,
     SaversProductsController,
     SaversTaxonomyController,
     SaversActivationController,
@@ -166,6 +175,9 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     ModulesCallerPolicy,
     ModulesViewService,
     ModulePricesService,
+    ModuleBillingService,
+    // R-MOD-04: Savers switched off at a site → its listings paused (MODULE_OFF) in the switch transaction.
+    SaversModuleOffHandler,
     ProductAccessPolicy,
     ProductsService,
     TaxonomyService,

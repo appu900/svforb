@@ -1,7 +1,15 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditArea, ModuleKey, ModuleScope, Prisma } from '@prisma/client';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { AuditArea, BillingModel, ModuleKey, ModuleScope, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { forbiddenSite } from '../../savers/savers.errors';
+import { SaversClock } from '../../savers/savers-clock';
+import { MarketSettingsService } from '../markets/market-settings.service';
+import { firstDayOfNextMonth } from './fee-preview';
+
+/** Paid per site under module billing (S16). SAVERS is commission only; SELL_MORE is not billed yet. */
+export const PAID_SITE_MODULES: readonly ModuleKey[] = [ModuleKey.MFC, ModuleKey.CONNECT];
+/** Used when an organisation has no timezone (AU is the launch market). Same as the Savers fallback. */
+const FALLBACK_TIMEZONE = 'Australia/Melbourne';
 
 export interface ModuleSwitchActor {
   userId: number | null;
@@ -22,25 +30,49 @@ export interface AppliedSwitch {
   module: ModuleKey;
   before: boolean | null;
   after: boolean;
+  /** S16 (MODULES orgs): a paid module switched off stays on until this instant (1st of next month, ISO). */
+  offFrom?: string | null;
+  /** S16: a scheduled switch-off was cancelled (already paid this month, so nothing is charged again). */
+  cancelledSwitchOff?: boolean;
 }
 
 export interface ModuleSwitchResult {
   applied: AppliedSwitch[];
+  /** S16: how the organisation is billed (MODULES: paid switch-offs wait for the 1st). */
+  billingModel?: BillingModel;
+  /** S16 (MODULES): amount invoiced now for modules switched on (prorated rest of the month), minor units. */
+  chargedNowMinor?: number;
   /** Sites where Savers was in effect before and is not now (R-MOD-04 hook ran for these). */
   saversSwitchedOffSiteIds: number[];
 }
+
+/** S16: runs after the switch transaction commits (module billing sync). Never fails the switch. */
+export type AfterModuleSwitchHandler = (
+  organisationId: number,
+  result: ModuleSwitchResult,
+) => Promise<{ chargedNowMinor?: number } | void>;
 
 /** Runs inside the switch transaction when Savers stops being in effect at sites (R-MOD-04). */
 export interface SaversSwitchedOffHandler {
   onSaversSwitchedOff(
     tx: Prisma.TransactionClient,
-    event: { organisationId: number; siteIds: number[]; actor: ModuleSwitchActor; reason: string | null },
+    event: {
+      organisationId: number;
+      siteIds: number[];
+      actor: ModuleSwitchActor;
+      reason: string | null;
+      /** Effects to run after the switch transaction commits (sockets, queues). */
+      afterCommit: (() => void | Promise<void>)[];
+    },
   ): Promise<void>;
 }
 
 export const MODULE_AUDIT_ACTION = {
   ORG_SWITCHED: 'module.org_switched',
   SITE_SWITCHED: 'module.site_switched',
+  /** S16: a paid module switched off for the 1st of next month (MODULES orgs). */
+  SITE_SWITCH_OFF_SCHEDULED: 'module.site_switch_off_scheduled',
+  SITE_SWITCH_OFF_CANCELLED: 'module.site_switch_off_cancelled',
 } as const;
 
 /**
@@ -53,8 +85,18 @@ export const MODULE_AUDIT_ACTION = {
 export class ModuleSwitchService {
   private readonly logger = new Logger(ModuleSwitchService.name);
   private readonly saversOffHandlers: SaversSwitchedOffHandler[] = [];
+  private readonly afterHandlers: AfterModuleSwitchHandler[] = [];
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly markets?: MarketSettingsService,
+    @Optional() private readonly clock: SaversClock = new SaversClock(),
+  ) {}
+
+  /** S16 registers module billing here; it runs after commit and its errors are logged, never thrown. */
+  registerAfterSwitchHandler(handler: AfterModuleSwitchHandler): void {
+    this.afterHandlers.push(handler);
+  }
 
   /** S5 registers the listing pauser here (LIVE/SCHEDULED → PAUSED, reason MODULE_OFF). */
   registerSaversSwitchedOffHandler(handler: SaversSwitchedOffHandler): void {
@@ -73,10 +115,18 @@ export class ModuleSwitchService {
     );
     const siteChanges = changes.sites ?? [];
     const why = reason?.trim() || null;
+    const now = this.clock.now();
+    const afterCommit: (() => void | Promise<void>)[] = [];
 
-    return this.prisma.$transaction(async (tx) => {
-      const org = await tx.organisation.findUnique({ where: { id: organisationId }, select: { id: true } });
+    const result: ModuleSwitchResult = await this.prisma.$transaction(async (tx) => {
+      const org = await tx.organisation.findUnique({
+        where: { id: organisationId },
+        select: { id: true, billingModel: true },
+      });
       if (!org) throw new NotFoundException('Organisation not found');
+      const modulesBilling = org.billingModel === BillingModel.MODULES;
+      // S16: a paid module switched off under module billing stays on (already paid) until the 1st of next month.
+      const offFromAt = modulesBilling ? await this.nextMonthStart(organisationId, now) : null;
 
       const defs = new Map((await tx.productModuleDef.findMany()).map((d) => [d.key, d]));
       for (const [module] of orgChanges) this.assertModule(defs, module);
@@ -109,6 +159,33 @@ export class ModuleSwitchService {
         const existing = await tx.orgModule.findUnique({
           where: { organisationId_module: { organisationId, module } },
         });
+        if (offFromAt && PAID_SITE_MODULES.includes(module)) {
+          // Module billing: the organisation switch fans out to every site, so each site keeps what it paid for.
+          const orgOn = existing ? existing.enabled : false;
+          if (!enabled) {
+            if (!orgOn) continue;
+            for (const site of sites) {
+              await this.siteSwitch(tx, organisationId, actor, why, now, offFromAt, applied, siteById, {
+                siteId: site.id,
+                module,
+                enabled: false,
+              });
+            }
+            continue;
+          }
+          if (orgOn) {
+            // Already on: cancel any pending switch-offs.
+            for (const site of sites) {
+              await this.siteSwitch(tx, organisationId, actor, why, now, offFromAt, applied, siteById, {
+                siteId: site.id,
+                module,
+                enabled: true,
+                onlyCancel: true,
+              });
+            }
+            continue;
+          }
+        }
         await tx.orgModule.upsert({
           where: { organisationId_module: { organisationId, module } },
           create: { organisationId, module, enabled, updatedByUserId: actor.userId },
@@ -131,6 +208,10 @@ export class ModuleSwitchService {
       }
 
       for (const c of siteChanges) {
+        if (offFromAt && PAID_SITE_MODULES.includes(c.module)) {
+          await this.siteSwitch(tx, organisationId, actor, why, now, offFromAt, applied, siteById, c);
+          continue;
+        }
         const existing = await tx.siteModule.findUnique({
           where: { siteId_module: { siteId: c.siteId, module: c.module } },
         });
@@ -169,13 +250,149 @@ export class ModuleSwitchService {
             siteIds: saversSwitchedOffSiteIds,
             actor,
             reason: why,
+            afterCommit,
           });
         }
         this.logger.log(`Savers switched off org=${organisationId} sites=${saversSwitchedOffSiteIds.join(',')}`);
       }
 
-      return { applied, saversSwitchedOffSiteIds };
+      return { applied, saversSwitchedOffSiteIds, billingModel: org.billingModel };
     });
+
+    for (const effect of afterCommit) {
+      try {
+        await effect();
+      } catch (err) {
+        this.logger.warn(`Module switch after-commit effect failed for org=${organisationId}: ${(err as Error).message}`);
+      }
+    }
+
+    if (result.applied.length) {
+      for (const handler of this.afterHandlers) {
+        try {
+          const extra = await handler(organisationId, result);
+          if (extra?.chargedNowMinor !== undefined) {
+            result.chargedNowMinor = (result.chargedNowMinor ?? 0) + extra.chargedNowMinor;
+          }
+        } catch (err) {
+          this.logger.error(`After-switch handler failed for org=${organisationId}: ${(err as Error).message}`);
+        }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * One paid-module site switch for a MODULES organisation (S16, client rule Q2):
+   * - off → stays on until `offFromAt` (no refund); the sweep then sets enabled = false.
+   * - on while a switch-off is pending → the switch-off is cancelled (already paid this month).
+   * - on from off → on now (billing charges the rest of the month).
+   */
+  private async siteSwitch(
+    tx: Prisma.TransactionClient,
+    organisationId: number,
+    actor: ModuleSwitchActor,
+    why: string | null,
+    now: Date,
+    offFromAt: Date,
+    applied: AppliedSwitch[],
+    siteById: Map<number, { id: number; name: string | null; organisationName: string }>,
+    c: { siteId: number; module: ModuleKey; enabled: boolean; onlyCancel?: boolean },
+  ): Promise<void> {
+    const existing = await tx.siteModule.findUnique({
+      where: { siteId_module: { siteId: c.siteId, module: c.module } },
+    });
+    const pending = Boolean(existing?.enabled && existing.offFrom && existing.offFrom.getTime() > now.getTime());
+    const onNow = !existing || (existing.enabled && !(existing.offFrom && existing.offFrom.getTime() <= now.getTime()));
+    const site = siteById.get(c.siteId);
+    const label = site?.name ?? site?.organisationName ?? null;
+    const where = { siteId_module: { siteId: c.siteId, module: c.module } };
+
+    if (!c.enabled) {
+      if (!onNow || pending) return; // already off, or already switching off
+      await tx.siteModule.upsert({
+        where,
+        create: { siteId: c.siteId, module: c.module, enabled: true, offFrom: offFromAt, updatedByUserId: actor.userId },
+        update: { enabled: true, offFrom: offFromAt, updatedByUserId: actor.userId },
+      });
+      const offFrom = offFromAt.toISOString();
+      applied.push({ level: 'SITE', siteId: c.siteId, module: c.module, before: true, after: false, offFrom });
+      await this.audit(tx, organisationId, actor, {
+        action: MODULE_AUDIT_ACTION.SITE_SWITCH_OFF_SCHEDULED,
+        entityType: 'Site',
+        entityId: c.siteId,
+        entityLabel: label,
+        module: c.module,
+        before: true,
+        after: false,
+        reason: why,
+        summary: `${c.module} switched off at ${label ?? `site ${c.siteId}`} from ${offFrom.slice(0, 10)} (paid until then)`,
+        offFrom,
+      });
+      return;
+    }
+
+    if (pending) {
+      await tx.siteModule.update({ where, data: { offFrom: null, updatedByUserId: actor.userId } });
+      applied.push({ level: 'SITE', siteId: c.siteId, module: c.module, before: true, after: true, cancelledSwitchOff: true });
+      await this.audit(tx, organisationId, actor, {
+        action: MODULE_AUDIT_ACTION.SITE_SWITCH_OFF_CANCELLED,
+        entityType: 'Site',
+        entityId: c.siteId,
+        entityLabel: label,
+        module: c.module,
+        before: true,
+        after: true,
+        reason: why,
+        summary: `${c.module} switch-off cancelled at ${label ?? `site ${c.siteId}`}`,
+      });
+      return;
+    }
+    if (onNow || c.onlyCancel) return;
+
+    await tx.siteModule.upsert({
+      where,
+      create: { siteId: c.siteId, module: c.module, enabled: true, updatedByUserId: actor.userId },
+      update: { enabled: true, offFrom: null, updatedByUserId: actor.userId },
+    });
+    applied.push({ level: 'SITE', siteId: c.siteId, module: c.module, before: false, after: true });
+    await this.audit(tx, organisationId, actor, {
+      action: MODULE_AUDIT_ACTION.SITE_SWITCHED,
+      entityType: 'Site',
+      entityId: c.siteId,
+      entityLabel: label,
+      module: c.module,
+      before: false,
+      after: true,
+      reason: why,
+      summary: `${c.module} switched on at ${label ?? `site ${c.siteId}`}`,
+    });
+  }
+
+  /** The 1st of next month, local midnight in the organisation's timezone. */
+  async nextMonthStart(organisationId: number, now: Date): Promise<Date> {
+    const tz = (await this.markets?.orgTimezone(organisationId)) ?? FALLBACK_TIMEZONE;
+    return firstDayOfNextMonth(now, tz).at;
+  }
+
+  /**
+   * S16 sweep: switch-offs whose date has come (`offFrom ≤ now`) become enabled = false. Access already treats them
+   * as off; this makes the row say so. Idempotent; a batch at a time.
+   */
+  async applyDueSwitchOffs(limit = 500): Promise<number> {
+    const now = this.clock.now();
+    const due = await this.prisma.siteModule.findMany({
+      where: { enabled: true, offFrom: { lte: now } },
+      select: { id: true },
+      take: limit,
+      orderBy: { offFrom: 'asc' },
+    });
+    if (!due.length) return 0;
+    const res = await this.prisma.siteModule.updateMany({
+      where: { id: { in: due.map((d) => d.id) }, enabled: true, offFrom: { lte: now } },
+      data: { enabled: false },
+    });
+    return res.count;
   }
 
   private assertModule(defs: Map<ModuleKey, { isActive: boolean; scope: ModuleScope }>, module: ModuleKey) {
@@ -216,6 +433,7 @@ export class ModuleSwitchService {
       after: boolean;
       reason: string | null;
       summary: string;
+      offFrom?: string;
     },
   ) {
     return tx.auditLog.create({
@@ -230,7 +448,12 @@ export class ModuleSwitchService {
         entityId: entry.entityId,
         entityLabel: entry.entityLabel,
         previousValue: { module: entry.module, enabled: entry.before },
-        newValue: { module: entry.module, enabled: entry.after, reason: entry.reason },
+        newValue: {
+          module: entry.module,
+          enabled: entry.after,
+          reason: entry.reason,
+          ...(entry.offFrom ? { offFrom: entry.offFrom } : {}),
+        },
         summary: entry.reason ? `${entry.summary} (${entry.reason})` : entry.summary,
         ipAddress: actor.ipAddress ?? null,
         userAgent: actor.userAgent ?? null,

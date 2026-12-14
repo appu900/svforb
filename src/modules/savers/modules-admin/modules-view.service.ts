@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { ModuleKey, ModulePriceKey, OrgType } from '@prisma/client';
+import { BillingModel, ModuleKey, ModulePriceKey, OrgType } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { MarketSettingsService } from '../../marketplace-core/markets/market-settings.service';
 import {
@@ -17,7 +17,7 @@ import { SaversClock } from '../savers-clock';
 const PRICE_KEYS = Object.values(ModulePriceKey);
 type SiteModuleKey = typeof ModuleKey.MFC | typeof ModuleKey.CONNECT | typeof ModuleKey.SAVERS;
 
-/** Until S16 every organisation is billed by its plan; the preview is information only (R-MOD-05). */
+/** Default billing model; S16 adds MODULES (opt-in). */
 export const BILLING_MODEL_PLAN = 'PLAN' as const;
 
 /** Used only when an organisation has no timezone, site timezone or market (AU is the launch market). */
@@ -25,6 +25,9 @@ export const FALLBACK_TIMEZONE = 'Australia/Melbourne';
 
 export interface PreviewContext {
   organisationId: number;
+  billingModel: BillingModel;
+  /** siteId → billing code and pending switch-offs (S16). */
+  siteExtras: Map<number, { billingCode: string | null; offFrom: Partial<Record<ModuleKey, string>> }>;
   scope: PreviewScope;
   timezone: string;
   currency: string;
@@ -35,9 +38,11 @@ export interface PreviewContext {
 export interface SiteLineView {
   siteId: number;
   name: string | null;
-  /** Saveful-set billing code shown on invoice lines (S16). Read-only, null until then. */
+  /** Saveful-set billing code shown on invoice lines (S16). Read-only here. */
   billingCode: string | null;
   modules: Record<SiteModuleKey, boolean>;
+  /** S16 (module billing): paid modules switched off, still on until this instant (ISO). Empty when none. */
+  offFrom: Partial<Record<SiteModuleKey, string>>;
   priceKey: ModulePriceKey | null;
   monthlyFeeMinor: number | null;
 }
@@ -75,11 +80,11 @@ export class ModulesViewService {
   async context(organisationId: number, siteIds: readonly number[] | null = null): Promise<PreviewContext> {
     const org = await this.prisma.organisation.findUnique({
       where: { id: organisationId },
-      select: { id: true, organizationType: true },
+      select: { id: true, organizationType: true, billingModel: true },
     });
     if (!org) throw new NotFoundException('Organisation not found');
 
-    const [scope, tz, state, prices] = await Promise.all([
+    const [scope, tz, state, prices, codes] = await Promise.all([
       this.scopeFor(org.id, org.organizationType),
       this.markets.orgTimezone(org.id),
       this.access.orgState(org.id, siteIds),
@@ -88,12 +93,21 @@ export class ModulesViewService {
         orderBy: { id: 'asc' },
         select: { priceKey: true, siteId: true, amountMinor: true, effectiveFrom: true, currency: true },
       }),
+      this.prisma.site.findMany({
+        where: { organisationId: org.id, ...(siteIds ? { id: { in: [...siteIds] } } : {}) },
+        select: { id: true, billingCode: true },
+      }),
     ]);
+    const codeById = new Map(codes.map((c) => [c.id, c.billingCode]));
 
     const timezone = tz ?? FALLBACK_TIMEZONE;
     const currency = prices.at(-1)?.currency ?? 'AUD';
     return {
       organisationId: org.id,
+      billingModel: org.billingModel,
+      siteExtras: new Map(
+        state.sites.map((s) => [s.siteId, { billingCode: codeById.get(s.siteId) ?? null, offFrom: s.offFrom ?? {} }]),
+      ),
       scope,
       timezone,
       currency,
@@ -120,10 +134,10 @@ export class ModulesViewService {
 
     const prices = {} as Record<ModulePriceKey, number | null>;
     for (const key of PRICE_KEYS) prices[key] = resolveModulePrice(ctx.scope, ctx.input.prices, key, null, from.at);
-    const { sites, sellMore, complete } = this.lines(preview);
+    const { sites, sellMore, complete } = this.lines(preview, ctx);
 
     return {
-      billingModel: BILLING_MODEL_PLAN,
+      billingModel: ctx.billingModel,
       scope: ctx.scope,
       currency: ctx.currency,
       timezone: ctx.timezone,
@@ -158,20 +172,21 @@ export class ModulesViewService {
       timezone: ctx.timezone,
       asOf: at.toISOString(),
       monthlyFeeFrom: from.date,
-      current: this.lines(current),
-      next: this.lines(next),
+      current: this.lines(current, ctx),
+      next: this.lines(next, ctx),
       changeMinor: next.totalMinor - current.totalMinor,
     };
   }
 
-  private lines(p: MonthlyFeePreview): FeeLinesView {
+  private lines(p: MonthlyFeePreview, ctx: PreviewContext): FeeLinesView {
     return {
       pricesAsOf: p.pricesAsOf.toISOString(),
       sites: p.sites.map((s) => ({
         siteId: s.siteId,
         name: s.name,
-        billingCode: null,
+        billingCode: ctx.siteExtras.get(s.siteId)?.billingCode ?? null,
         modules: s.modules,
+        offFrom: pickSiteModules(ctx.siteExtras.get(s.siteId)?.offFrom ?? {}),
         priceKey: s.priceKey,
         monthlyFeeMinor: s.monthlyFeeMinor,
       })),
@@ -180,4 +195,10 @@ export class ModulesViewService {
       complete: p.complete,
     };
   }
+}
+
+function pickSiteModules(offFrom: Partial<Record<ModuleKey, string>>): Partial<Record<SiteModuleKey, string>> {
+  const out: Partial<Record<SiteModuleKey, string>> = {};
+  for (const k of [ModuleKey.MFC, ModuleKey.CONNECT, ModuleKey.SAVERS] as const) if (offFrom[k]) out[k] = offFrom[k];
+  return out;
 }

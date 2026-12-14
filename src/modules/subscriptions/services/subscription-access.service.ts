@@ -1,5 +1,5 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { BillingCycle, BillingModule, PlanScope, SubscriptionStatus } from '@prisma/client';
+import { BillingCycle, BillingModel, BillingModule, PlanScope, SubscriptionStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import {
@@ -57,6 +57,11 @@ export interface Entitlements {
   pendingPlanDisplayName: string | null;
   pendingBillingCycle: BillingCycle | null;
   pendingChangeEffectiveAt: Date | null;
+  /**
+   * S16: PLAN (default) = billed by the plan above; MODULES = opted in to per-site module billing, where MFC and
+   * Connect are switched per site (site switches decide; the plan's module and site limit no longer apply).
+   */
+  billingModel?: BillingModel;
 }
 
 const UNLIMITED_FREE: Omit<Entitlements, 'billingRequired' | 'entitled'> = {
@@ -126,9 +131,10 @@ export class SubscriptionAccessService {
       }),
       this.prisma.organisation.findUnique({
         where: { id: caller.orgId },
-        select: { freeTrialUsedAt: true },
+        select: { freeTrialUsedAt: true, billingModel: true },
       }),
     ]);
+    const modulesBilling = org?.billingModel === BillingModel.MODULES;
 
     const freeTrialAvailable = !org?.freeTrialUsedAt;
 
@@ -155,10 +161,11 @@ export class SubscriptionAccessService {
       planDisplayName: sub.plan.displayName,
       planModule: sub.plan.module,
       planScope: sub.plan.scope,
-      modules: entitled ? expandModules(sub.plan.module) : [],
+      // S16: under module billing both plan modules are available; per-site switches decide where they are on.
+      modules: entitled ? (modulesBilling ? [...PLAN_MODULES] : expandModules(sub.plan.module)) : [],
       billingCycle: sub.billingCycle,
       quantity: sub.quantity,
-      maxSites: sub.plan.maxSites,
+      maxSites: modulesBilling ? null : sub.plan.maxSites,
       maxUserPerSite: sub.plan.maxUserPerSite,
       features: sub.plan.planFeatures.map((f) => f.key),
       trialEndsAt: sub.trialEndsAt,
@@ -170,6 +177,7 @@ export class SubscriptionAccessService {
       pendingPlanDisplayName: sub.pendingPlan?.displayName ?? null,
       pendingBillingCycle: sub.pendingBillingCycle,
       pendingChangeEffectiveAt: sub.pendingChangeEffectiveAt,
+      billingModel: org?.billingModel ?? BillingModel.PLAN,
     };
   }
 

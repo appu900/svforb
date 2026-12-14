@@ -108,3 +108,98 @@ export class FeePreviewQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/, { message: 'asOf must be an ISO date or date-time' })
   asOf?: string;
 }
+
+// ─── S16: module billing ─────────────────────────────────────────────────────
+
+/** POST /billing/modules/switch. `confirm` false (default) returns a preview; true switches from the 1st. */
+export class SaversModuleBillingSwitchDto {
+  @ApiPropertyOptional({ default: false, description: 'false = preview only; true = move to module billing' })
+  @IsOptional()
+  @IsBoolean()
+  confirm?: boolean;
+}
+
+/** POST /admin/organisations/:orgId/billing/modules-switch: on request of the organisation. */
+export class SaversAdminModuleBillingSwitchDto {
+  @ApiProperty({ minLength: 3, maxLength: 500 }) @IsString() @MaxLength(500) reason!: string;
+
+  @ApiPropertyOptional({ default: true, description: 'false = preview only' })
+  @IsOptional()
+  @IsBoolean()
+  confirm?: boolean;
+}
+
+/** PUT /admin/sites/:siteId/billing-code. Empty or null clears it. */
+export class SaversBillingCodeDto {
+  @ApiProperty({ nullable: true, maxLength: 40, example: 'CC-4410', type: String })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  billingCode!: string | null;
+
+  @ApiProperty({ minLength: 3, maxLength: 500 }) @IsString() @MaxLength(500) reason!: string;
+}
+
+export class SaversBillingSiteLineDto {
+  @ApiProperty() siteId!: number;
+  @ApiProperty({ nullable: true, type: String }) name!: string | null;
+  @ApiProperty({ nullable: true, type: String }) billingCode!: string | null;
+  @ApiProperty({ enum: ModulePriceKey, nullable: true }) priceKey!: ModulePriceKey | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'Monthly fee from the 1st, minor units; null = no price set' })
+  monthlyFeeMinor!: number | null;
+  @ApiProperty({ example: { MFC: true, CONNECT: true, SAVERS: true } }) modules!: Record<string, boolean>;
+}
+
+export class SaversCurrentPlanDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ example: 'AUD' }) currency!: string;
+  @ApiProperty({ description: 'Plan amount per interval, minor units' }) amountMinor!: number;
+  @ApiProperty({ example: 'month' }) interval!: string;
+}
+
+export class SaversModuleBillingSwitchResponseDto {
+  @ApiProperty({ enum: ['PREVIEW', 'SWITCHED'] }) type!: 'PREVIEW' | 'SWITCHED';
+  @ApiProperty({ enum: ['PLAN', 'MODULES'] }) billingModel!: string;
+  @ApiProperty({ example: '2027-02-01', description: 'Module billing starts (org timezone); the plan runs until then' })
+  startsOn!: string;
+  @ApiProperty({ example: 'AUD' }) currency!: string;
+  @ApiProperty({ type: SaversCurrentPlanDto }) currentPlan!: SaversCurrentPlanDto;
+  @ApiProperty({ type: [SaversBillingSiteLineDto] }) sites!: SaversBillingSiteLineDto[];
+  @ApiProperty({ description: 'Monthly module fee from startsOn, minor units (ex. tax)' }) monthlyFeeMinor!: number;
+  @ApiProperty({ description: 'false when a line has no price yet; confirm is then refused' }) complete!: boolean;
+}
+
+export class SaversBillingCodeResponseDto {
+  @ApiProperty() siteId!: number;
+  @ApiProperty() organisationId!: number;
+  @ApiProperty({ nullable: true, type: String }) billingCode!: string | null;
+}
+
+export class SaversPastDueRowDto {
+  @ApiProperty() orgId!: number;
+  @ApiProperty() orgName!: string;
+  @ApiProperty({ enum: ['PLAN', 'MODULES'] }) billingModel!: string;
+  @ApiProperty() plan!: string;
+  @ApiProperty({ nullable: true, type: String }) stripeInvoiceId!: string | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'Amount of the failed invoice, minor units' }) amountMinor!: number | null;
+  @ApiProperty({ nullable: true, type: String }) currency!: string | null;
+  @ApiProperty({ description: 'First failure on that invoice (ISO)' }) since!: string;
+  @ApiProperty({ description: 'Payment attempts so far' }) attempts!: number;
+}
+
+export class SaversPastDuePaginationDto {
+  @ApiProperty() page!: number;
+  @ApiProperty() pageSize!: number;
+  @ApiProperty() total!: number;
+  @ApiProperty() totalPages!: number;
+}
+
+export class SaversPastDueResponseDto {
+  @ApiProperty({ type: [SaversPastDueRowDto] }) rows!: SaversPastDueRowDto[];
+  @ApiProperty({ type: SaversPastDuePaginationDto }) pagination!: SaversPastDuePaginationDto;
+}
+
+export class SaversPastDueQueryDto {
+  @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000) page?: number;
+  @ApiPropertyOptional({ default: 25, maximum: 100 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+}

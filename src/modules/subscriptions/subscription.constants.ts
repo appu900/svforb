@@ -80,6 +80,8 @@ export const BILLING_ERROR = {
   MODULE_REQUIRED: 'MODULE_REQUIRED',
   /// /billing/trial was called for a plan sold without a free trial (Make Food Count)
   TRIAL_NOT_OFFERED: 'TRIAL_NOT_OFFERED',
+  /// S16: the org is on module billing; plan checkout / trial / change-plan do not apply
+  MODULE_BILLING_ACTIVE: 'MODULE_BILLING_ACTIVE',
 } as const;
 
 /**

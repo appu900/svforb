@@ -49,6 +49,13 @@ services:
       - ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
       - -c
       - fsync=off
+      # The data dir is a RAM tmpfs: keep WAL small so heavy TRUNCATE churn in the e2e suite cannot fill it.
+      - -c
+      - full_page_writes=off
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - checkpoint_timeout=30s
     ports:
       - "5433:5432"
     tmpfs:

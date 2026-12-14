@@ -18,6 +18,7 @@ import {
 import { MarketSettingsService } from '../../src/modules/marketplace-core/markets/market-settings.service';
 import { fakeFeeMinor } from '../../src/modules/payments/fake-payment.provider';
 import { RefundService } from '../../src/modules/savers/refunds/refund.service';
+import { ModuleSwitchService } from '../../src/modules/marketplace-core/modules/module-switch.service';
 import { createOrganisation, createSite, createUser, truncateSavers, truncateTables } from '../utils/db';
 import { recordFixture } from './utils/contract-fixtures';
 import { internalHeaders } from './utils/internal-sign';
@@ -191,5 +192,43 @@ describe('S9b store closure over HTTP (local test DB)', () => {
     expect((await close().expect(200)).body).toEqual({ refundedOrders: 0, pausedListings: 1 });
     expect(await listing(today)).toMatchObject({ status: 'PAUSED', pausedReason: 'STORE_CLOSED' });
     expect(await listing(scheduled)).toMatchObject({ status: 'PAUSED', pausedReason: 'ADMIN_SUSPENDED' });
+  });
+  describe('S15 mandatory scenarios (TESTING §4)', () => {
+    it('E9: store closure with 3 paid orders → 3 refunds, fee share charged to the business, listings paused', async () => {
+      const orders = [await paidOrder(today), await paidOrder(today, OTHER), await paidOrder(today, BUYER, 2)];
+      const res = await close();
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ refundedOrders: 3 });
+      for (const o of orders) {
+        expect((await t.prisma.saversOrder.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('CANCELLED_BY_BUSINESS');
+      }
+      expect(t.payoutsQueue.refunds).toHaveLength(3);
+      expect(await listing(today)).toMatchObject({ status: 'PAUSED', pausedReason: 'STORE_CLOSED' });
+    });
+
+    it('E19: Savers switched OFF at a site with live listings and paid orders → listings hidden, orders intact', async () => {
+      const paid = await paidOrder(today);
+      await t.prisma.orgModule.upsert({
+        where: { organisationId_module: { organisationId: orgId, module: 'SAVERS' } },
+        create: { organisationId: orgId, module: 'SAVERS', enabled: true },
+        update: { enabled: true },
+      });
+      await t.app.get(ModuleSwitchService).apply(
+        orgId,
+        { sites: [{ siteId, module: 'SAVERS', enabled: false }] },
+        { userId: null, name: 'E19', email: 'e19@example.test' },
+        'E19 scenario',
+      );
+      const l = await listing(today);
+      expect(l.status).toBe('PAUSED');
+      expect(l.pausedReason).toBe('MODULE_OFF');
+      const order = await t.prisma.saversOrder.findUniqueOrThrow({ where: { id: paid.id } });
+      expect(order.status).toBe(paid.status); // still paid and collectable
+      expect(order.refundedMinor ?? 0).toBe(0);
+      // Hidden from buyers: a new checkout on it is refused.
+      const body = { siteRef: `site_${siteId}`, lines: [{ listingId: today, quantity: 1 }], fulfilmentType: 'SELF_COLLECT', termsAccepted: true, saveCard: false, expectedTotalMinor: 600 };
+      const res = await internal('POST', '/api/v1/internal/savers/checkout', body, OTHER, randomUUID());
+      expect(res.status).toBeGreaterThanOrEqual(400);
+    });
   });
 });

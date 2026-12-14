@@ -35,7 +35,9 @@ export class SaversModulesController {
   @ApiResponse({ status: 404, description: 'SAVERS_FORBIDDEN_SITE: site of another organisation' })
   async put(@Req() req: SaversRequest, @Body() dto: UpdateModulesDto) {
     const { organisationId } = await this.policy.forWrite(req.user);
-    await this.switches.apply(organisationId, { org: dto.org, sites: dto.sites }, await this.policy.actor(req));
-    return this.view.modulesView(organisationId);
+    const result = await this.switches.apply(organisationId, { org: dto.org, sites: dto.sites }, await this.policy.actor(req));
+    const view = await this.view.modulesView(organisationId);
+    // S16: under module billing, what was invoiced now for modules switched on.
+    return result.billingModel === 'MODULES' ? { ...view, chargedNowMinor: result.chargedNowMinor ?? 0 } : view;
   }
 }
