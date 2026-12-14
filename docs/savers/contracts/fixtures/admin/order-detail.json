@@ -1,0 +1,75 @@
+{
+  "response200": {
+    "orderId": "<orderId>",
+    "reference": "SV-000004",
+    "shortRef": "#0004",
+    "status": "CANCELLED_BY_ADMIN",
+    "organisationId": 1,
+    "organisationName": "The Coffee Co.",
+    "siteId": 1,
+    "siteName": "Melbourne",
+    "currency": "AUD",
+    "grossMinor": 1200,
+    "refundedMinor": 1200,
+    "refundState": "FULL",
+    "payoutState": "NOT_DUE",
+    "issueState": "NONE",
+    "fulfilmentType": "SELF_COLLECT",
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "createdAt": "2026-12-14T00:22:04.478Z",
+    "cancelledAt": "2026-11-30T00:00:00.000Z",
+    "collectedAt": null,
+    "noShowAt": null,
+    "lines": [
+      {
+        "name": "Bakery Bag",
+        "kind": "BAG",
+        "quantity": 2,
+        "unitPriceMinor": 600,
+        "referencePriceMinor": 1800
+      }
+    ],
+    "refunds": [
+      {
+        "id": 1,
+        "amountMinor": 1200,
+        "status": "PENDING",
+        "reason": "ADMIN",
+        "businessCaused": false,
+        "createdAt": "2026-12-14T00:22:04.506Z"
+      }
+    ],
+    "timeline": [
+      {
+        "type": "CANCELLED",
+        "actorType": "ADMIN",
+        "at": "2026-12-14T00:22:04.501Z",
+        "data": {
+          "by": "ADMIN",
+          "reason": "Confirmed with the business"
+        }
+      },
+      {
+        "type": "REFUND_REQUESTED",
+        "actorType": "ADMIN",
+        "at": "2026-12-14T00:22:04.508Z",
+        "data": {
+          "reason": "ADMIN",
+          "refundId": 1,
+          "amountMinor": 1200,
+          "businessCaused": false
+        }
+      }
+    ],
+    "outbox": [
+      {
+        "id": "7f889604-abe5-42b9-b194-c0eff9481b6f",
+        "type": "savers.order.cancelled",
+        "status": "PENDING",
+        "attempts": 0,
+        "lastError": null
+      }
+    ]
+  }
+}

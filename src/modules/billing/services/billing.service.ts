@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   BillingCycle,
+  BillingModel,
   OrgRole,
   Region,
   SubscriptionPlan,
@@ -66,6 +67,7 @@ export class BillingService {
    */
   async startFreeTrial(caller: Jwtpayload, dto: StartTrialDto) {
     const org = await this.assertBillableOrgAdmin(caller);
+    this.assertPlanBilling(org);
 
     if (org.freeTrialUsedAt) {
       throw new ConflictException(
@@ -107,6 +109,7 @@ export class BillingService {
 
   async createCheckoutSession(caller: Jwtpayload, dto: CreateCheckoutSessionDto) {
     const org = await this.assertBillableOrgAdmin(caller);
+    this.assertPlanBilling(org);
     const plan = await this.assertPurchasablePlan(dto.planId, caller);
 
     // Without this an org with a live plan would end up with a second Stripe
@@ -197,6 +200,7 @@ export class BillingService {
    */
   async changePlan(caller: Jwtpayload, dto: ChangePlanDto) {
     const org = await this.assertBillableOrgAdmin(caller);
+    this.assertPlanBilling(org);
     const sub = await this.requireStripeSubscription(org.id);
     const newPlan = await this.assertPurchasablePlan(dto.planId, caller);
 
@@ -240,6 +244,7 @@ export class BillingService {
   /** What the org would be charged today if it confirmed the change. */
   async previewPlanChange(caller: Jwtpayload, dto: ChangePlanDto) {
     const org = await this.assertBillableOrgAdmin(caller);
+    this.assertPlanBilling(org);
     const sub = await this.requireStripeSubscription(org.id);
     const newPlan = await this.assertPurchasablePlan(dto.planId, caller);
 
@@ -442,6 +447,7 @@ export class BillingService {
   /** Drops a scheduled downgrade so the org stays on its current plan. */
   async cancelPendingPlanChange(caller: Jwtpayload) {
     const org = await this.assertBillableOrgAdmin(caller);
+    this.assertPlanBilling(org);
 
     const sub = await this.prisma.orgSubscription.findUnique({
       where: { organisationId: org.id },
@@ -857,6 +863,16 @@ export class BillingService {
    */
   async syncSiteQuantity(orgId: number): Promise<void> {
     try {
+      const model = await this.prisma.organisation.findUnique({
+        where: { id: orgId },
+        select: { billingModel: true },
+      });
+      if (model?.billingModel === BillingModel.MODULES) {
+        // S16: a site added or removed changes the module items, not a plan quantity.
+        if (this.moduleBillingSync) await this.moduleBillingSync(orgId);
+        return;
+      }
+
       const sub = await this.prisma.orgSubscription.findUnique({
         where: { organisationId: orgId },
         include: { plan: { select: { isPerSite: true, name: true } } },
@@ -1095,6 +1111,31 @@ export class BillingService {
     }
 
     return { ...sub, stripeSubscriptionId: sub.stripeSubscriptionId };
+  }
+
+  /** S16: plan checkout, trials and plan changes do not apply once an organisation is on module billing. */
+  private assertPlanBilling(org: { billingModel?: BillingModel | null }) {
+    if (org.billingModel === BillingModel.MODULES) {
+      throw new ConflictException({
+        statusCode: HttpStatus.CONFLICT,
+        error: BILLING_ERROR.MODULE_BILLING_ACTIVE,
+        message: 'Your organisation is billed per site and module. Change modules in Modules instead.',
+      });
+    }
+  }
+
+  // ─── S16 hooks: module billing lives in the Savers module and registers here ───
+
+  private moduleBillingSync: ((orgId: number) => Promise<void>) | null = null;
+
+  /** S16: module billing registers its sync, called instead of the plan quantity sync for MODULES orgs. */
+  registerModuleBillingSync(fn: (orgId: number) => Promise<void>): void {
+    this.moduleBillingSync = fn;
+  }
+
+  /** S16: releases the plan change schedule (if any) before an organisation moves to module billing. */
+  async releasePlanSchedule(orgId: number, scheduleId: string | null): Promise<void> {
+    await this.releaseSchedule(orgId, scheduleId);
   }
 
   private async assertBillableOrgAdmin(caller: Jwtpayload) {

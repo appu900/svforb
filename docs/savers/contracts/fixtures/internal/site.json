@@ -1,0 +1,48 @@
+{
+  "response200": {
+    "siteRef": "site_1",
+    "name": "South Yarra",
+    "businessName": "Local Bakery",
+    "businessType": "BAKERY",
+    "address": "123 Toorak Rd, South Yarra VIC 3141",
+    "postcode": "3141",
+    "lat": -37.8396,
+    "lng": 144.9924,
+    "siteTimezone": "Australia/Melbourne",
+    "distanceMeters": 0,
+    "offers": {
+      "rows": [
+        {
+          "id": "cmxmj2vfc000cntrfmpq1k7ly",
+          "siteRef": "site_1",
+          "siteName": "South Yarra",
+          "businessName": "Local Bakery",
+          "businessType": "BAKERY",
+          "kind": "BAG",
+          "name": "Bakery Bag",
+          "imageUrl": null,
+          "categoryKey": "BAKERY",
+          "foodType": "READY_TO_EAT",
+          "referencePriceMinor": 1800,
+          "saverPriceMinor": 600,
+          "savingMinor": 1200,
+          "savingPct": 67,
+          "currency": "AUD",
+          "remaining": 3,
+          "collectionStart": "2026-11-30T04:00:00.000Z",
+          "collectionEnd": "2026-11-30T06:00:00.000Z",
+          "siteTimezone": "Australia/Melbourne",
+          "lat": -37.8356,
+          "lng": 144.9924,
+          "distanceMeters": 444
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "pageSize": 25,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  }
+}

@@ -68,6 +68,31 @@ export class EmailQueueService {
     await this.mailer.sendCollectionProblem(payload);
   }
 
+  /**
+   * Saveful Savers monthly statement (S13, R-PAY-07) with its CSV attached. Sent now: the statement job retries a
+   * failed send on its next hourly run, so a Redis worker is not needed.
+   */
+  async sendSaversStatement(payload: {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+    attachment: { filename: string; content: string };
+  }): Promise<void> {
+    await this.mailer.sendMail({
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.text,
+      html: payload.html,
+      attachments: [{ filename: payload.attachment.filename, content: payload.attachment.content, contentType: 'text/csv; charset=utf-8' }],
+    });
+  }
+
+  /** S14c: a Savers business notification for users who chose EMAIL or BOTH (CONTRACT B.9). */
+  async sendSaversNotification(payload: { to: string; subject: string; text: string; html: string }): Promise<void> {
+    await this.mailer.sendMail({ to: payload.to, subject: payload.subject, text: payload.text, html: payload.html });
+  }
+
   async sendModuleRequest(
     payload: Parameters<MailerService['sendModuleRequest']>[0],
   ): Promise<void> {

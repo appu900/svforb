@@ -137,7 +137,8 @@ async function main() {
       const claims = new ClaimsService(
         px, stub(), stub(), scope, stub(),
         { getLiveDriversForSite: async () => [] } as any,
-        new MfcClaimHookService());
+        new MfcClaimHookService(),
+        { onClaimCollected: async () => undefined } as any);
 
       // ─── Fixtures ─────────────────────────────────────────────────────────
       section('Fixtures');

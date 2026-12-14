@@ -1,0 +1,40 @@
+import { Module } from '@nestjs/common';
+import { FeeService } from './fees/fee.service';
+import { MarketSettingsService } from './markets/market-settings.service';
+import { ABN_LOOKUP_PROVIDER, NoAbnLookupProvider } from './verification/abn-lookup.provider';
+import { VerificationService } from './verification/verification.service';
+import { ModuleAccessService } from './modules/module-access.service';
+import { ModuleSwitchService } from './modules/module-switch.service';
+import { SiteModuleGuard } from './modules/requires-site-module';
+import { SiteResolverRegistry } from './modules/site-resolver.registry';
+import { SaversClock } from '../savers/savers-clock';
+
+/**
+ * Shared marketplace foundations (brief §35): markets/settings, fee engine, verification (S1),
+ * module registry and switches (S2). No routes; Savers modules import this.
+ * PrismaModule, RedisModule and SubscriptionsModule are global.
+ */
+@Module({
+  providers: [
+    MarketSettingsService,
+    FeeService,
+    VerificationService,
+    { provide: ABN_LOOKUP_PROVIDER, useClass: NoAbnLookupProvider },
+    ModuleAccessService,
+    ModuleSwitchService,
+    SiteResolverRegistry,
+    SiteModuleGuard,
+    // S16: switch-off dates and access read "now" from the same overridable clock as Savers.
+    SaversClock,
+  ],
+  exports: [
+    MarketSettingsService,
+    FeeService,
+    VerificationService,
+    ModuleAccessService,
+    ModuleSwitchService,
+    SiteResolverRegistry,
+    SiteModuleGuard,
+  ],
+})
+export class MarketplaceCoreModule {}

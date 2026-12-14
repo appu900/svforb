@@ -1,0 +1,12 @@
+{
+  "request": {
+    "reason": "sv1 outage fixed"
+  },
+  "response200": {
+    "id": "849f438c-41da-47fa-93cf-c2a9b5ba5638",
+    "type": "savers.listing.published",
+    "status": "PENDING",
+    "attempts": 0,
+    "lastError": null
+  }
+}

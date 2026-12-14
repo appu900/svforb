@@ -1,0 +1,26 @@
+{
+  "response200Pending": {
+    "orderId": "cmxmj2kny000dntrf8w1ctbb0",
+    "reference": "SV-W798VV",
+    "status": "PENDING_PAYMENT",
+    "failureReason": null
+  },
+  "response200Paid": {
+    "orderId": "cmxmj2kny000dntrf8w1ctbb0",
+    "reference": "SV-W798VV",
+    "status": "AWAITING_COLLECTION",
+    "failureReason": null
+  },
+  "response200Expired": {
+    "orderId": "cmxmj2ktb000jntrfekh419we",
+    "reference": "SV-DBEYJC",
+    "status": "PAYMENT_FAILED",
+    "failureReason": "EXPIRED"
+  },
+  "response200Failed": {
+    "orderId": "cmxmj2kvv000mntrf6a7yind4",
+    "reference": "SV-NV6T66",
+    "status": "PAYMENT_FAILED",
+    "failureReason": "DECLINED"
+  }
+}

@@ -32,6 +32,11 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
       { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       'bearer',
     )
+    // Savers S6: /internal/* (sv1, india-web). The signature alone is not enough: see the X-Saveful-* headers on each route.
+    .addApiKey(
+      { type: 'apiKey', in: 'header', name: 'X-Saveful-Signature', description: 'HMAC-SHA256 request signature (ARCHITECTURE §4)' },
+      'internal-hmac',
+    )
     .addTag('Auth', 'Registration, login, password reset, email verification')
     .addTag('Enterprise · Structure', 'Groups, Clusters and Territories — three independent dimensions')
     .addTag('Enterprise · Users', 'Members, invitations, roles and scopes')

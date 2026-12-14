@@ -1,15 +1,16 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { BillingCycle, BillingModule, PlanScope, SubscriptionStatus } from '@prisma/client';
+import { BillingCycle, BillingModel, BillingModule, PlanScope, SubscriptionStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import {
-  ALL_MODULES,
   BILLING_ERROR,
   ENTITLING_STATUSES,
   expandModules,
   FeatureKey,
   isFreeForever,
   MODULE_DISPLAY_NAME,
+  PLAN_MODULES,
+  PlanModule,
   ProductModule,
   requiresBilling,
 } from '../subscription.constants';
@@ -30,7 +31,7 @@ export interface Entitlements {
    * Modules the org may use right now. Empty unless entitled. Orgs that are
    * never billed get every module; their own access rules still apply.
    */
-  modules: ProductModule[];
+  modules: PlanModule[];
   billingCycle: BillingCycle | null;
   /** Billed site count for per-site plans */
   quantity: number | null;
@@ -56,6 +57,11 @@ export interface Entitlements {
   pendingPlanDisplayName: string | null;
   pendingBillingCycle: BillingCycle | null;
   pendingChangeEffectiveAt: Date | null;
+  /**
+   * S16: PLAN (default) = billed by the plan above; MODULES = opted in to per-site module billing, where MFC and
+   * Connect are switched per site (site switches decide; the plan's module and site limit no longer apply).
+   */
+  billingModel?: BillingModel;
 }
 
 const UNLIMITED_FREE: Omit<Entitlements, 'billingRequired' | 'entitled'> = {
@@ -65,7 +71,8 @@ const UNLIMITED_FREE: Omit<Entitlements, 'billingRequired' | 'entitled'> = {
   planDisplayName: null,
   planModule: null,
   planScope: null,
-  modules: [...ALL_MODULES],
+  // Plan modules only: Savers / Sell More are switched per org and site, not granted by a plan.
+  modules: [...PLAN_MODULES],
   billingCycle: null,
   quantity: null,
   maxSites: null,
@@ -124,9 +131,10 @@ export class SubscriptionAccessService {
       }),
       this.prisma.organisation.findUnique({
         where: { id: caller.orgId },
-        select: { freeTrialUsedAt: true },
+        select: { freeTrialUsedAt: true, billingModel: true },
       }),
     ]);
+    const modulesBilling = org?.billingModel === BillingModel.MODULES;
 
     const freeTrialAvailable = !org?.freeTrialUsedAt;
 
@@ -153,10 +161,11 @@ export class SubscriptionAccessService {
       planDisplayName: sub.plan.displayName,
       planModule: sub.plan.module,
       planScope: sub.plan.scope,
-      modules: entitled ? expandModules(sub.plan.module) : [],
+      // S16: under module billing both plan modules are available; per-site switches decide where they are on.
+      modules: entitled ? (modulesBilling ? [...PLAN_MODULES] : expandModules(sub.plan.module)) : [],
       billingCycle: sub.billingCycle,
       quantity: sub.quantity,
-      maxSites: sub.plan.maxSites,
+      maxSites: modulesBilling ? null : sub.plan.maxSites,
       maxUserPerSite: sub.plan.maxUserPerSite,
       features: sub.plan.planFeatures.map((f) => f.key),
       trialEndsAt: sub.trialEndsAt,
@@ -168,6 +177,7 @@ export class SubscriptionAccessService {
       pendingPlanDisplayName: sub.pendingPlan?.displayName ?? null,
       pendingBillingCycle: sub.pendingBillingCycle,
       pendingChangeEffectiveAt: sub.pendingChangeEffectiveAt,
+      billingModel: org?.billingModel ?? BillingModel.PLAN,
     };
   }
 
@@ -255,7 +265,7 @@ export class SubscriptionAccessService {
    */
   async assertModule(caller: Jwtpayload, module: ProductModule): Promise<Entitlements> {
     const ent = await this.assertEntitled(caller);
-    if (!ent.billingRequired || ent.modules.includes(module)) return ent;
+    if (!ent.billingRequired || (ent.modules as readonly ProductModule[]).includes(module)) return ent;
 
     throw new HttpException(
       {
@@ -273,7 +283,7 @@ export class SubscriptionAccessService {
   /** Non-throwing variant of `assertModule`. */
   async hasModule(caller: Jwtpayload, module: ProductModule): Promise<boolean> {
     const ent = await this.getEntitlements(caller);
-    return ent.modules.includes(module);
+    return (ent.modules as readonly ProductModule[]).includes(module);
   }
 
   /** Throws when the plan does not include `feature`. */

@@ -1,0 +1,6 @@
+{
+  "response200": {
+    "uploadId": "savers/issues/58801ca6b7c80391e997068617a67051/test-1.jpg",
+    "uploadUrl": "https://test-bucket.s3.test.amazonaws.com/savers/issues/58801ca6b7c80391e997068617a67051/test-1.jpg?X-Amz-Signature=test"
+  }
+}

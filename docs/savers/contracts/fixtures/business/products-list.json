@@ -1,0 +1,33 @@
+{
+  "response200": {
+    "rows": [
+      {
+        "id": "cmxmj2nlu0003ntrfdymeqt8p",
+        "kind": "ITEM",
+        "name": "Greek yoghurt pot 170 g",
+        "description": "Fresh chicken, salad and mayo on a crusty roll.",
+        "categoryKey": "DAIRY_EGGS",
+        "foodType": "READY_TO_EAT",
+        "imageUrl": null,
+        "referencePriceMinor": 900,
+        "saverPriceMinor": 450,
+        "netWeightKg": 0.17,
+        "storage": "CHILLED",
+        "allergens": [
+          "MILK"
+        ],
+        "mayContainAllergens": false,
+        "typicalContents": [],
+        "scope": "ORG",
+        "siteId": null,
+        "lastListedAt": null
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 25,
+      "total": 1,
+      "totalPages": 1
+    }
+  }
+}

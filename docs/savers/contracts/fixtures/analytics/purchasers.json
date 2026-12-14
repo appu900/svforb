@@ -1,0 +1,22 @@
+{
+  "response200": {
+    "rows": [
+      {
+        "consumerRef": "usr_000000000000000000000013",
+        "orders": 1,
+        "firstOrderAt": "2026-10-20T01:00:00.000Z"
+      },
+      {
+        "consumerRef": "usr_000000000000000000000014",
+        "orders": 1,
+        "firstOrderAt": "2026-11-10T01:00:00.000Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 2,
+      "total": 6,
+      "totalPages": 3
+    }
+  }
+}

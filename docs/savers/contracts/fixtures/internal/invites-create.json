@@ -1,0 +1,28 @@
+{
+  "request": {
+    "kind": "GIFT",
+    "recipientName": "Alex",
+    "message": "Enjoy the pastries!"
+  },
+  "response201": {
+    "inviteId": "cmxmj2s000003ntrf7ebob71l",
+    "kind": "GIFT",
+    "url": "https://admin.saveful.app/savers/gift/px4oC50oHvAA-fa94DloJoezDcQIP5_2Y-8BozvA39Y",
+    "expiresAt": "2026-11-30T06:30:00.000Z"
+  },
+  "response201Nominee": {
+    "inviteId": "cmxmj2si8000kntrfipp66j0q",
+    "kind": "NOMINEE",
+    "url": "https://admin.saveful.app/savers/collect/pfdKhX33oFa6heM39R5F70mh6FpYZtJl3A0VVOO9Mq8",
+    "expiresAt": "2026-11-30T06:30:00.000Z"
+  },
+  "response409AlreadyCollected": {
+    "statusCode": 409,
+    "code": "SAVERS_ALREADY_COLLECTED",
+    "message": "This order has already been collected.",
+    "details": {
+      "collectedAt": "2026-11-30T04:30:00.000Z",
+      "method": "CONSUMER_SWIPE"
+    }
+  }
+}

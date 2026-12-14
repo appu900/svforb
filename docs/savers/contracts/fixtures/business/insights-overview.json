@@ -1,0 +1,20 @@
+{
+  "response200": {
+    "salesMinor": 48000,
+    "retailValueSoldMinor": 144000,
+    "soldUnits": 80,
+    "listedUnits": 100,
+    "sellThroughPct": 80,
+    "bagsSold": 40,
+    "itemsSold": 40,
+    "topSellers": [
+      "Daily Fresh Bag",
+      "Chicken Sandwich",
+      "Bakery Bag"
+    ],
+    "uniqueBuyers": 60,
+    "repeatPct": 40,
+    "netEarningsMinor": 36800,
+    "donatedKg": 14
+  }
+}

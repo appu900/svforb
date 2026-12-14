@@ -1,0 +1,36 @@
+{
+  "response200": {
+    "salesMinor": 48000,
+    "retailValueSoldMinor": 144000,
+    "soldUnits": 80,
+    "listedUnits": 100,
+    "sellThroughPct": 80,
+    "bagsSold": 40,
+    "itemsSold": 40,
+    "topSellers": [
+      "Daily Fresh Bag",
+      "Chicken Sandwich",
+      "Bakery Bag"
+    ],
+    "uniqueBuyers": 60,
+    "repeatPct": 40,
+    "netEarningsMinor": 36800,
+    "donatedKg": 14,
+    "prior": {
+      "salesMinor": 20000,
+      "retailValueSoldMinor": 60000,
+      "soldUnits": 25,
+      "listedUnits": 40,
+      "sellThroughPct": 63,
+      "bagsSold": 25,
+      "itemsSold": 0,
+      "topSellers": [
+        "Daily Fresh Bag"
+      ],
+      "uniqueBuyers": 25,
+      "repeatPct": 0,
+      "netEarningsMinor": 15400,
+      "donatedKg": 5
+    }
+  }
+}

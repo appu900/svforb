@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PaymentStatus, SubscriptionStatus } from '@prisma/client';
 import Stripe = require('stripe');
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { BillingNoticeService } from './billing-notice.service';
 
 /** Stripe subscription status -> our SubscriptionStatus. */
 function mapStatus(status: Stripe.Subscription.Status): SubscriptionStatus {
@@ -65,7 +66,10 @@ function readInvoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
 export class StripeWebhookService {
   private readonly logger = new Logger(StripeWebhookService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly notices?: BillingNoticeService,
+  ) {}
 
   /**
    * Records the event id first and bails if it was already processed. Stripe
@@ -117,7 +121,7 @@ export class StripeWebhookService {
     } catch (err) {
       // Roll back the idempotency marker so Stripe's retry can succeed.
       await this.prisma.stripeWebhookEvent
-        .delete({ where: { stripeEventId: event.id } })
+        .deleteMany({ where: { stripeEventId: event.id, source: 'BILLING' } })
         .catch(() => undefined);
       throw err;
     }
@@ -307,6 +311,9 @@ export class StripeWebhookService {
       });
     }
 
+    // S16: "Payment received, thanks" — only when this invoice failed before.
+    await this.notices?.paymentRecovered(orgId, invoice);
+
     this.logger.log(`Invoice ${invoice.id} paid for org=${orgId}`);
   }
 
@@ -323,6 +330,9 @@ export class StripeWebhookService {
         data: { status: SubscriptionStatus.PAST_DUE },
       });
     }
+
+    // S16 (client Q3): tell the org's admins, once per invoice attempt. PAST_DUE access rules are unchanged.
+    await this.notices?.paymentFailed(orgId, invoice);
 
     this.logger.warn(`Invoice ${invoice.id} payment failed for org=${orgId}`);
   }

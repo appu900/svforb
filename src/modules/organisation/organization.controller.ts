@@ -1,4 +1,4 @@
-import { Body, Controller, Logger, Param, Patch, Post, Req, UploadedFile, UseGuards, UseInterceptors, ParseIntPipe } from "@nestjs/common";
+import { Body, Controller, ForbiddenException, Logger, Param, Patch, Post, Req, UploadedFile, UseGuards, UseInterceptors, ParseIntPipe } from "@nestjs/common";
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -14,8 +14,18 @@ export class OrganizationController {
     private readonly logger = new Logger(OrganizationController.name)
     constructor(private readonly organizationService: OrganisationService) { }
 
+    /** Members of the organisation only (R-SEC-05). Callers: Saveful-Business, Saveful-enterPrise business portal. */
     @Patch('ccordinates/:organizationId')
-    async updateOrganizationLocation(@Param('organizationId') organizationId: number, @Body() dto: UpdateLocationDto) {
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth('bearer')
+    async updateOrganizationLocation(
+        @Req() req: Request & { user: Jwtpayload },
+        @Param('organizationId', ParseIntPipe) organizationId: number,
+        @Body() dto: UpdateLocationDto,
+    ) {
+        if (!req.user?.orgId || req.user.orgId !== organizationId) {
+            throw new ForbiddenException('You can only update your own organisation');
+        }
         return await this.organizationService.updateOrganizationLocation(dto, organizationId);
     }
 

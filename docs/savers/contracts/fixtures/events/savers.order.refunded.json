@@ -1,0 +1,17 @@
+{
+  "events": [
+    {
+      "eventId": "45497189-a4bf-45e9-b8d9-7a7f12944aa3",
+      "type": "savers.order.refunded",
+      "occurredAt": "2026-11-30T00:00:00.000Z",
+      "version": 1,
+      "data": {
+        "orderId": "cmxmj316y0001ntrfwnmjsek0",
+        "partial": false,
+        "refundMinor": 600,
+        "purchaserRef": "usr_665f1c2ab3d4e5f6a7b8c9d0",
+        "totalRefundedMinor": 600
+      }
+    }
+  ]
+}

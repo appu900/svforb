@@ -1,0 +1,181 @@
+{
+  "request": {
+    "siteId": "<siteId>",
+    "collectionStart": "2026-11-30T05:00:00Z",
+    "collectionEnd": "2026-11-30T07:00:00Z",
+    "items": [
+      {
+        "productId": "<productId>",
+        "saverPriceMinor": 600,
+        "referencePriceMinor": 1800,
+        "quantityTotal": 4,
+        "foodDateType": "BEST_BEFORE",
+        "foodDate": "2026-12-01"
+      },
+      {
+        "productId": "<productId>",
+        "saverPriceMinor": 900,
+        "referencePriceMinor": 900,
+        "quantityTotal": 4,
+        "foodDateType": "BEST_BEFORE",
+        "foodDate": "2026-12-01"
+      },
+      {
+        "productId": "<productId>",
+        "saverPriceMinor": 450,
+        "referencePriceMinor": 900,
+        "quantityTotal": 3,
+        "foodDateType": "USE_BY",
+        "foodDate": "2026-11-30"
+      },
+      {
+        "productId": "<productId>",
+        "saverPriceMinor": 600,
+        "referencePriceMinor": 1800,
+        "quantityTotal": 5,
+        "foodDateType": "BEST_BEFORE",
+        "foodDate": "2026-12-01"
+      },
+      {
+        "productId": "<productId>",
+        "saverPriceMinor": 600,
+        "referencePriceMinor": 1800,
+        "quantityTotal": 4,
+        "foodDateType": "BEST_BEFORE",
+        "foodDate": "2026-12-01"
+      },
+      {
+        "productId": "<productId>",
+        "saverPriceMinor": 600,
+        "referencePriceMinor": 1800,
+        "quantityTotal": 1000,
+        "foodDateType": "BEST_BEFORE",
+        "foodDate": "2026-12-01"
+      }
+    ],
+    "declarationAccepted": true,
+    "termsVersion": "savers-business-2026-12"
+  },
+  "response200": {
+    "created": [
+      {
+        "id": "<listingId>",
+        "siteId": "<siteId>",
+        "kind": "BAG",
+        "name": "Bakery Bag",
+        "imageUrl": null,
+        "categoryKey": "BAKERY",
+        "referencePriceMinor": 1800,
+        "saverPriceMinor": 600,
+        "currency": "AUD",
+        "quantityTotal": 4,
+        "sold": 0,
+        "reserved": 0,
+        "withdrawn": 0,
+        "remaining": 4,
+        "availableFrom": "2026-11-30T00:00:00.000Z",
+        "collectionStart": "2026-11-30T05:00:00.000Z",
+        "collectionEnd": "2026-11-30T07:00:00.000Z",
+        "status": "LIVE",
+        "derivedStatus": "LIVE",
+        "pausedReason": null,
+        "version": 1,
+        "awaitingConfirmation": false,
+        "productId": "<productId>",
+        "recurringRuleId": null,
+        "description": "Bread and pastries.",
+        "foodType": "READY_TO_EAT",
+        "allergens": [],
+        "mayContainAllergens": false,
+        "dietary": [],
+        "typicalContents": [],
+        "storage": "AMBIENT",
+        "instructions": "Ask at the bakery counter.",
+        "savingMinor": 1200,
+        "savingPct": 67,
+        "maxPerCustomer": null,
+        "batchNumber": null,
+        "foodDateType": "BEST_BEFORE",
+        "foodDate": "2026-12-01",
+        "foodDateTime": null,
+        "saveAsProduct": false,
+        "publishedAt": "2026-11-30T00:00:00.000Z",
+        "endedAt": null,
+        "warnings": [],
+        "createdAt": "2026-12-14T00:22:12.338Z",
+        "updatedAt": "2026-12-14T00:22:12.376Z"
+      },
+      {
+        "id": "<listingId>",
+        "siteId": "<siteId>",
+        "kind": "ITEM",
+        "name": "Chicken Sandwich",
+        "imageUrl": null,
+        "categoryKey": "SANDWICHES_WRAPS",
+        "referencePriceMinor": 900,
+        "saverPriceMinor": 450,
+        "currency": "AUD",
+        "quantityTotal": 3,
+        "sold": 0,
+        "reserved": 0,
+        "withdrawn": 0,
+        "remaining": 3,
+        "availableFrom": "2026-11-30T00:00:00.000Z",
+        "collectionStart": "2026-11-30T05:00:00.000Z",
+        "collectionEnd": "2026-11-30T07:00:00.000Z",
+        "status": "LIVE",
+        "derivedStatus": "LIVE",
+        "pausedReason": null,
+        "version": 1,
+        "awaitingConfirmation": false,
+        "productId": "<productId>",
+        "recurringRuleId": null,
+        "description": "Bread and pastries.",
+        "foodType": "READY_TO_EAT",
+        "allergens": [
+          "GLUTEN"
+        ],
+        "mayContainAllergens": false,
+        "dietary": [],
+        "typicalContents": [],
+        "storage": "CHILLED",
+        "instructions": "Ask at the bakery counter.",
+        "savingMinor": 450,
+        "savingPct": 50,
+        "maxPerCustomer": null,
+        "batchNumber": null,
+        "foodDateType": "USE_BY",
+        "foodDate": "2026-11-30",
+        "foodDateTime": null,
+        "saveAsProduct": false,
+        "publishedAt": "2026-11-30T00:00:00.000Z",
+        "endedAt": null,
+        "warnings": [],
+        "createdAt": "2026-12-14T00:22:12.399Z",
+        "updatedAt": "2026-12-14T00:22:12.418Z"
+      }
+    ],
+    "errors": [
+      {
+        "index": 1,
+        "code": "SAVERS_INVALID_PRICE",
+        "message": "The Saver price must be lower than the normal price or minimum value."
+      },
+      {
+        "index": 3,
+        "code": "SAVERS_INSUFFICIENT_STOCK",
+        "message": "Not enough stock available."
+      },
+      {
+        "index": 4,
+        "code": "NOT_FOUND",
+        "message": "Product not found."
+      },
+      {
+        "index": 5,
+        "code": "SAVERS_INVALID_QUANTITY",
+        "message": "Quantity must be a whole number from 1 to 999."
+      }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "request": {
+    "types": {
+      "SAVERS_NEW_ORDER": "BOTH",
+      "SAVERS_LISTING_EXPIRING": "OFF",
+      "SAVERS_NO_SHOW": "EMAIL"
+    }
+  },
+  "response200": {
+    "types": {
+      "SAVERS_NEW_ORDER": "BOTH",
+      "SAVERS_ORDER_CANCELLED": "PUSH",
+      "SAVERS_WINDOW_STARTING": "PUSH",
+      "SAVERS_NO_SHOW": "EMAIL",
+      "SAVERS_ISSUE_RAISED": "PUSH",
+      "SAVERS_PAYOUT_FAILED": "PUSH",
+      "SAVERS_LISTING_EXPIRING": "OFF",
+      "SAVERS_VERIFICATION_CHANGED": "PUSH",
+      "SAVERS_RECURRING_CONFIRM": "PUSH"
+    }
+  }
+}

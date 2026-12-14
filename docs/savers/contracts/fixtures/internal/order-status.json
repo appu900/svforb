@@ -1,0 +1,24 @@
+{
+  "response200NotOpen": {
+    "orderId": "cmxmj2dj80017ntrfjqx0rkbq",
+    "status": "AWAITING_COLLECTION",
+    "canSwipeNow": false,
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "lateUntil": null,
+    "collectedAt": null,
+    "redemptionMethod": null,
+    "receiptAckState": "NOT_REQUIRED"
+  },
+  "response200Collected": {
+    "orderId": "cmxmj2dj80017ntrfjqx0rkbq",
+    "status": "COLLECTED",
+    "canSwipeNow": false,
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "lateUntil": null,
+    "collectedAt": "2026-11-30T04:30:00.000Z",
+    "redemptionMethod": "CONSUMER_SWIPE",
+    "receiptAckState": "NOT_REQUIRED"
+  }
+}

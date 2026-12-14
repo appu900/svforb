@@ -364,6 +364,8 @@ model PlanFeature {
 
 model Organisation {
   id                 Int        @id @default(autoincrement())
+  /// S16: PLAN = billed by its plan (everyone today); MODULES = opted in to per-site module billing.
+  billingModel       BillingModel @default(PLAN)
   name               String
   organizationType   OrgType
   region             Region?
@@ -418,6 +420,21 @@ model Organisation {
   exclusiveListings       FoodListing[]                   @relation("ExclusiveToOrg")
   consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharityOrg")
 
+  /// Savers (S1): IANA zone for org-level display. Null → first site timezone → market default.
+  timezone              String?
+  verification          OrganisationVerification?
+  feeOverrides          OrgFeeOverride[]
+  orgModules            OrgModule[]
+  modulePrices          ModulePrice[]
+  sellMoreAgreements    SellMoreAgreement[]
+  products              Product[]
+  saversActivation      SaversActivation?
+  saversSites           SaversSite[]
+  payoutAccount         PayoutAccount?
+  businessPaymentMethod BusinessPaymentMethod?
+  saversListings        SaversListing[]
+  saversOrders          SaversOrder[]
+
   @@index([region])
   @@index([organizationType])
   @@map("organisations")
@@ -455,6 +472,10 @@ model OrgSubscription {
   pendingBillingCycle      BillingCycle?
   pendingChangeEffectiveAt DateTime?
   stripeScheduleId         String?
+
+  /// S16: module billing starts at this instant (1st of the month after opt-in, org timezone). Until then the
+  /// plan items stay on the subscription and module items wait in the schedule's next phase.
+  modulesBillingFrom DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -525,12 +546,25 @@ model Payment {
 
 /// Processed Stripe event IDs. Stripe retries aggressively, so every handler
 /// checks this table first to stay idempotent.
-model StripeWebhookEvent {
-  id            Int      @id @default(autoincrement())
-  stripeEventId String   @unique
-  type          String
-  processedAt   DateTime @default(now())
+/// Which webhook endpoint received a Stripe event (Savers S4). One event id can reach several endpoints.
+enum StripeWebhookSource {
+  /// /billing/webhook/stripe (subscriptions)
+  BILLING
+  /// /payments/webhook/stripe (platform payments)
+  PLATFORM
+  /// /payments/webhook/stripe-connect (connected accounts)
+  CONNECT
+}
 
+model StripeWebhookEvent {
+  id            Int                 @id @default(autoincrement())
+  stripeEventId String
+  /// Savers S4: dedupe is per endpoint. Existing rows are billing events.
+  source        StripeWebhookSource @default(BILLING)
+  type          String
+  processedAt   DateTime            @default(now())
+
+  @@unique([source, stripeEventId])
   @@index([type, processedAt])
   @@map("stripe_webhook_events")
 }
@@ -544,6 +578,8 @@ model Site {
   name             String?
   /// The Enterprise's own internal site code, unique within the Enterprise
   siteCode         String?
+  /// S16: Saveful-set code printed on this site's module invoice lines (free text, ≤ 40).
+  billingCode      String?  @db.VarChar(40)
   address          String
   postcode         String?
   contactName      String
@@ -598,10 +634,29 @@ model Site {
   acceptsChilledFood      Boolean?
   consolidatedInvitations ConsolidatedCharityInvitation[] @relation("ConsolidatedInvitationCharitySite")
 
+  /// Savers market (R-MKT-01). Null = no market yet → SAVERS_MARKET_NOT_LIVE. Set by platform admin for NZ/UK.
+  marketCode String?
+  market     Market? @relation(fields: [marketCode], references: [code])
+
+  siteModules           SiteModule[]
+  modulePrices          ModulePrice[]
+  products              Product[]
+  stockBalances         StockBalance[]
+  stockAllocations      StockAllocation[]
+  stockMovements        StockMovement[]
+  saversSite            SaversSite?
+  saversListings        SaversListing[]
+  saversOrders          SaversOrder[]
+  /// S14a
+  recurringListingRules RecurringListingRule[]
+  /// S14b: Savers defaults (never Connect's collection* columns above)
+  saversDefaults        SiteSaversDefaults?
+
   @@unique([organisationId, siteCode])
   @@index([organisationId])
   @@index([organisationId, isActive])
   @@index([lastActivityAt])
+  @@index([marketCode])
   @@map("sites")
 }
 
@@ -618,6 +673,10 @@ model OrgMemeberShip {
 
   /// Grants Consolidated Collections management. See SPEC R1/A1.
   canManageConsolidated Boolean @default(false)
+
+  /// Sell More seller/buyer permissions (Savers R-PERM-06). Unused until Sell More.
+  canSell Boolean @default(false)
+  canBuy  Boolean @default(false)
 
   @@unique([userId, organisationId])
   @@index([userId])
@@ -728,6 +787,8 @@ model FoodListing {
   listingActivities ListingActivity[]
   driverPickups     DriverPickup[]
   siteNotifications SiteNotification[]
+  /// S11: set when this listing is a Savers donation (R-CON-02)
+  saversConnectLink SaversConnectLink?
 
   /// Enterprise classification stamped at creation. Reassigning a site later
   /// must never rewrite past reporting, so these carry no foreign keys.
@@ -1291,6 +1352,9 @@ enum AuditArea {
   AUTH
   CONSOLIDATED_COLLECTIONS
   MAKE_FOOD_COUNT
+  SAVERS
+  MODULES
+  COMMERCIAL_SETTINGS
 }
 
 enum ReportFormat {
@@ -2649,4 +2713,1916 @@ model IdempotencyKey {
 
   @@index([createdAt])
   @@map("idempotency_keys")
+}
+
+// ===== Saveful Savers & marketplace core =====
+// ARCHITECTURE §3. Additive only. Money in integer minor units; rates in basis points.
+
+// ---- markets & fees (foundation 2) ----
+
+enum MarketStatus {
+  DRAFT
+  LIVE
+  NOT_SET_UP
+}
+
+/// Marketplace modules (foundation 1). S2 adds the registry table keyed by this enum.
+enum ModuleKey {
+  MFC
+  CONNECT
+  SAVERS
+  SELL_MORE
+}
+
+enum FeeType {
+  COMMISSION
+  MONTHLY
+  ONBOARDING
+}
+
+/// What a fee is calculated on.
+enum FeeBasis {
+  /// Savers commission: net transaction value after the processing fee (SPEC §3).
+  NET_TRANSACTION
+  /// Sell More commission: accepted value excluding GST and freight.
+  GROSS_EX_TAX
+  PER_MONTH
+  ONE_OFF
+}
+
+enum FeeCalc {
+  FLAT_BPS
+  TIERED_MARGINAL
+  FIXED
+}
+
+model Market {
+  id              Int          @id @default(autoincrement())
+  /// "AU", "NZ", "UK"
+  code            String       @unique
+  name            String
+  currency        String
+  taxName         String
+  taxRateBps      Int
+  timezoneDefault String
+  status          MarketStatus @default(NOT_SET_UP)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+
+  settings     MarketSettingVersion[]
+  feeSchedules FeeSchedule[]
+  sites        Site[]
+
+  @@map("markets")
+}
+
+/// Effective-dated market settings (SPEC §3, R-MKT-03). Append-only: a change is a new row.
+model MarketSettingVersion {
+  id              Int      @id @default(autoincrement())
+  marketId        Int
+  market          Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  effectiveFrom   DateTime @db.Timestamptz(3)
+  reason          String
+  changedByUserId Int?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  commissionBps             Int
+  donationEnabled           Boolean
+  donationShareBps          Int
+  donationRecipientName     String?
+  estimatedFeeBps           Int
+  estimatedFeeFixedMinor    Int
+  cancellationCutoffMinutes Int
+  noShowGraceMinutes        Int
+  reservationTtlSeconds     Int
+  issueReportWindowHours    Int
+  purchaseLimitsEnabled     Boolean
+  defaultMaxPerCustomer     Int?
+  minBagDiscountBps         Int?
+  minItemDiscountBps        Int?
+  minOrderTotalMinor        Int?
+  noShowFlagThreshold       Int
+  issueFlagThreshold        Int
+  flagWindowDays            Int
+  /// [{ key, label }]
+  allergenLabels            Json
+  /// { noTimeUseByMeans: "23:59" }
+  dateRules                 Json
+
+  /// One version per instant, so the resolver is deterministic. Also serves the resolver's lookup.
+  @@unique([marketId, effectiveFrom])
+  @@map("market_setting_versions")
+}
+
+/// Fee engine (R-FEE-01). effectiveFrom null = stored but not active (Sell More until launch).
+model FeeSchedule {
+  id              Int       @id @default(autoincrement())
+  module          ModuleKey
+  marketId        Int
+  market          Market    @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  feeType         FeeType
+  basis           FeeBasis
+  calc            FeeCalc
+  rateBps         Int?
+  amountMinor     Int?
+  /// TIERED_MARGINAL: [{ upToMinor: number | null, rateBps }] ascending; null = no upper bound.
+  tiers           Json?
+  effectiveFrom   DateTime? @db.Timestamptz(3)
+  reason          String
+  createdByUserId Int?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([module, marketId, feeType, effectiveFrom])
+  @@map("fee_schedules")
+}
+
+/// Per-organisation override of a fee (D06 enterprise pricing). Beats the market schedule.
+model OrgFeeOverride {
+  id              Int          @id @default(autoincrement())
+  organisationId  Int
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  module          ModuleKey
+  feeType         FeeType
+  calc            FeeCalc
+  rateBps         Int?
+  amountMinor     Int?
+  tiers           Json?
+  effectiveFrom   DateTime     @db.Timestamptz(3)
+  reason          String
+  createdByUserId Int?
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, module, feeType, effectiveFrom])
+  @@map("org_fee_overrides")
+}
+
+// ---- verification (foundation 5) ----
+
+enum AbnStatus {
+  UNCHECKED
+  VALID
+  INVALID
+}
+
+enum SellMoreVerificationStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// Business verification, stored once per organisation (R-ACT-03) and reused by Sell More.
+model OrganisationVerification {
+  id                         Int                        @id @default(autoincrement())
+  organisationId             Int                        @unique
+  organisation               Organisation               @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  abn                        String?
+  abnStatus                  AbnStatus                  @default(UNCHECKED)
+  gstRegistered              Boolean?
+  /// [{ state, number }]
+  foodRegistrations          Json                       @default("[]")
+  insuranceConfirmedAt       DateTime?                  @db.Timestamptz(3)
+  insuranceConfirmedByUserId Int?
+  /// [{ kind, url, uploadedAt }]
+  documents                  Json                       @default("[]")
+  sellMoreStatus             SellMoreVerificationStatus @default(NONE)
+  createdAt                  DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                   @updatedAt @db.Timestamptz(3)
+
+  @@map("organisation_verifications")
+}
+
+// ---- modules (foundation 1) ----
+
+enum ModuleScope {
+  SITE
+  ORG
+}
+
+enum ModuleBillingKind {
+  /// MFC, CONNECT: monthly fee per site where on (combined price when both)
+  PER_SITE_MONTHLY
+  /// SAVERS: no monthly fee, commission on completed sales
+  COMMISSION
+  /// SELL_MORE: one monthly fee per organisation
+  ORG_MONTHLY
+}
+
+/// S16: how an organisation is billed. Opt-in only: PLAN orgs are never touched by module billing.
+enum BillingModel {
+  PLAN
+  MODULES
+}
+
+enum ModulePriceKey {
+  MFC
+  CONNECT
+  MFC_CONNECT
+  SELL_MORE
+}
+
+/// Module registry (R-MOD-01). New modules are rows, not code.
+model ProductModuleDef {
+  key         ModuleKey         @id
+  name        String
+  scope       ModuleScope
+  billingKind ModuleBillingKind
+  isActive    Boolean           @default(true)
+
+  @@map("product_module_defs")
+}
+
+/// Organisation switch (R-MOD-02). For MFC/CONNECT a missing row follows the plan.
+model OrgModule {
+  id              Int          @id @default(autoincrement())
+  organisationId  Int
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  module          ModuleKey
+  enabled         Boolean
+  updatedByUserId Int?
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([organisationId, module])
+  @@map("org_modules")
+}
+
+/// Site switch (R-MOD-02). A missing row means "not off": the org switch decides.
+model SiteModule {
+  id              Int       @id @default(autoincrement())
+  siteId          Int
+  site            Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  module          ModuleKey
+  enabled         Boolean
+  /// S16 (MODULES orgs): a paid module switched off mid-month stays on until this instant (1st of next month,
+  /// org timezone), then the sweep sets enabled = false. Access treats offFrom ≤ now as off.
+  offFrom         DateTime? @db.Timestamptz(3)
+  updatedByUserId Int?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([siteId, module])
+  @@index([offFrom])
+  @@map("site_modules")
+}
+
+/// D06 prices per organisation (siteId null = org default). Append-only: a change is a new row.
+model ModulePrice {
+  id              Int            @id @default(autoincrement())
+  organisationId  Int
+  organisation    Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId          Int?
+  site            Site?          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  priceKey        ModulePriceKey
+  amountMinor     Int
+  currency        String         @default("AUD")
+  effectiveFrom   DateTime       @db.Timestamptz(3)
+  reason          String
+  createdByUserId Int?
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, priceKey, effectiveFrom])
+  @@index([siteId])
+  @@map("module_prices")
+}
+
+/// Sell More terms agreed per organisation (D06). Stored and shown only; nothing is charged yet. Append-only.
+model SellMoreAgreement {
+  id                      Int          @id @default(autoincrement())
+  organisationId          Int
+  organisation            Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  monthlyFeeMinor         Int
+  creditAgainstCommission Boolean
+  commissionBps           Int
+  onboardingFeeMinor      Int
+  effectiveFrom           DateTime     @db.Timestamptz(3)
+  reason                  String
+  createdByUserId         Int?
+  createdAt               DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, effectiveFrom])
+  @@map("sell_more_agreements")
+}
+
+// ---- catalogue & stock (foundation 3, S3) ----
+
+enum ProductKind {
+  BAG
+  ITEM
+}
+
+/// ORG = head-office shared library, visible at every site of the organisation (R-PRD-04). SITE = one site.
+enum ProductScope {
+  ORG
+  SITE
+}
+
+/// MIXED is for bags only (SPEC §5.1).
+enum FoodType {
+  READY_TO_EAT
+  INGREDIENT
+  MIXED
+}
+
+enum StorageKind {
+  AMBIENT
+  CHILLED
+  FROZEN
+}
+
+/// Where stock is committed (R-PRD-03): Savers listings, Sell More offers, Connect donations, Make Food Count.
+enum Pathway {
+  SAVERS
+  SELL_MORE
+  CONNECT
+  MFC
+}
+
+enum StockAllocationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+enum StockMovementType {
+  LISTED
+  SOLD
+  WITHDRAWN
+  DONATED
+  RELISTED
+  ADJUSTED
+}
+
+/// My Products (SPEC §5.1). Exposed only by publicId. Never hard-deleted: archivedAt hides it.
+/// CHECK (migration): scope = SITE exactly when siteId is set.
+model Product {
+  id                         Int          @id @default(autoincrement())
+  publicId                   String       @unique @default(cuid())
+  organisationId             Int
+  organisation               Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId                     Int?
+  site                       Site?        @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  scope                      ProductScope
+  kind                       ProductKind
+  name                       String
+  description                String
+  /// Taxonomy key (SPEC §5.4), e.g. SANDWICHES_WRAPS
+  categoryKey                String
+  foodType                   FoodType
+  imageUrl                   String?
+  typicalContents            String[]     @default([])
+  /// Market allergen keys, uppercase (GLUTEN, EGG…)
+  allergens                  String[]     @default([])
+  mayContainAllergens        Boolean      @default(false)
+  dietary                    String[]     @default([])
+  storage                    StorageKind
+  storageNotes               String?
+  netWeightKg                Decimal?     @db.Decimal(10, 3)
+  itemsPerCarton             Int?
+  cartonsPerPallet           Int?
+  sku                        String?
+  gtin                       String?
+  /// Bags: minimum retail value. Items: normal price. API name referencePriceMinor.
+  defaultReferencePriceMinor Int?
+  /// API name saverPriceMinor.
+  defaultSaverPriceMinor     Int?
+  /// Stamped by listings (S5) when a listing is created from this product. B04B "Recently used".
+  lastListedAt               DateTime?    @db.Timestamptz(3)
+  archivedAt                 DateTime?    @db.Timestamptz(3)
+  createdByUserId            Int?
+  createdAt                  DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime     @updatedAt @db.Timestamptz(3)
+
+  stockBalances         StockBalance[]
+  stockAllocations      StockAllocation[]
+  stockMovements        StockMovement[]
+  saversListings        SaversListing[]
+  /// S14a
+  recurringListingRules RecurringListingRule[]
+
+  @@index([organisationId, kind, archivedAt])
+  @@index([siteId, archivedAt])
+  @@map("products")
+}
+
+/// Units on hand of a product at a site. Optional: no row = stock not tracked (Savers-only businesses).
+model StockBalance {
+  id          Int      @id @default(autoincrement())
+  productId   Int
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  siteId      Int
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  onHandUnits Int
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([productId, siteId])
+  @@index([siteId])
+  @@map("stock_balances")
+}
+
+/// Units committed to a pathway by a source (listing, offer, donation). `units` = still committed.
+model StockAllocation {
+  id             Int                   @id @default(autoincrement())
+  productId      Int
+  product        Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  siteId         Int
+  site           Site                  @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  pathway        Pathway
+  /// e.g. SAVERS_LISTING; with sourceId identifies what holds the stock
+  sourceType     String
+  sourceId       String
+  allocatedUnits Int
+  units          Int
+  consumedUnits  Int                   @default(0)
+  releasedUnits  Int                   @default(0)
+  status         StockAllocationStatus @default(ACTIVE)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@index([productId, siteId, status])
+  @@index([sourceType, sourceId])
+  @@index([siteId])
+  @@map("stock_allocations")
+}
+
+/// Append-only stock audit trail (R-INV-06, brief §9.2).
+model StockMovement {
+  id          Int               @id @default(autoincrement())
+  productId   Int?
+  product     Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+  siteId      Int
+  site        Site              @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  type        StockMovementType
+  pathway     Pathway?
+  /// Signed change: + into stock / allocation, − out of it
+  units       Int
+  refType     String
+  refId       String
+  actorUserId Int?
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([productId, siteId, createdAt])
+  @@index([siteId, createdAt])
+  @@index([refType, refId])
+  @@map("stock_movements")
+}
+
+// ---- activation & payments (S4; foundations 5, 7) ----
+
+/// NOT_STARTED and PENDING_VERIFICATION are derived for the API; the row stores ACTIVE / SUSPENDED once reached.
+enum SaversActivationStatus {
+  NOT_STARTED
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+}
+
+enum PaymentProviderKey {
+  STRIPE
+  FAKE
+}
+
+enum PaymentRecordStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// B00 activation per organisation (SPEC §4, R-ACT-01/02).
+model SaversActivation {
+  id                         Int                    @id @default(autoincrement())
+  organisationId             Int                    @unique
+  organisation               Organisation           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  status                     SaversActivationStatus @default(NOT_STARTED)
+  /// Terms accepted last (R-ACT-02). A newer current version needs re-acceptance.
+  termsVersion               String?
+  acceptedByUserId           Int?
+  acceptedAt                 DateTime?              @db.Timestamptz(3)
+  commissionBpsShown         Int?
+  ip                         String?
+  userAgent                  String?
+  activatedAt                DateTime?              @db.Timestamptz(3)
+  foodSafetyDeclaredAt       DateTime?              @db.Timestamptz(3)
+  foodSafetyDeclaredByUserId Int?
+  foodSafetyDeclarationText  String?
+  /// Platform admin suspend (PB2)
+  saversSuspendedAt          DateTime?              @db.Timestamptz(3)
+  saversSuspendedReason      String?
+  createdAt                  DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+  @@map("savers_activations")
+}
+
+/// Sites selling on Savers (B00 step 4). Separate from the module switches (R-MOD-03).
+model SaversSite {
+  id               Int          @id @default(autoincrement())
+  organisationId   Int
+  organisation     Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId           Int          @unique
+  site             Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  selectedByUserId Int?
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId])
+  @@map("savers_sites")
+}
+
+/// Connected payout account per organisation (Stripe Connect Express). Mirrors the provider; refreshed on webhooks.
+model PayoutAccount {
+  id                Int                @id @default(autoincrement())
+  organisationId    Int                @unique
+  organisation      Organisation       @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  provider          PaymentProviderKey
+  providerAccountId String             @unique
+  country           String
+  chargesEnabled    Boolean            @default(false)
+  payoutsEnabled    Boolean            @default(false)
+  detailsSubmitted  Boolean            @default(false)
+  /// Provider requirement keys still due, e.g. ["external_account"]
+  requirementsDue   Json               @default("[]")
+  /// Set when payouts were lost after being enabled (R-ACT-04); cleared when restored.
+  payoutsLostAt     DateTime?          @db.Timestamptz(3)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+  payouts           Payout[]
+
+  @@map("payout_accounts")
+}
+
+/// One provider payment for an order (S7 fills these; FK to orders added then).
+model PaymentRecord {
+  id                Int                 @id @default(autoincrement())
+  orderId           Int
+  provider          PaymentProviderKey
+  providerPaymentId String              @unique
+  status            PaymentRecordStatus @default(PENDING)
+  amountMinor       Int
+  currency          String
+  feeMinor          Int?
+  chargeId          String?
+  balanceTxnId      String?
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([orderId])
+  @@map("payment_records")
+}
+
+/// Saved business payment method (foundation #7, R-FEE-02). Card details are display-only copies from the provider.
+model BusinessPaymentMethod {
+  id                      Int                @id @default(autoincrement())
+  organisationId          Int                @unique
+  organisation            Organisation       @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  provider                PaymentProviderKey
+  /// The org's existing Stripe customer (OrgSubscription.stripeCustomerId) or one created for Savers
+  providerCustomerId      String
+  providerPaymentMethodId String?
+  brand                   String?
+  last4                   String?
+  expMonth                Int?
+  expYear                 Int?
+  createdAt               DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@map("business_payment_methods")
+}
+
+// ---- Savers listings (S5) ----
+
+/// SPEC §5.6. PARTIALLY_SOLD is derived (sold > 0 && remaining > 0), never stored.
+enum SaversListingStatus {
+  DRAFT
+  SCHEDULED
+  LIVE
+  PAUSED
+  SOLD_OUT
+  ENDED
+  WITHDRAWN
+  REMOVED
+}
+
+enum FoodDateType {
+  USE_BY
+  BEST_BEFORE
+  NOT_APPLICABLE
+}
+
+/// Why a listing is PAUSED (business, module switched off R-MOD-04, admin suspension PB2, store closed B10.1).
+enum PauseReason {
+  BUSINESS
+  MODULE_OFF
+  ADMIN_SUSPENDED
+  STORE_CLOSED
+}
+
+enum ListingDeclarationKind {
+  PUBLISH
+  RELIST
+  DONATE
+  /// S14a: published automatically under a recurring rule's stored declaration (renewed every 7 days)
+  RECURRING
+}
+
+enum OutboxStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  DEAD
+}
+
+/// A Savers listing (SPEC §5.2). Product fields are a snapshot taken when the listing is written.
+/// Exposed only by publicId. Raw SQL (migration): GIST index on location, partial index on LIVE rows, and
+/// CHECK quantitySold + quantityReserved + quantityWithdrawn <= quantityTotal (R-INV-02).
+model SaversListing {
+  id                     Int                                    @id @default(autoincrement())
+  publicId               String                                 @unique @default(cuid())
+  organisationId         Int
+  organisation           Organisation                           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId                 Int
+  site                   Site                                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId              Int?
+  product                Product?                               @relation(fields: [productId], references: [id], onDelete: SetNull)
+  /// Relisting (S11): the listing this one relists, and the first listing of the chain (R-LST-22)
+  relistOfId             Int?
+  rootListingId          Int?
+  /// Stamped at create from EnterpriseScopeService.snapshotForSite (R-RPT-14); no FKs on purpose
+  snapshotGroupId        Int?
+  snapshotClusterId      Int?
+  snapshotTerritoryId    Int?
+  kind                   ProductKind
+  name                   String
+  description            String
+  imageUrl               String?
+  categoryKey            String
+  foodType               FoodType
+  allergens              String[]                               @default([])
+  mayContainAllergens    Boolean                                @default(false)
+  dietary                String[]                               @default([])
+  typicalContents        String[]                               @default([])
+  storage                StorageKind
+  instructions           String?
+  /// Bag: minimum retail value; item: normal price
+  referencePriceMinor    Int
+  saverPriceMinor        Int
+  currency               String
+  quantityTotal          Int
+  quantitySold           Int                                    @default(0)
+  quantityReserved       Int                                    @default(0)
+  quantityWithdrawn      Int                                    @default(0)
+  /// S11 (B16): no-show units the retailer confirmed and moved on (relist, donate, close); never counted twice
+  quantityNoShowReleased Int                                    @default(0)
+  maxPerCustomer         Int?
+  batchNumber            String?
+  availableFrom          DateTime                               @db.Timestamptz(3)
+  collectionStart        DateTime                               @db.Timestamptz(3)
+  collectionEnd          DateTime                               @db.Timestamptz(3)
+  foodDateType           FoodDateType
+  foodDate               DateTime?                              @db.Date
+  /// Site-local "HH:mm"; null = the market's no-time rule (AU 23:59)
+  foodDateTime           String?
+  status                 SaversListingStatus                    @default(DRAFT)
+  pausedReason           PauseReason?
+  /// Draft option: at publish, create/update the Product from this listing (R-PRD-01)
+  saveAsProduct          Boolean                                @default(false)
+  publishedAt            DateTime?                              @db.Timestamptz(3)
+  /// First time it went LIVE: `savers.listing.published` is sent once, not on every resume
+  firstLiveAt            DateTime?                              @db.Timestamptz(3)
+  /// R-LST-21 notice sent (the job and the sweep must not both send it)
+  expiringNotifiedAt     DateTime?                              @db.Timestamptz(3)
+  endedAt                DateTime?                              @db.Timestamptz(3)
+  /// Copied from the site at publish (discovery, S6)
+  location               Unsupported("geography(Point, 4326)")?
+  recurringRuleId        Int?
+  createdByUserId        Int
+  /// Optimistic lock for B10 Save Changes (R-LST-30)
+  version                Int                                    @default(0)
+  createdAt              DateTime                               @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                               @updatedAt @db.Timestamptz(3)
+
+  declarations         ListingDeclaration[]
+  events               ListingEvent[]
+  orderLines           SaversOrderLine[]
+  reservations         StockReservation[]
+  connectLinks         SaversConnectLink[]
+  /// S14a: the recurring occurrence that generated this listing
+  recurringOccurrences RecurringListingOccurrence[]
+
+  @@index([status, collectionEnd])
+  @@index([status, availableFrom])
+  /// Declared here (not only raw SQL) so later schema diffs keep it
+  @@index([location], map: "savers_listings_location_gist_idx", type: Gist)
+  @@index([collectionEnd], map: "savers_listings_live_idx", where: raw("(status = 'LIVE'::\"SaversListingStatus\")"))
+  @@index([siteId, status, collectionStart])
+  @@index([organisationId, status])
+  /// S11c recall (R-ORD-36)
+  @@index([organisationId, batchNumber])
+  @@index([productId])
+  @@index([rootListingId])
+  @@index([snapshotGroupId])
+  @@index([snapshotClusterId])
+  @@index([snapshotTerritoryId])
+  /// S12c insights: organisation-wide cohort by collection time (R-RPT-01)
+  @@index([organisationId, collectionStart])
+  @@map("savers_listings")
+}
+
+/// R-LST-07: the safety declaration ticked at publish (and later at relist / donate).
+model ListingDeclaration {
+  id           Int                    @id @default(autoincrement())
+  listingId    Int
+  listing      SaversListing          @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  userId       Int
+  kind         ListingDeclarationKind
+  termsVersion String
+  text         String
+  acceptedAt   DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@index([listingId])
+  @@map("listing_declarations")
+}
+
+/// R-LST-34: every change to a listing, with who did it and the fields before and after.
+model ListingEvent {
+  id          Int           @id @default(autoincrement())
+  listingId   Int
+  listing     SaversListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  /// e.g. CREATED, PUBLISHED, WENT_LIVE, UPDATED, PAUSED, RESUMED, WITHDRAWN, SOLD_OUT, ENDED
+  type        String
+  /// null for system jobs
+  actorUserId Int?
+  before      Json?
+  after       Json?
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([listingId, createdAt])
+  @@map("listing_events")
+}
+
+/// Transactional outbox (ARCHITECTURE §3): written in the same transaction as the change; S6's dispatcher
+/// delivers PENDING rows to sv1.
+model OutboxEvent {
+  id            Int          @id @default(autoincrement())
+  eventId       String       @unique @default(uuid())
+  type          String
+  aggregateType String
+  aggregateId   String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now()) @db.Timestamptz(3)
+  lastError     String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}
+
+/// S6: a sv1 consumer as svforb knows them (R-SEC-01): no email, phone or address. Upserted by InternalHmacGuard
+/// from `X-Saveful-Consumer` on every consumer-scoped internal call.
+model Consumer {
+  id                 Int       @id @default(autoincrement())
+  /// "usr_" + sv1 user ObjectId (ARCHITECTURE §4); used everywhere a consumer is referenced
+  consumerRef        String    @unique
+  /// First name only (`X-Saveful-Consumer-Name`), shown on gifts
+  displayName        String?
+  /// Payment provider customer id (S7)
+  providerCustomerId String?
+  noShowCount90d     Int       @default(0)
+  flaggedAt          DateTime? @db.Timestamptz(3)
+  anonymisedAt       DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  orders          SaversOrder[]
+  authorisations  CollectionAuthorisation[]
+  flags           ConsumerFlag[]
+  /// S10: invites this consumer accepted, and their ratings (R-PST-02)
+  acceptedInvites CollectionInvite[]
+  itemRatings     ItemRating[]
+  /// S11c: problems this consumer reported (R-ORD-33)
+  supportIssues   SupportIssue[]
+
+  @@map("consumers")
+}
+
+// ---- S7: orders, reservations, collection (SPEC §7, §8.1; foundation #4) ----
+
+/// SPEC §8.1 stored order status. Derived labels (C12) are computed, never stored.
+enum SaversOrderStatus {
+  PENDING_PAYMENT
+  PAYMENT_FAILED
+  PAID
+  AWAITING_COLLECTION
+  COLLECTED
+  NO_SHOW
+  CANCELLED_BY_CONSUMER
+  CANCELLED_BY_BUSINESS
+  CANCELLED_BY_ADMIN
+}
+
+/// R-ORD-03. DELIVERY is reserved and refused in Phase 1.
+enum FulfilmentType {
+  SELF_COLLECT
+  NOMINATED_COLLECTOR
+  GIFT
+  DELIVERY
+}
+
+enum OrderRefundState {
+  NONE
+  PARTIAL
+  FULL
+}
+
+enum OrderIssueState {
+  NONE
+  OPEN
+  RESOLVED
+}
+
+enum OrderPayoutState {
+  NOT_DUE
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  ADJUSTED
+}
+
+enum ReceiptAckState {
+  NOT_REQUIRED
+  PENDING
+  ACKNOWLEDGED
+}
+
+/// R-GFT-02
+enum GiftState {
+  UNCLAIMED
+  ACCEPTED
+  COLLECTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+  REASSIGNED
+}
+
+/// R-COL-05
+enum RedemptionMethod {
+  CONSUMER_SWIPE
+  RETAILER_CODE
+}
+
+enum OrderActorType {
+  CONSUMER
+  BUSINESS_USER
+  ADMIN
+  SYSTEM
+  PROVIDER
+}
+
+enum StockReservationStatus {
+  HELD
+  CONVERTED
+  RELEASED
+}
+
+/// Why an order ended PAYMENT_FAILED (S7b; CONTRACT §C payment-status `failureReason`).
+enum PaymentFailureReason {
+  DECLINED
+  CANCELLED
+  EXPIRED
+  STOCK_GONE
+}
+
+enum CollectionCodeStatus {
+  ACTIVE
+  USED
+  VOID
+}
+
+enum CollectionHolderType {
+  PURCHASER
+  NOMINEE
+  GIFT_RECIPIENT
+}
+
+enum CollectionAuthorisationStatus {
+  ACTIVE
+  REVOKED
+  USED
+  VOID
+}
+
+/// A consumer order at one site (R-ORD-01). Everything that prices or times the order is snapshotted at checkout
+/// (R-MKT-02), so later market or fee changes never touch it.
+model SaversOrder {
+  id                        Int                   @id @default(autoincrement())
+  publicId                  String                @unique @default(cuid())
+  /// R-ORD-11 "SV-" + 6 Crockford base32; staff show "#" + last 4
+  reference                 String                @unique
+  module                    ModuleKey             @default(SAVERS)
+  organisationId            Int
+  organisation              Organisation          @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  siteId                    Int
+  site                      Site                  @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  purchaserId               Int
+  purchaser                 Consumer              @relation(fields: [purchaserId], references: [id], onDelete: Restrict)
+  status                    SaversOrderStatus     @default(PENDING_PAYMENT)
+  fulfilmentType            FulfilmentType
+  refundState               OrderRefundState      @default(NONE)
+  issueState                OrderIssueState       @default(NONE)
+  payoutState               OrderPayoutState      @default(NOT_DUE)
+  receiptAckState           ReceiptAckState       @default(NOT_REQUIRED)
+  giftState                 GiftState?
+  currency                  String
+  /// Total charged, GST included
+  grossMinor                Int
+  /// GST included in grossMinor (0 when the business is not GST-registered, R-ORD-10)
+  taxMinor                  Int
+  savingMinor               Int
+  /// Real provider fee, read on payment (S7b)
+  feeMinor                  Int?
+  businessShareMinor        Int?
+  savefulShareMinor         Int?
+  donationMinor             Int?
+  refundedMinor             Int                   @default(0)
+  // ---- snapshots (R-MKT-02) ----
+  commissionBps             Int
+  donationEnabled           Boolean
+  donationShareBps          Int
+  donationRecipientName     String?
+  cancellationCutoffMinutes Int
+  noShowGraceMinutes        Int
+  taxRateBps                Int
+  /// Whether GST applied at checkout (organisation verification), for the receipt
+  gstRegistered             Boolean
+  /// Consumer purchase terms accepted at checkout (R-ORD-02)
+  termsVersion              String
+  /// R-RPT-14, copied from the listing; no FKs on purpose
+  snapshotGroupId           Int?
+  snapshotClusterId         Int?
+  snapshotTerritoryId       Int?
+  collectionStart           DateTime              @db.Timestamptz(3)
+  collectionEnd             DateTime              @db.Timestamptz(3)
+  lateUntil                 DateTime?             @db.Timestamptz(3)
+  /// R-ORD-07 one charge only: retries reuse it
+  paymentIntentId           String?               @unique
+  /// R-ORD-05: unique per purchaser; the body hash tells a retry from a different request
+  idempotencyKey            String
+  idempotencyBodyHash       String
+  reservationExpiresAt      DateTime              @db.Timestamptz(3)
+  collectedAt               DateTime?             @db.Timestamptz(3)
+  redemptionMethod          RedemptionMethod?
+  redeemedByType            OrderActorType?
+  redeemedByRef             String?
+  noShowAt                  DateTime?             @db.Timestamptz(3)
+  cancelledAt               DateTime?             @db.Timestamptz(3)
+  cancelReason              String?
+  /// Set with PAYMENT_FAILED (S7b)
+  paymentFailureReason      PaymentFailureReason?
+  /// Idempotency-Key of the redemption (swipe or handover) that collected the order (S8, R-COL-07)
+  redemptionIdempotencyKey  String?
+  /// Who the no-show counts against (R-ORD-35): the food recipient when the order went NO_SHOW (S8b)
+  noShowConsumerId          Int?
+  createdAt                 DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime              @updatedAt @db.Timestamptz(3)
+
+  lines           SaversOrderLine[]
+  events          OrderEvent[]
+  reservations    StockReservation[]
+  code            CollectionCode?
+  authorisations  CollectionAuthorisation[]
+  payouts         Payout[]
+  refunds         Refund[]
+  disputes        Dispute[]
+  businessCharges BusinessCharge[]
+  invites         CollectionInvite[]
+  /// S11c (R-ORD-33)
+  supportIssues   SupportIssue[]
+
+  @@unique([purchaserId, idempotencyKey])
+  /// B11 "Just collected" (S8)
+  @@index([siteId, collectedAt])
+  /// S8b no-show sweep, payout sweep, consumer no-show count
+  @@index([status, collectionEnd])
+  @@index([payoutState, updatedAt])
+  @@index([noShowConsumerId, noShowAt])
+  @@index([siteId, status, collectionStart])
+  @@index([organisationId, status, createdAt])
+  @@index([purchaserId, createdAt])
+  @@index([status, reservationExpiresAt])
+  @@index([snapshotGroupId])
+  @@index([snapshotClusterId])
+  @@index([snapshotTerritoryId])
+  /// S10 gift reminder sweep (R-GFT-06): GIFT orders awaiting collection by window start
+  @@index([fulfilmentType, status, collectionStart])
+  /// S10b My Orders ACTIVE / PAST / GIFTS for the purchaser
+  @@index([purchaserId, status, collectionStart])
+  /// S12c insights and payments: organisation-wide cohort by collection time; refunded cancellations by date (B22)
+  @@index([organisationId, collectionStart])
+  @@index([organisationId, cancelledAt])
+  @@map("savers_orders")
+}
+
+/// One listing in an order, priced as it was at checkout.
+model SaversOrderLine {
+  id                  Int           @id @default(autoincrement())
+  publicId            String        @unique @default(cuid())
+  orderId             Int
+  order               SaversOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  listingId           Int
+  listing             SaversListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  productId           Int?
+  name                String
+  kind                ProductKind
+  foodType            FoodType
+  categoryKey         String
+  quantity            Int
+  unitPriceMinor      Int
+  referencePriceMinor Int
+  netWeightKg         Decimal?      @db.Decimal(10, 3)
+  batchNumber         String?
+  foodDateType        FoodDateType
+  foodDate            DateTime?     @db.Date
+  createdAt           DateTime      @default(now()) @db.Timestamptz(3)
+
+  ratings ItemRating[]
+
+  @@index([orderId])
+  @@index([listingId])
+  /// S11c recall: purchasers of a batch (R-ORD-36)
+  @@index([batchNumber])
+  @@map("savers_order_lines")
+}
+
+/// Full order history (audit, admin timeline).
+model OrderEvent {
+  id        Int            @id @default(autoincrement())
+  orderId   Int
+  order     SaversOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String
+  actorType OrderActorType
+  actorRef  String?
+  data      Json           @default("{}")
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+  @@map("order_events")
+}
+
+/// Units held for an unpaid order (R-INV-03). HELD until paid (CONVERTED) or expired / failed (RELEASED).
+model StockReservation {
+  id        Int                    @id @default(autoincrement())
+  listingId Int
+  listing   SaversListing          @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  orderId   Int
+  order     SaversOrder            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  units     Int
+  expiresAt DateTime               @db.Timestamptz(3)
+  status    StockReservationStatus @default(HELD)
+  createdAt DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([status, expiresAt])
+  @@index([orderId])
+  @@index([listingId, status])
+  @@map("stock_reservations")
+}
+
+/// R-COL-02 six-digit fallback code (S7b generates it on payment). Stored only as a hash and an encrypted copy.
+model CollectionCode {
+  id         Int                  @id @default(autoincrement())
+  orderId    Int                  @unique
+  order      SaversOrder          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  siteId     Int
+  codeHash   String
+  codeCipher String
+  status     CollectionCodeStatus @default(ACTIVE)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
+
+  /// R-COL-02: a code is unique among the site's ACTIVE codes (S7b); generation retries on a collision.
+  @@unique([siteId, codeHash], map: "collection_codes_site_active_key", where: raw("(status = 'ACTIVE'::\"CollectionCodeStatus\")"))
+  @@index([siteId, codeHash, status])
+  @@map("collection_codes")
+}
+
+/// Who may collect an order (R-COL-06): the purchaser, a nominee or a gift recipient.
+model CollectionAuthorisation {
+  id         Int                           @id @default(autoincrement())
+  orderId    Int
+  order      SaversOrder                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  holderType CollectionHolderType
+  consumerId Int?
+  consumer   Consumer?                     @relation(fields: [consumerId], references: [id], onDelete: SetNull)
+  status     CollectionAuthorisationStatus @default(ACTIVE)
+  createdAt  DateTime                      @default(now()) @db.Timestamptz(3)
+  revokedAt  DateTime?                     @db.Timestamptz(3)
+
+  @@index([orderId, status])
+  @@index([consumerId, status])
+  @@map("collection_authorisations")
+}
+
+// ---- S10: invites (nominees, gifts) and ratings (SPEC §8.6, §8.7) ----
+
+enum CollectionInviteKind {
+  NOMINEE
+  GIFT
+}
+
+/// R-GFT-01/02. READY until accepted, declined, revoked (by the purchaser or a newer invite) or expired.
+enum CollectionInviteStatus {
+  READY
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  REVOKED
+}
+
+/// A share link for someone else to collect (NOMINEE) or receive (GIFT) an order. Only the SHA-256 of the 32-byte
+/// token is stored; the plain token exists only in the share URL. At most one READY or ACCEPTED invite per order.
+model CollectionInvite {
+  id                   Int                    @id @default(autoincrement())
+  publicId             String                 @unique @default(cuid())
+  orderId              Int
+  order                SaversOrder            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind                 CollectionInviteKind
+  tokenHash            String                 @unique
+  /// Name the purchaser typed (required for GIFT); message ≤ 150 chars (R-GFT-02)
+  recipientName        String?
+  message              String?
+  status               CollectionInviteStatus @default(READY)
+  acceptedByConsumerId Int?
+  acceptedBy           Consumer?              @relation(fields: [acceptedByConsumerId], references: [id], onDelete: SetNull)
+  /// collectionEnd + the order's no-show grace
+  expiresAt            DateTime               @db.Timestamptz(3)
+  acceptedAt           DateTime?              @db.Timestamptz(3)
+  declinedAt           DateTime?              @db.Timestamptz(3)
+  revokedAt            DateTime?              @db.Timestamptz(3)
+  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([orderId, status])
+  /// Expiry sweep
+  @@index([status, expiresAt])
+  @@index([acceptedByConsumerId, status])
+  @@map("collection_invites")
+}
+
+/// R-PST-02 five-fork rating, one per collected order line per food recipient (written from S10b).
+model ItemRating {
+  id          Int             @id @default(autoincrement())
+  orderLineId Int
+  orderLine   SaversOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Cascade)
+  consumerId  Int
+  consumer    Consumer        @relation(fields: [consumerId], references: [id], onDelete: Restrict)
+  /// 1..5
+  score       Int
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([orderLineId, consumerId])
+  @@index([consumerId])
+  @@map("item_ratings")
+}
+
+// ---- S8: outcomes, payouts, ledger, consumer flags (SPEC §8.4, §8.5, §10.3; ARCHITECTURE §3) ----
+
+/// Final pathway of Savers food (R-MFC-01). NO_SHOW is commercial only, never food saved (R-ORD-32).
+enum OutcomePathway {
+  SOLD_TO_CONSUMER
+  SOLD_TO_BUSINESS
+  DONATED
+  NO_SHOW
+  WITHDRAWN_TO_RETAIL
+  DISCARDED
+  OTHER_UNCONFIRMED
+}
+
+enum WeightBasis {
+  MEASURED
+  ESTIMATED
+  UNKNOWN
+}
+
+enum PayoutKind {
+  PAYOUT
+  REVERSAL
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+}
+
+enum ConsumerFlagReason {
+  NO_SHOWS
+  ISSUES
+}
+
+enum ConsumerFlagStatus {
+  OPEN
+  REVIEWED
+}
+
+/// S9: why money went back to the consumer (ARCHITECTURE §3)
+enum RefundReason {
+  CONSUMER_CANCEL
+  BUSINESS_CANCEL
+  STORE_CLOSED
+  ISSUE_RESOLUTION
+  ADMIN
+  RECALL
+  /// S9b: a late payment for stock already gone (S7b)
+  STOCK_GONE
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum BusinessChargeStatus {
+  OPEN
+  NETTED
+  CHARGED
+  WAIVED
+}
+
+/// Make Food Count outcome ledger (foundation #6): each unit of Savers food counted once, by final pathway.
+/// Relisted food attaches to its root listing (R-MFC-02).
+model FoodOutcome {
+  id                      Int            @id @default(autoincrement())
+  module                  ModuleKey
+  pathway                 OutcomePathway
+  siteId                  Int
+  organisationId          Int
+  /// e.g. SAVERS_ORDER_LINE; with sourceId (that row's public id) the unit of "counted once"
+  sourceType              String
+  sourceId                String
+  rootListingId           Int?
+  units                   Int
+  weightKg                Decimal?       @db.Decimal(10, 3)
+  weightBasis             WeightBasis
+  valueMinor              Int?
+  /// S11: the charity that collected a DONATED outcome (R-CON-03); no FK, like siteId/organisationId
+  recipientOrganisationId Int?
+  occurredAt              DateTime       @db.Timestamptz(3)
+  createdAt               DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([sourceType, sourceId, pathway])
+  @@index([organisationId, occurredAt])
+  @@index([siteId, occurredAt])
+  @@index([rootListingId])
+  @@map("food_outcomes")
+}
+
+/// R-CON-02: a Savers listing's remaining food handed to Saveful Connect as a donation (S11). One per Connect listing.
+model SaversConnectLink {
+  id              Int           @id @default(autoincrement())
+  saversListingId Int
+  saversListing   SaversListing @relation(fields: [saversListingId], references: [id], onDelete: Restrict)
+  foodListingId   Int           @unique
+  foodListing     FoodListing   @relation(fields: [foodListingId], references: [id], onDelete: Restrict)
+  units           Int
+  weightKg        Decimal       @db.Decimal(10, 3)
+  createdByUserId Int
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([saversListingId])
+  @@map("savers_connect_links")
+}
+
+/// Transfer of the business share to the connected account (R-PAY-01), or a reversal of one (S9, R-PAY-03).
+/// One PAYOUT per order (partial unique index); reversals are one per refund.
+model Payout {
+  id                 Int                      @id @default(autoincrement())
+  orderId            Int
+  order              SaversOrder              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  kind               PayoutKind
+  payoutAccountId    Int
+  payoutAccount      PayoutAccount            @relation(fields: [payoutAccountId], references: [id], onDelete: Restrict)
+  amountMinor        Int
+  currency           String
+  providerTransferId String?                  @unique
+  providerPayoutId   String?
+  status             PayoutStatus             @default(PENDING)
+  failureCode        String?
+  attempts           Int                      @default(0)
+  /// `payout:{orderId}` for the PAYOUT; per refund for reversals
+  idempotencyKey     String                   @unique
+  /// S9b (R-PAY-04): open business charges taken from this PAYOUT; `amountMinor` is what was left to transfer
+  nettedMinor        Int                      @default(0)
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                 @updatedAt @db.Timestamptz(3)
+  chargeRecoveries   BusinessChargeRecovery[]
+
+  @@unique([orderId], map: "payouts_order_payout_key", where: raw("(kind = 'PAYOUT'::\"PayoutKind\")"))
+  @@index([orderId, kind])
+  @@index([status, updatedAt])
+  @@index([payoutAccountId, status])
+  @@index([providerPayoutId])
+  @@map("payouts")
+}
+
+/// Immutable money ledger (R-PAY-08): one row per movement; never updated or deleted.
+model LedgerEntry {
+  id             Int      @id @default(autoincrement())
+  orderId        Int?
+  organisationId Int?
+  /// e.g. CHARGE, FEE, TRANSFER, REVERSAL, REFUND, DONATION (S8b/S9 define the set)
+  type           String
+  amountMinor    Int
+  currency       String
+  providerRef    String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+  @@index([organisationId, createdAt])
+  @@index([providerRef])
+  @@map("ledger_entries")
+}
+
+/// Repeated no-shows / issues for admin review (R-ORD-35). No automatic ban.
+/// S9 (R-PAY-02/03/04): a refund to the consumer. Money effects (ledger, share recompute, reversal, business charge)
+/// are applied when the provider confirms it (SUCCEEDED).
+model Refund {
+  id               Int             @id @default(autoincrement())
+  orderId          Int
+  order            SaversOrder     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  providerRefundId String?         @unique
+  amountMinor      Int
+  currency         String
+  reason           RefundReason
+  businessCaused   Boolean
+  status           RefundStatus    @default(PENDING)
+  failureReason    String?
+  /// The caller's key (e.g. `cancel:{orderId}`); the same key never refunds twice
+  idempotencyKey   String          @unique
+  createdByType    OrderActorType
+  createdByRef     String?
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+  businessCharge   BusinessCharge?
+
+  @@index([orderId, createdAt])
+  @@index([status, updatedAt])
+  @@map("refunds")
+}
+
+/// S9 (R-PAY-04): the processing-fee share of a business-caused refund, netted from later payouts (S9b).
+model BusinessCharge {
+  id                Int                       @id @default(autoincrement())
+  organisationId    Int
+  orderId           Int?
+  order             SaversOrder?              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refundId          Int?                      @unique
+  refund            Refund?                   @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  reason            String
+  amountMinor       Int
+  currency          String
+  status            BusinessChargeStatus      @default(OPEN)
+  settledByPayoutId Int?
+  /// S9b: recovered so far (netted and/or charged); NETTED or CHARGED once it equals `amountMinor`
+  recoveredMinor    Int                       @default(0)
+  /// S9b: the card collection now trying to recover it (not netted meanwhile)
+  collectionId      Int?
+  collection        BusinessChargeCollection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  createdAt         DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                  @updatedAt @db.Timestamptz(3)
+  recoveries        BusinessChargeRecovery[]
+
+  @@index([organisationId, status, createdAt])
+  @@index([orderId])
+  @@index([collectionId])
+  @@index([status, createdAt])
+  @@map("business_charges")
+}
+
+enum BusinessChargeRecoveryMethod {
+  NETTED
+  CHARGED
+}
+
+/// S9b (R-PAY-04): one recovery of (part of) a business charge: netted from a payout or charged to the saved method.
+model BusinessChargeRecovery {
+  id           Int                          @id @default(autoincrement())
+  chargeId     Int
+  charge       BusinessCharge               @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  method       BusinessChargeRecoveryMethod
+  amountMinor  Int
+  payoutId     Int?
+  payout       Payout?                      @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  collectionId Int?
+  collection   BusinessChargeCollection?    @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  createdAt    DateTime                     @default(now()) @db.Timestamptz(3)
+
+  @@index([chargeId])
+  @@index([payoutId])
+  @@index([collectionId])
+  @@map("business_charge_recoveries")
+}
+
+enum BusinessChargeCollectionStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+/// S9b (R-PAY-04): charges unrecovered after 30 days, charged together to the organisation's saved payment method.
+model BusinessChargeCollection {
+  id                Int                            @id @default(autoincrement())
+  organisationId    Int
+  amountMinor       Int
+  currency          String
+  status            BusinessChargeCollectionStatus @default(PENDING)
+  providerPaymentId String?                        @unique
+  /// `business-charges:{organisationId}:{currency}:{YYYY-MM-DD}`: at most one attempt per organisation and day
+  idempotencyKey    String                         @unique
+  failureReason     String?
+  createdAt         DateTime                       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                       @updatedAt @db.Timestamptz(3)
+  charges           BusinessCharge[]
+  recoveries        BusinessChargeRecovery[]
+
+  @@index([organisationId, createdAt])
+  @@index([status, updatedAt])
+  @@map("business_charge_collections")
+}
+
+enum StoreClosureReason {
+  CLOSING_EARLY
+  RAN_OUT
+  EMERGENCY
+  OTHER
+}
+
+/// S9b (R-CLS-01, B10.1): "Close Savers for today", once per site and local date (a repeat returns this row).
+model SiteClosure {
+  id             Int                @id @default(autoincrement())
+  siteId         Int
+  organisationId Int
+  /// The site's local date
+  localDate      DateTime           @db.Date
+  reason         StoreClosureReason
+  note           String?
+  idempotencyKey String
+  closedByUserId Int
+  refundedOrders Int
+  pausedListings Int
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@unique([siteId, localDate])
+  @@index([organisationId, createdAt])
+  @@map("site_closures")
+}
+
+enum AdminTaskType {
+  /// S9b: a 30-day business charge could not be charged to the saved payment method
+  BUSINESS_CHARGE_FAILED
+  /// S9c (R-PAY-05): a consumer disputed a Savers charge (ref `dispute:{providerDisputeId}`)
+  DISPUTE_OPENED
+}
+
+enum DisputeStatus {
+  OPEN
+  WON
+  LOST
+}
+
+/// S9c (R-PAY-05): a chargeback / inquiry on a Savers order's charge, kept in step with the provider's dispute.
+model Dispute {
+  id                Int           @id @default(autoincrement())
+  orderId           Int
+  order             SaversOrder   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  providerDisputeId String        @unique
+  providerChargeId  String?
+  amountMinor       Int
+  currency          String
+  reason            String
+  status            DisputeStatus @default(OPEN)
+  /// The provider's own status (needs_response, under_review, won, lost, warning_closed, …)
+  providerStatus    String
+  openedAt          DateTime      @db.Timestamptz(3)
+  closedAt          DateTime?     @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([orderId, status])
+  @@index([status, createdAt])
+  @@map("disputes")
+}
+
+enum ReconciliationStatus {
+  OK
+  MISMATCH
+  FAILED
+}
+
+/// S9c (R-PAY-08): one daily comparison of svforb's money records with the provider's balance transactions.
+model ReconciliationRun {
+  id         Int                  @id @default(autoincrement())
+  /// The UTC day compared
+  day        DateTime             @unique @db.Date
+  status     ReconciliationStatus
+  checked    Int
+  mismatches Int
+  details    Json
+  startedAt  DateTime             @db.Timestamptz(3)
+  finishedAt DateTime             @db.Timestamptz(3)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([status, day])
+  @@map("reconciliation_runs")
+}
+
+enum AdminTaskStatus {
+  OPEN
+  DONE
+}
+
+/// S9b: work for Saveful admins (portal PB2 lists them). One OPEN task per (type, ref); a repeat updates it.
+model AdminTask {
+  id               Int             @id @default(autoincrement())
+  type             AdminTaskType
+  status           AdminTaskStatus @default(OPEN)
+  /// e.g. `org:{organisationId}`
+  ref              String
+  organisationId   Int?
+  orderId          Int?
+  details          Json
+  resolvedAt       DateTime?       @db.Timestamptz(3)
+  resolvedByUserId Int?
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([type, ref], map: "admin_tasks_open_key", where: raw("(status = 'OPEN'::\"AdminTaskStatus\")"))
+  @@index([status, createdAt])
+  @@index([organisationId, createdAt])
+  @@map("admin_tasks")
+}
+
+model ConsumerFlag {
+  id               Int                @id @default(autoincrement())
+  consumerId       Int
+  consumer         Consumer           @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+  reason           ConsumerFlagReason
+  count            Int
+  status           ConsumerFlagStatus @default(OPEN)
+  /// Admin's review note (PB2c `POST /admin/savers/flags/:id/review`)
+  note             String?
+  /// S11c: when and by whom the flag was reviewed (status REVIEWED)
+  reviewedAt       DateTime?          @db.Timestamptz(3)
+  reviewedByUserId Int?
+  createdAt        DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @db.Timestamptz(3)
+
+  /// One OPEN flag per consumer and reason (S8b)
+  @@unique([consumerId, reason], map: "consumer_flags_open_key", where: raw("(status = 'OPEN'::\"ConsumerFlagStatus\")"))
+  @@index([consumerId, reason, status])
+  @@index([status, createdAt])
+  @@map("consumer_flags")
+}
+
+/// S11c (R-ORD-33/34): a consumer's problem report on a paid order (C12.2, B24, admin). Site and organisation are
+/// copied from the order (no FKs) so the business list reads one index.
+model SupportIssue {
+  id                     Int                @id @default(autoincrement())
+  publicId               String             @unique @default(cuid())
+  orderId                Int
+  order                  SaversOrder        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  consumerId             Int
+  consumer               Consumer           @relation(fields: [consumerId], references: [id], onDelete: Restrict)
+  organisationId         Int
+  siteId                 Int
+  reason                 SupportIssueReason
+  details                String
+  /// Private S3 keys (`savers/issues/<opaque consumer hash>/…`); shown as short-lived presigned links
+  photoKeys              String[]           @default([])
+  status                 SupportIssueStatus @default(OPEN)
+  /// Saveful's suggested refund (admin propose, PB2c)
+  proposedRefundMinor    Int?
+  proposedAt             DateTime?          @db.Timestamptz(3)
+  businessReply          String?
+  businessRepliedAt      DateTime?          @db.Timestamptz(3)
+  businessReplyUserId    Int?
+  businessAcceptedAt     DateTime?          @db.Timestamptz(3)
+  businessAcceptedUserId Int?
+  /// Admin resolution (PB2c), e.g. REFUND / NO_REFUND
+  resolution             String?
+  refundMinor            Int?
+  resolvedByUserId       Int?
+  resolvedAt             DateTime?          @db.Timestamptz(3)
+  businessCaused         Boolean?
+  createdAt              DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @db.Timestamptz(3)
+
+  /// One unresolved issue per order (S11c)
+  @@unique([orderId], map: "support_issues_open_order_key", where: raw("(status <> 'RESOLVED'::\"SupportIssueStatus\")"))
+  @@index([orderId])
+  /// B24 list and needs-attention count
+  @@index([organisationId, status, createdAt])
+  @@index([siteId, status, createdAt])
+  /// Admin list (PB2c)
+  @@index([status, createdAt])
+  /// R-ORD-35 issue flag count
+  @@index([consumerId, createdAt])
+  @@map("support_issues")
+}
+
+/// S11c: C12.2 reasons, verbatim in the app: Food not as described · Missing items · Quality or food safety ·
+/// Shop closed or couldn't find my order · Something else
+enum SupportIssueReason {
+  NOT_AS_DESCRIBED
+  MISSING_ITEMS
+  QUALITY_OR_SAFETY
+  SHOP_CLOSED_OR_NOT_FOUND
+  OTHER
+}
+
+/// S11c (ARCHITECTURE §3): OPEN → AWAITING_BUSINESS (Saveful proposed) → AWAITING_ADMIN (business replied or accepted) → RESOLVED
+enum SupportIssueStatus {
+  OPEN
+  AWAITING_BUSINESS
+  AWAITING_ADMIN
+  RESOLVED
+}
+
+/// S11c (R-ORD-36): a batch recall by the business or by Saveful. No FKs: a record of what happened.
+model SaversRecall {
+  id                  Int      @id @default(autoincrement())
+  publicId            String   @unique @default(cuid())
+  organisationId      Int
+  batchNumber         String
+  productId           Int?
+  reason              String
+  instructions        String
+  /// BUSINESS or ADMIN (Saveful-initiated)
+  initiatedBy         String
+  createdByUserId     Int
+  /// Sites the recall covered (the caller's reach); empty = every site of the organisation
+  siteIds             Int[]    @default([])
+  removedListingCount Int      @default(0)
+  affectedOrderCount  Int      @default(0)
+  cancelledOrderCount Int      @default(0)
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, createdAt])
+  @@map("savers_recalls")
+}
+
+/// S13 (R-PAY-07, CONTRACT B.11): one monthly Savers statement per organisation and currency, written on the 1st of
+/// the month (organisation timezone) for the previous month. A snapshot: later refunds never change it. No FK to
+/// organisations on purpose (like food_outcomes), so nothing here touches existing tables.
+model SaversStatement {
+  id             Int       @id @default(autoincrement())
+  publicId       String    @unique @default(cuid())
+  organisationId Int
+  /// YYYY-MM in `timezone`
+  period         String
+  currency       String
+  timezone       String
+  /// { grossMinor, feesMinor, commissionMinor, refundsMinor, netMinor, donatedBySavefulMinor, donationRecipientName, orders }
+  totalsJson     Json
+  /// The month's payment rows (B22 shape), so the CSV is reproducible exactly
+  rowsJson       Json
+  /// Reserved for an S3 copy of the CSV; the export is built from rowsJson
+  csvKey         String?
+  emailedAt      DateTime? @db.Timestamptz(3)
+  /// Admin addresses the statement was already emailed to, so a retry after a partial failure skips them
+  emailedTo      String[]  @default([])
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([organisationId, period, currency])
+  @@index([organisationId, period])
+  @@index([emailedAt, createdAt])
+  @@map("savers_statements")
+}
+
+/// S14a: where one recurring occurrence is (SPEC §5.8)
+enum RecurringOccurrenceStatus {
+  /// Claimed by the generator; the listing is being created
+  PENDING
+  /// Draft created; the business must confirm it (POST /savers/listings/:id/confirm)
+  AWAITING_CONFIRMATION
+  PUBLISHED
+  /// Not listed: not confirmed before the window ended, the rule was deleted, or generation/publishing was refused
+  SKIPPED
+}
+
+/// S14a: a basic recurring listing (SPEC §5.8, CONTRACT B.3 recurring). Weekdays and times are in the site's timezone.
+model RecurringListingRule {
+  id                      Int         @id @default(autoincrement())
+  publicId                String      @unique @default(cuid())
+  organisationId          Int
+  siteId                  Int
+  site                    Site        @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId               Int?
+  product                 Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
+  kind                    ProductKind
+  /// CONTRACT B.3 create fields the business set (no site, times or batch); the product fills the rest at generation
+  template                Json
+  /// ISO weekdays, 1 = Monday … 7 = Sunday (site-local)
+  daysOfWeek              Int[]
+  /// Site-local "HH:mm"; an end at or before the start ends the next day
+  windowStartLocal        String
+  windowEndLocal          String
+  /// Site-local "HH:mm" on the occurrence day; null = available as soon as published
+  availableFromLocal      String?
+  /// foodDate = occurrence date + this many days (USE_BY / BEST_BEFORE)
+  foodDateOffsetDays      Int         @default(0)
+  /// Local date of the next occurrence to generate, and when (its collection start − 24 h). Null when inactive
+  nextOccurrenceDate      DateTime?   @db.Date
+  generateAt              DateTime?   @db.Timestamptz(3)
+  autoPublish             Boolean     @default(false)
+  /// The rule's stored safety declaration (R-LST-07), valid for 7 days from here
+  declarationRenewedAt    DateTime?   @db.Timestamptz(3)
+  declarationUserId       Int?
+  declarationTermsVersion String?
+  active                  Boolean     @default(true)
+  deletedAt               DateTime?   @db.Timestamptz(3)
+  /// CONTRACT §A Idempotency-Key on create, with a hash of the body (same key + other body → 409)
+  idempotencyKey          String?
+  requestHash             String?
+  createdByUserId         Int
+  createdAt               DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime    @updatedAt @db.Timestamptz(3)
+
+  occurrences RecurringListingOccurrence[]
+
+  @@unique([organisationId, idempotencyKey])
+  /// The generator: due rules
+  @@index([active, generateAt])
+  @@index([organisationId, siteId])
+  @@index([siteId])
+  @@index([productId])
+  @@map("recurring_listing_rules")
+}
+
+/// S14a: one generated day of a rule. The unique (ruleId, occurrenceDate) makes generation exactly-once.
+model RecurringListingOccurrence {
+  id              Int                       @id @default(autoincrement())
+  ruleId          Int
+  rule            RecurringListingRule      @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  /// Site-local date the collection window starts
+  occurrenceDate  DateTime                  @db.Date
+  collectionStart DateTime                  @db.Timestamptz(3)
+  collectionEnd   DateTime                  @db.Timestamptz(3)
+  status          RecurringOccurrenceStatus @default(PENDING)
+  listingId       Int?
+  listing         SaversListing?            @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  /// Why it was skipped (SAVERS_* code, NOT_CONFIRMED, RULE_DELETED) or why auto-publish fell back to confirm
+  reason          String?
+  /// SAVERS_RECURRING_CONFIRM sent (or auto-publish settled): the repair pass does not repeat it
+  notifiedAt      DateTime?                 @db.Timestamptz(3)
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@unique([ruleId, occurrenceDate])
+  /// Skip sweep (unconfirmed drafts whose window ended) and the repair pass
+  @@index([status, collectionEnd])
+  @@index([listingId])
+  @@map("recurring_listing_occurrences")
+}
+
+/// S14b: Savers defaults for a site (CONTRACT B.3 site settings). Separate from Connect's Site.collection* columns,
+/// which are only read as the fallback; Connect is never affected.
+model SiteSaversDefaults {
+  id                      Int      @id @default(autoincrement())
+  siteId                  Int      @unique
+  site                    Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  /// Site-local "HH:mm" prefilled on B06 (null = fall back to the site's collection hours)
+  defaultWindowStartLocal String?
+  defaultWindowEndLocal   String?
+  collectionInstructions  String?
+  /// Savers collection hours (R-LST-03 warning); empty days = fall back to the site's
+  collectionDays          String[] @default([])
+  collectionStartLocal    String?
+  collectionEndLocal      String?
+  updatedByUserId         Int?
+  createdAt               DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("site_savers_defaults")
+}
+
+enum SaversBulkRequestStatus {
+  RUNNING
+  COMPLETED
+}
+
+/// S14b: one POST /savers/listings/bulk by Idempotency-Key, with each row's outcome stored as it goes, so a retry
+/// returns the same result (or resumes after a crash) and never lists the same row twice.
+model SaversBulkListingRequest {
+  id             Int                     @id @default(autoincrement())
+  organisationId Int
+  siteId         Int
+  userId         Int
+  idempotencyKey String
+  requestHash    String
+  status         SaversBulkRequestStatus @default(RUNNING)
+  /// { "<index>": { listingId } | { code, message } }
+  result         Json                    @default("{}")
+  createdAt      DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @db.Timestamptz(3)
+
+  @@unique([organisationId, idempotencyKey])
+  @@index([createdAt])
+  @@map("savers_bulk_listing_requests")
+}
+
+/// S14c: a business user's channel for one Savers notification type (CONTRACT B.9). No row = PUSH (the default).
+model BusinessNotificationPreference {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  /// SAVERS_NEW_ORDER, … (SPEC §9 business types)
+  type      String
+  /// PUSH | EMAIL | BOTH | OFF
+  channel   String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, type])
+  @@map("business_notification_preferences")
+}
+
+enum ProductImportStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// S14c table for the PB1 product CSV import (CONTRACT B.2): one upload, processed by the `savers-product-import` job.
+model ProductImportJob {
+  id             Int                 @id @default(autoincrement())
+  /// `jobId` in the API
+  publicId       String              @unique @default(cuid())
+  organisationId Int
+  userId         Int
+  /// Site for SITE-scope rows (null = ORG rows only)
+  siteId         Int?
+  idempotencyKey String
+  requestHash    String?
+  status         ProductImportStatus @default(QUEUED)
+  rowsTotal      Int                 @default(0)
+  rowsOk         Int                 @default(0)
+  rowsFailed     Int                 @default(0)
+  /// [{ row, field, code }]
+  errors         Json                @default("[]")
+  /// The uploaded CSV (≤ 2 MB), cleared once the job has finished
+  csv            String?
+  /// Rows already processed (a restarted job continues from here)
+  rowsDone       Int                 @default(0)
+  startedAt      DateTime?           @db.Timestamptz(3)
+  finishedAt     DateTime?           @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@unique([organisationId, idempotencyKey])
+  @@index([status, createdAt])
+  @@map("product_import_jobs")
+}
+
+/// S16: one Stripe product per (site, module price) so each invoice line reads "<Site> · <Module> · <code>".
+/// key = "site:<siteId>:<priceKey>" or "org:<orgId>:SELL_MORE".
+model ModuleBillingProduct {
+  id              Int      @id @default(autoincrement())
+  organisationId  Int
+  key             String   @unique
+  stripeProductId String
+  name            String
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([organisationId])
+  @@map("module_billing_products")
+}
+
+/// S16: billing payment notices sent (failed once per invoice attempt; recovered once per invoice). The unique key
+/// makes Stripe's retried webhooks send nothing twice.
+model BillingPaymentNotice {
+  id              Int      @id @default(autoincrement())
+  organisationId  Int
+  stripeInvoiceId String
+  kind            String
+  attempt         Int
+  amountMinor     Int
+  currency        String
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([stripeInvoiceId, kind, attempt])
+  @@index([organisationId, createdAt])
+  @@map("billing_payment_notices")
 }

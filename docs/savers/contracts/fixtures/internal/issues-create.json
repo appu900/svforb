@@ -1,0 +1,9 @@
+{
+  "response200": {
+    "id": "cmxmj2tc90003ntrffvz1ibia",
+    "orderId": "cmxmj2tay0001ntrfk1fltoc1",
+    "status": "OPEN",
+    "reason": "MISSING_ITEMS",
+    "reportedAt": "2026-11-30T00:00:00.000Z"
+  }
+}

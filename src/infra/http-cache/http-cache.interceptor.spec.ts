@@ -14,7 +14,7 @@ import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { RedisService } from '../redis/redis.service';
 import { InvalidatesCache, NoCache } from './http-cache.decorators';
-import { domainForPath } from './http-cache.domains';
+import { domainForPath, isNoCachePath } from './http-cache.domains';
 import { HttpCacheModule } from './http-cache.module';
 
 /** Just enough of RedisService for the cache, held in memory. */
@@ -99,6 +99,28 @@ class BillingTestController {
   }
 }
 
+@Controller('savers')
+class SaversTestController {
+  @Get('offers')
+  offers() {
+    calls++;
+    return { calls };
+  }
+}
+
+@Controller('internal')
+class InternalTestController {
+  @Get('savers/stock')
+  stock() {
+    calls++;
+    return { calls };
+  }
+  @Post('savers/orders')
+  order() {
+    return { ok: true };
+  }
+}
+
 describe('HttpCacheInterceptor', () => {
   let app: INestApplication;
   let redis: FakeRedis;
@@ -116,7 +138,13 @@ describe('HttpCacheInterceptor', () => {
 
     const moduleRef = await Test.createTestingModule({
       imports: [FakeRedisModule, HttpCacheModule],
-      controllers: [SitesTestController, DriversTestController, BillingTestController],
+      controllers: [
+        SitesTestController,
+        DriversTestController,
+        BillingTestController,
+        SaversTestController,
+        InternalTestController,
+      ],
     }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('/api/v1');
@@ -189,6 +217,56 @@ describe('HttpCacheInterceptor', () => {
   });
 });
 
+describe('HttpCacheInterceptor — Savers routes (S0)', () => {
+  let app: INestApplication;
+  let redis: FakeRedis;
+
+  beforeEach(async () => {
+    calls = 0;
+    redis = new FakeRedis();
+    @Global()
+    @Module({
+      providers: [{ provide: RedisService, useValue: redis }],
+      exports: [RedisService],
+    })
+    class FakeRedisModule {}
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [FakeRedisModule, HttpCacheModule],
+      controllers: [SitesTestController, SaversTestController, InternalTestController],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('/api/v1');
+    await app.init();
+  });
+
+  afterEach(() => app.close());
+
+  const get = (path: string) => request(app.getHttpServer()).get(`/api/v1/${path}`);
+  const post = (path: string) => request(app.getHttpServer()).post(`/api/v1/${path}`);
+
+  it('caches /savers reads in the savers domain', async () => {
+    await get('savers/offers');
+    const second = await get('savers/offers');
+    expect(second.headers['x-cache']).toBe('HIT');
+  });
+
+  it('never caches /internal reads, even without @NoCache', async () => {
+    const first = await get('internal/savers/stock');
+    const second = await get('internal/savers/stock');
+    expect(first.headers['x-cache']).toBeUndefined();
+    expect(second.body).toEqual({ calls: 2 });
+  });
+
+  it('an /internal write invalidates savers but leaves other domains cached', async () => {
+    await get('sites');
+    await get('savers/offers');
+    await post('internal/savers/orders');
+    expect((await get('sites')).headers['x-cache']).toBe('HIT');
+    expect((await get('savers/offers')).headers['x-cache']).toBe('MISS');
+  });
+});
+
 describe('domainForPath', () => {
   it('prefers the longest matching prefix', () => {
     expect(domainForPath('/api/v1/enterprise/reports/dashboard')).toBe('activity');
@@ -203,5 +281,20 @@ describe('domainForPath', () => {
   it('leaves unmapped routes uncached', () => {
     expect(domainForPath('/api/v1/health')).toBeNull();
     expect(domainForPath('/api/v1')).toBeNull();
+  });
+});
+
+describe('Savers cache prefixes (S0)', () => {
+  it('maps savers, admin/savers and internal to the savers domain', () => {
+    expect(domainForPath('/api/v1/savers/offers')).toBe('savers');
+    expect(domainForPath('/api/v1/admin/savers/markets')).toBe('savers');
+    expect(domainForPath('/api/v1/internal/savers/orders')).toBe('savers');
+  });
+
+  it('marks only /internal as never cached', () => {
+    expect(isNoCachePath('/api/v1/internal/savers/orders')).toBe(true);
+    expect(isNoCachePath('/api/v1/internal')).toBe(true);
+    expect(isNoCachePath('/api/v1/internals')).toBe(false);
+    expect(isNoCachePath('/api/v1/savers/offers')).toBe(false);
   });
 });

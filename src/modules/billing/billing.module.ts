@@ -5,6 +5,7 @@ import { AuthModule } from '../auth/auth.module';
 import { BillingController } from './billing.controller';
 import { BillingQueueService, BILLING_QUEUE } from './queues/billing.queue.service';
 import { BillingService } from './services/billing.service';
+import { BillingNoticeService } from './services/billing-notice.service';
 import { StripeService } from './services/stripe.service';
 import { StripeWebhookService } from './services/stripe-webhook.service';
 import { StripeWebhookController } from './stripe-webhook.controller';
@@ -17,9 +18,10 @@ import { BillingWorker } from './workers/billing.worker';
     StripeService,
     StripeWebhookService,
     BillingService,
+    BillingNoticeService,
     BillingQueueService,
     BillingWorker,
   ],
-  exports: [StripeService, BillingService],
+  exports: [StripeService, BillingService, BillingNoticeService],
 })
 export class BillingModule {}

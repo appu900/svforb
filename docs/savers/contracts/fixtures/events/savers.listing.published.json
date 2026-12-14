@@ -1,0 +1,27 @@
+{
+  "events": [
+    {
+      "eventId": "e0335441-22e2-4e67-ab98-48f380fbfbc7",
+      "type": "savers.listing.published",
+      "occurredAt": "2026-11-30T00:00:00.000Z",
+      "version": 1,
+      "data": {
+        "lat": -37.8136,
+        "lng": 144.9631,
+        "kind": "BAG",
+        "orgId": 1,
+        "siteRef": "site_1",
+        "foodType": "READY_TO_EAT",
+        "isRelist": false,
+        "listingId": "cmxmj43w10000efrfvtdmd9cy",
+        "categoryKey": "BAKERY",
+        "siteTimezone": "Australia/Melbourne",
+        "collectionEnd": "2026-11-30T06:00:00.000Z",
+        "isNewRetailer": true,
+        "collectionStart": "2026-11-30T04:00:00.000Z",
+        "saverPriceMinor": 600,
+        "referencePriceMinor": 1800
+      }
+    }
+  ]
+}

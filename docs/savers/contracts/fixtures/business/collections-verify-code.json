@@ -1,0 +1,39 @@
+{
+  "response200": {
+    "orderId": "cmxmj2ctl000intrfwlblikiq",
+    "shortRef": "#YA6F",
+    "lines": [
+      {
+        "name": "Bakery Bag",
+        "quantity": 1
+      }
+    ],
+    "paymentStatus": "PAID",
+    "giftOrNominee": false,
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "lateUntil": null
+  },
+  "response400Invalid": {
+    "statusCode": 400,
+    "code": "SAVERS_CODE_INVALID",
+    "message": "This code is not valid."
+  },
+  "response409AlreadyCollected": {
+    "statusCode": 409,
+    "code": "SAVERS_ALREADY_COLLECTED",
+    "message": "This order has already been collected.",
+    "details": {
+      "collectedAt": "2026-11-30T04:30:00.000Z",
+      "method": "RETAILER_CODE"
+    }
+  },
+  "response429Locked": {
+    "statusCode": 429,
+    "code": "SAVERS_CODE_LOCKED",
+    "message": "Too many wrong codes. Try again later.",
+    "details": {
+      "lockedUntil": "2026-11-30T04:45:00.000Z"
+    }
+  }
+}

@@ -304,4 +304,33 @@ describe('BillingService (modular billing)', () => {
       );
     });
   });
+  describe('S16: organisations on module billing', () => {
+    function onModules(built: ReturnType<typeof build>) {
+      built.prisma.organisation.findUnique.mockResolvedValue({
+        id: ORG_ID, name: 'Venue', region: 'AU', freeTrialUsedAt: null, billingModel: 'MODULES',
+      });
+      return built;
+    }
+
+    it('refuses change-plan, preview and checkout with 409 MODULE_BILLING_ACTIVE, without calling Stripe', async () => {
+      const { service, stripe } = onModules(build({ orgSub: liveSub(MFC_SINGLE) }));
+      for (const call of [
+        () => service.changePlan(admin(), { planId: CONNECT_SINGLE.id } as never),
+        () => service.previewPlanChange(admin(), { planId: CONNECT_SINGLE.id } as never),
+        () => service.createCheckoutSession(admin(), { planId: CONNECT_SINGLE.id } as never),
+      ]) {
+        await expect(call()).rejects.toMatchObject({ status: 409, response: { error: 'MODULE_BILLING_ACTIVE' } });
+      }
+      expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+    });
+
+    it('a site added or removed goes to module billing, not the plan quantity', async () => {
+      const { service, stripe } = onModules(build({ orgSub: { ...liveSub(CONNECT_MULTI), quantity: 3 }, siteCount: 4 }));
+      const sync = jest.fn().mockResolvedValue(undefined);
+      service.registerModuleBillingSync(sync);
+      await service.syncSiteQuantity(ORG_ID);
+      expect(sync).toHaveBeenCalledWith(ORG_ID);
+      expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+    });
+  });
 });

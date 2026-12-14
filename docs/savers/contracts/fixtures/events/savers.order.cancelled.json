@@ -1,0 +1,17 @@
+{
+  "events": [
+    {
+      "eventId": "f2b5768b-8afa-4bb3-8b9f-e6f92ba3d37b",
+      "type": "savers.order.cancelled",
+      "occurredAt": "2026-11-30T00:00:00.000Z",
+      "version": 1,
+      "data": {
+        "by": "CONSUMER",
+        "reason": "Plans changed",
+        "orderId": "cmxmj316y0001ntrfwnmjsek0",
+        "refundMinor": 600,
+        "purchaserRef": "usr_665f1c2ab3d4e5f6a7b8c9d0"
+      }
+    }
+  ]
+}

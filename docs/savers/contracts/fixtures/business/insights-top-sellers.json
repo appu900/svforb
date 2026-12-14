@@ -1,0 +1,20 @@
+{
+  "response200": {
+    "rows": [
+      {
+        "rank": 1,
+        "name": "Daily Fresh Bag",
+        "sold": 24,
+        "salesMinor": 19200,
+        "soldPct": 96
+      },
+      {
+        "rank": 2,
+        "name": "Bakery Bag",
+        "sold": 16,
+        "salesMinor": 12800,
+        "soldPct": 80
+      }
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "response200": {
+    "period": {
+      "from": "2026-11-01",
+      "to": "2026-11-30"
+    },
+    "timezone": "Australia/Melbourne",
+    "currencies": [
+      {
+        "currency": "AUD",
+        "salesMinor": 1200,
+        "soldUnits": 2,
+        "listedUnits": 10,
+        "sellThroughPct": 20,
+        "uniqueBuyers": 1,
+        "orders": 1,
+        "grossMinor": 1200,
+        "refundsMinor": 0,
+        "feesMinor": 30,
+        "commissionMinor": 234,
+        "businessNetMinor": 936,
+        "donatedBySavefulMinor": 23,
+        "savefulNetMinor": 211
+      }
+    ],
+    "activity": {
+      "businesses": 1,
+      "sites": 1,
+      "listings": 1,
+      "unitsListed": 10
+    },
+    "food": {
+      "soldToCustomersKg": 0,
+      "donatedKg": 0,
+      "mfcRecordedKg": 0
+    },
+    "attention": {
+      "issuesForSaveful": 0,
+      "openFlags": 1,
+      "failedPayouts": 1,
+      "deadOutboxEvents": 0,
+      "suspendedBusinesses": 0
+    }
+  }
+}

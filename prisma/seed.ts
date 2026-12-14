@@ -4,6 +4,7 @@ import 'dotenv/config';
 import { BillingModule, OrgType, PlanScope, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createPgPool } from '../src/infra/prisma/create-pg-pool';
+import { seedSavers } from './seed-savers';
 
 /**
  * Seeds the subscription catalogue.
@@ -560,6 +561,7 @@ async function main() {
 }
 
 main()
+  .then(() => seedSavers(prisma))
   .then(() => console.log('Seed complete.'))
   .catch((e) => {
     console.error(e);

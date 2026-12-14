@@ -1,0 +1,29 @@
+{
+  "request": {
+    "defaultWindowStartLocal": "16:00",
+    "defaultWindowEndLocal": "18:00",
+    "collectionInstructions": "Collect at the side door.",
+    "collectionHours": {
+      "days": [
+        "SAT"
+      ],
+      "start": "09:00",
+      "end": "12:00"
+    }
+  },
+  "response200": {
+    "siteId": "<siteId>",
+    "siteTimezone": "Australia/Melbourne",
+    "defaultWindowStartLocal": "16:00",
+    "defaultWindowEndLocal": "18:00",
+    "collectionInstructions": "Collect at the side door.",
+    "collectionHours": {
+      "days": [
+        "SAT"
+      ],
+      "start": "09:00",
+      "end": "12:00"
+    },
+    "updatedAt": "<iso>"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "setup200": {
+    "clientSecret": "seti_fake_2_secret_fake"
+  },
+  "response200": {
+    "brand": "visa",
+    "last4": "4242",
+    "expMonth": 12,
+    "expYear": 2030
+  }
+}

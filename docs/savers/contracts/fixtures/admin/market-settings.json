@@ -1,0 +1,93 @@
+{
+  "response201": {
+    "version": {
+      "versionId": 0,
+      "effectiveFrom": "2026-11-30T13:00:00.000Z",
+      "commissionBps": 2500,
+      "donationEnabled": true,
+      "donationShareBps": 1000,
+      "donationRecipientName": "Thankful for Farmers (Thankful Foundation)",
+      "estimatedFeeBps": 175,
+      "estimatedFeeFixedMinor": 30,
+      "cancellationCutoffMinutes": 120,
+      "noShowGraceMinutes": 30,
+      "reservationTtlSeconds": 600,
+      "issueReportWindowHours": 24,
+      "purchaseLimitsEnabled": false,
+      "defaultMaxPerCustomer": null,
+      "minBagDiscountBps": null,
+      "minItemDiscountBps": null,
+      "minOrderTotalMinor": null,
+      "noShowFlagThreshold": 3,
+      "issueFlagThreshold": 3,
+      "flagWindowDays": 90,
+      "allergenLabels": [
+        {
+          "key": "gluten",
+          "label": "Gluten"
+        },
+        {
+          "key": "egg",
+          "label": "Egg"
+        },
+        {
+          "key": "milk",
+          "label": "Milk/Dairy"
+        },
+        {
+          "key": "soy",
+          "label": "Soy"
+        },
+        {
+          "key": "sesame",
+          "label": "Sesame"
+        },
+        {
+          "key": "peanut",
+          "label": "Peanut"
+        },
+        {
+          "key": "tree_nuts",
+          "label": "Tree nuts"
+        },
+        {
+          "key": "fish",
+          "label": "Fish"
+        },
+        {
+          "key": "crustacea",
+          "label": "Crustacea"
+        },
+        {
+          "key": "mollusc",
+          "label": "Mollusc"
+        },
+        {
+          "key": "lupin",
+          "label": "Lupin"
+        },
+        {
+          "key": "wheat",
+          "label": "Wheat"
+        },
+        {
+          "key": "sulphites",
+          "label": "Sulphites"
+        }
+      ],
+      "dateRules": {
+        "noTimeUseByMeans": "23:59"
+      },
+      "reason": "Confirmed with the business",
+      "createdAt": "<iso>"
+    },
+    "status": "LIVE",
+    "preview": {
+      "grossMinor": 1000,
+      "estimatedFeeMinor": 48,
+      "businessMinor": 714,
+      "savefulMinor": 238,
+      "donationMinor": 24
+    }
+  }
+}

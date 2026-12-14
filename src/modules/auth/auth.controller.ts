@@ -28,7 +28,11 @@ import { ResendVerficationOtpDto } from './dto/resend-verification.dto';
 import { RegisterFarmerProducerDto } from './dto/register.farmer.producer.dto';
 import { RegisterFarmerConsumerDto } from './dto/register.farmer.consumer.dto';
 import { SkipSubscriptionCheck } from '../subscriptions/decorators/skip-subscription-check.decorator';
-import { ApiBearerAuth } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiHeader, ApiResponse } from '@nestjs/swagger';
+import {
+  PLATFORM_ADMIN_BOOTSTRAP_HEADER,
+  PlatformAdminOrBootstrapGuard,
+} from './guards/platform-admin-or-bootstrap.guard';
 import { InvalidatesCache } from '../../infra/http-cache/http-cache.decorators';
 
 /** Account management stays reachable regardless of billing state. */
@@ -73,7 +77,17 @@ export class AuthController {
     return this.authService.registerFarmerConsumer(dto, logo);
   }
 
+  /** Platform admin JWT, or the one-time bootstrap header while PLATFORM_ADMIN_BOOTSTRAP_SECRET is set (R-SEC-05). */
   @Post('register/platform-admin')
+  @UseGuards(PlatformAdminOrBootstrapGuard)
+  @ApiBearerAuth('bearer')
+  @ApiHeader({
+    name: PLATFORM_ADMIN_BOOTSTRAP_HEADER,
+    required: false,
+    description: 'One-time bootstrap secret; only accepted while PLATFORM_ADMIN_BOOTSTRAP_SECRET is set.',
+  })
+  @ApiResponse({ status: 401, description: 'No valid token and no valid bootstrap header.' })
+  @ApiResponse({ status: 403, description: 'Token is not a platform admin.' })
   registerPlatformAdmin(@Body() dto: RegisterPlatformAdminDto) {
     return this.authService.registerPlatformAdmin(dto);
   }

@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
@@ -31,6 +31,12 @@ export class MfcInsightsController {
   }
 
   @Get('insights')
+  @ApiOperation({ summary: 'MFC insights (SPEC §7). Also `savers` (Savers S11b, R-MFC-03): Savers outcomes beside the MFC figures' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'SPEC §7 payload + `savers`: null when the organisation never activated Savers, else { foodSavedKg, soldToCustomersKg, donatedKg, discardedKg, withdrawnToRetailKg, otherKg, noShowUnits, unknownWeightUnits, weightBasis: "ESTIMATED", byPathway: [{ pathway, units, kg }], bySite: [{ siteId, siteName, kg }] }. Not included in recorded / recovered totals.',
+  })
   overview(@Req() req: Req, @Query() query: MfcInsightsQueryDto) {
     return this.insights.insights(req.user, query);
   }

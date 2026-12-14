@@ -1,0 +1,100 @@
+{
+  "response200": {
+    "code": "AU",
+    "name": "Australia",
+    "currency": "AUD",
+    "taxName": "GST",
+    "taxRateBps": 1000,
+    "timezone": "Australia/Melbourne",
+    "status": "LIVE",
+    "current": {
+      "versionId": 1,
+      "effectiveFrom": "2026-01-01T00:00:00.000Z",
+      "commissionBps": 2000,
+      "donationEnabled": true,
+      "donationShareBps": 1000,
+      "donationRecipientName": "Thankful for Farmers (Thankful Foundation)",
+      "estimatedFeeBps": 175,
+      "estimatedFeeFixedMinor": 30,
+      "cancellationCutoffMinutes": 120,
+      "noShowGraceMinutes": 30,
+      "reservationTtlSeconds": 600,
+      "issueReportWindowHours": 24,
+      "purchaseLimitsEnabled": false,
+      "defaultMaxPerCustomer": null,
+      "minBagDiscountBps": null,
+      "minItemDiscountBps": null,
+      "minOrderTotalMinor": null,
+      "noShowFlagThreshold": 3,
+      "issueFlagThreshold": 3,
+      "flagWindowDays": 90,
+      "allergenLabels": [
+        {
+          "key": "gluten",
+          "label": "Gluten"
+        },
+        {
+          "key": "egg",
+          "label": "Egg"
+        },
+        {
+          "key": "milk",
+          "label": "Milk/Dairy"
+        },
+        {
+          "key": "soy",
+          "label": "Soy"
+        },
+        {
+          "key": "sesame",
+          "label": "Sesame"
+        },
+        {
+          "key": "peanut",
+          "label": "Peanut"
+        },
+        {
+          "key": "tree_nuts",
+          "label": "Tree nuts"
+        },
+        {
+          "key": "fish",
+          "label": "Fish"
+        },
+        {
+          "key": "crustacea",
+          "label": "Crustacea"
+        },
+        {
+          "key": "mollusc",
+          "label": "Mollusc"
+        },
+        {
+          "key": "lupin",
+          "label": "Lupin"
+        },
+        {
+          "key": "wheat",
+          "label": "Wheat"
+        },
+        {
+          "key": "sulphites",
+          "label": "Sulphites"
+        }
+      ],
+      "dateRules": {
+        "noTimeUseByMeans": "23:59"
+      },
+      "reason": "seed: AU launch values (SPEC §3)",
+      "createdAt": "2026-12-14T00:22:04.354Z"
+    },
+    "scheduled": [],
+    "preview": {
+      "grossMinor": 1000,
+      "estimatedFeeMinor": 48,
+      "businessMinor": 762,
+      "savefulMinor": 190,
+      "donationMinor": 19
+    }
+  }
+}

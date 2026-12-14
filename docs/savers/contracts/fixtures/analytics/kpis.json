@@ -1,0 +1,25 @@
+{
+  "response200": {
+    "perCurrency": [
+      {
+        "currency": "AUD",
+        "marketplaceSalesMinor": 4500,
+        "salesChangePct": 462.5,
+        "savefulNetRevenueMinor": 641,
+        "donatedMinor": 69
+      },
+      {
+        "currency": "NZD",
+        "marketplaceSalesMinor": 1600,
+        "salesChangePct": null,
+        "savefulNetRevenueMinor": 283,
+        "donatedMinor": 31
+      }
+    ],
+    "completedOrders": 6,
+    "activeBusinesses": 1,
+    "registeredBusinesses": 1,
+    "purchasingUsers": 6,
+    "repeatPurchasingPct": 16.7
+  }
+}

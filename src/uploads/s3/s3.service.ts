@@ -5,6 +5,7 @@ import {
   S3Client,
   PutObjectCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
@@ -47,6 +48,16 @@ export class S3Service {
     const uploadUrl = await getSignedUrl(this.s3Client, command, { expiresIn: 300 });
     const url = `https://${this.bucket}.s3.${this.configService.get('AWS_REGION')}.amazonaws.com/${key}`;
     return { uploadUrl, url };
+  }
+
+  /** Short-lived read link for a private object (Savers S11c issue photos). */
+  async createPresignedGet(key: string, expiresIn = 900): Promise<string> {
+    return getSignedUrl(this.s3Client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), { expiresIn });
+  }
+
+  /** Deletes one object by key (S3 deletes are idempotent: a missing key is not an error). */
+  async deleteKey(key: string): Promise<void> {
+    await this.s3Client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
   async deleteFile(fileUrl: string): Promise<void> {

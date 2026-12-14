@@ -1,0 +1,34 @@
+{
+  "response200": {
+    "rows": [
+      {
+        "id": "cmxmj2ze8000kntrft7eon6es",
+        "period": "2026-11",
+        "currency": "AUD",
+        "grossMinor": 4000,
+        "feesMinor": 150,
+        "commissionMinor": 710,
+        "refundsMinor": 300,
+        "netMinor": 2840,
+        "donatedBySavefulMinor": 69
+      },
+      {
+        "id": "cmxmj2ze2000jntrfl9p84p30",
+        "period": "2026-11",
+        "currency": "NZD",
+        "grossMinor": 1600,
+        "feesMinor": 30,
+        "commissionMinor": 314,
+        "refundsMinor": 0,
+        "netMinor": 1256,
+        "donatedBySavefulMinor": 31
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 25,
+      "total": 2,
+      "totalPages": 1
+    }
+  }
+}

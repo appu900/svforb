@@ -80,15 +80,30 @@ export const BILLING_ERROR = {
   MODULE_REQUIRED: 'MODULE_REQUIRED',
   /// /billing/trial was called for a plan sold without a free trial (Make Food Count)
   TRIAL_NOT_OFFERED: 'TRIAL_NOT_OFFERED',
+  /// S16: the org is on module billing; plan checkout / trial / change-plan do not apply
+  MODULE_BILLING_ACTIVE: 'MODULE_BILLING_ACTIVE',
 } as const;
 
-/** A module an org can hold. COMPLETE is a plan, not a module: it grants both. */
-export type ProductModule = 'MFC' | 'CONNECT';
+/**
+ * A module an org can hold. COMPLETE is a plan, not a module: it grants both.
+ * SAVERS (no plan, commission only) and SELL_MORE (later) are switched per org/site,
+ * not sold on a plan — see the Savers module registry (ModuleAccessService).
+ */
+export type ProductModule = 'MFC' | 'CONNECT' | 'SAVERS' | 'SELL_MORE';
 
-export const ALL_MODULES: readonly ProductModule[] = ['MFC', 'CONNECT'];
+/** Modules a subscription plan sells. Plan gating (@RequiresModule, module requests) uses only these. */
+export type PlanModule = 'MFC' | 'CONNECT';
+
+export const ALL_MODULES: readonly ProductModule[] = ['MFC', 'CONNECT', 'SAVERS', 'SELL_MORE'];
+
+export const PLAN_MODULES: readonly PlanModule[] = ['MFC', 'CONNECT'];
+
+export function isPlanModule(module: string): module is PlanModule {
+  return (PLAN_MODULES as readonly string[]).includes(module);
+}
 
 /** The modules a plan's `module` grants. */
-export function expandModules(module: BillingModule | null | undefined): ProductModule[] {
+export function expandModules(module: BillingModule | null | undefined): PlanModule[] {
   switch (module) {
     case BillingModule.MFC:
       return ['MFC'];
@@ -104,4 +119,6 @@ export function expandModules(module: BillingModule | null | undefined): Product
 export const MODULE_DISPLAY_NAME: Record<ProductModule, string> = {
   MFC: 'Make Food Count',
   CONNECT: 'Saveful Connect',
+  SAVERS: 'Saveful Savers',
+  SELL_MORE: 'Sell More',
 };

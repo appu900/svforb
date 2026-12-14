@@ -1,0 +1,171 @@
+{
+  "response200": {
+    "categories": [
+      {
+        "key": "SANDWICHES_WRAPS",
+        "label": "Sandwiches & Wraps"
+      },
+      {
+        "key": "BAKERY",
+        "label": "Bakery"
+      },
+      {
+        "key": "FRUIT_VEG",
+        "label": "Fruit & Vegetables"
+      },
+      {
+        "key": "DAIRY_EGGS",
+        "label": "Dairy & Eggs"
+      },
+      {
+        "key": "MEAT_SEAFOOD",
+        "label": "Meat & Seafood"
+      },
+      {
+        "key": "PREPARED_MEALS",
+        "label": "Prepared Meals"
+      },
+      {
+        "key": "PANTRY",
+        "label": "Pantry & Dry Goods"
+      },
+      {
+        "key": "DRINKS",
+        "label": "Drinks"
+      },
+      {
+        "key": "OTHER",
+        "label": "Other"
+      }
+    ],
+    "foodTypes": [
+      "READY_TO_EAT",
+      "INGREDIENT",
+      "MIXED"
+    ],
+    "foodDateTypes": [
+      "USE_BY",
+      "BEST_BEFORE",
+      "NOT_APPLICABLE"
+    ],
+    "storageKinds": [
+      "AMBIENT",
+      "CHILLED",
+      "FROZEN"
+    ],
+    "allergens": [
+      {
+        "key": "GLUTEN",
+        "label": "Gluten"
+      },
+      {
+        "key": "EGG",
+        "label": "Egg"
+      },
+      {
+        "key": "MILK",
+        "label": "Milk/Dairy"
+      },
+      {
+        "key": "SOY",
+        "label": "Soy"
+      },
+      {
+        "key": "SESAME",
+        "label": "Sesame"
+      },
+      {
+        "key": "PEANUT",
+        "label": "Peanut"
+      },
+      {
+        "key": "TREE_NUTS",
+        "label": "Tree nuts"
+      },
+      {
+        "key": "FISH",
+        "label": "Fish"
+      },
+      {
+        "key": "CRUSTACEA",
+        "label": "Crustacea"
+      },
+      {
+        "key": "MOLLUSC",
+        "label": "Mollusc"
+      },
+      {
+        "key": "LUPIN",
+        "label": "Lupin"
+      },
+      {
+        "key": "WHEAT",
+        "label": "Wheat"
+      },
+      {
+        "key": "SULPHITES",
+        "label": "Sulphites"
+      }
+    ],
+    "dietary": [
+      {
+        "key": "VEGETARIAN",
+        "label": "Vegetarian"
+      },
+      {
+        "key": "VEGAN",
+        "label": "Vegan"
+      },
+      {
+        "key": "GLUTEN_FREE",
+        "label": "Gluten free"
+      },
+      {
+        "key": "DAIRY_FREE",
+        "label": "Dairy free"
+      },
+      {
+        "key": "HALAL",
+        "label": "Halal"
+      }
+    ],
+    "standardImages": [
+      {
+        "categoryKey": "SANDWICHES_WRAPS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/sandwiches-wraps.jpg"
+      },
+      {
+        "categoryKey": "BAKERY",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/bakery.jpg"
+      },
+      {
+        "categoryKey": "FRUIT_VEG",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/fruit-veg.jpg"
+      },
+      {
+        "categoryKey": "DAIRY_EGGS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/dairy-eggs.jpg"
+      },
+      {
+        "categoryKey": "MEAT_SEAFOOD",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/meat-seafood.jpg"
+      },
+      {
+        "categoryKey": "PREPARED_MEALS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/prepared-meals.jpg"
+      },
+      {
+        "categoryKey": "PANTRY",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/pantry.jpg"
+      },
+      {
+        "categoryKey": "DRINKS",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/drinks.jpg"
+      },
+      {
+        "categoryKey": "OTHER",
+        "url": "https://.s3..amazonaws.com/savers/standard-images/other.jpg"
+      }
+    ]
+  }
+}

@@ -220,6 +220,26 @@ The buckets must sum to `notRecovered`; a test checks this.
 - Aggregate in SQL (`$queryRaw` with parameterised filters) with no N+1 queries.
 - An empty range returns zeros, never an error.
 
+**`savers` (Saveful Savers S11b, R-MFC-03; additive).** `GET /insights` (not the `/sources/:source` drill-down) also
+returns `savers`: what happened to Savers food, read from the Savers food outcome ledger, **beside** the figures above
+and never inside them (Savers food is not recorded in Make Food Count, and sold food is not loss).
+
+```
+savers: null                                  // the organisation never activated Saveful Savers
+savers: { foodSavedKg, soldToCustomersKg, donatedKg, discardedKg, withdrawnToRetailKg, otherKg,
+          noShowUnits, unknownWeightUnits, weightBasis: "ESTIMATED",
+          byPathway: [{ pathway, units, kg }],  // SOLD_TO_CONSUMER, DONATED, NO_SHOW, DISCARDED, WITHDRAWN_TO_RETAIL, OTHER_UNCONFIRMED
+          bySite: [{ siteId, siteName, kg }] }  // kg = food saved at the site
+```
+
+- `foodSavedKg` = sold + donated (donated = collected by a charity through Saveful Connect). `discardedKg` is the only
+  waste. No-show is commercial, not food: `noShowUnits` only (its `kg` is 0).
+- kg counts only outcomes with a known weight (net weight × units, estimated; donations measured);
+  `unknownWeightUnits` counts the rest, never guessed. 2 decimals, half up.
+- Same reach, `from`/`to` (on when the outcome happened) and `siteId` filters; `groupId`, `clusterId`,
+  `territoryId` use the Savers listing's own snapshot. Out of reach → zeros.
+- `/home-impact` is unchanged: its `divertedKg` already counts every Connect collection, Savers donations included.
+
 **`/home-impact`:**
 - `recordedKg` comes from Make Food Count.
 - `divertedKg`, `collections` and `co2AvoidedKg` come from **all** verified collections of the site (question 16; switch to Make Food Count-only if the client says so).
