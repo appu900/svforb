@@ -1,0 +1,14 @@
+{
+  "request": {
+    "score": 4
+  },
+  "response200": {
+    "lineId": "cmxmj2wjq000ontrfi697vh73",
+    "score": 4
+  },
+  "response403NotAllowed": {
+    "statusCode": 403,
+    "code": "SAVERS_RATING_NOT_ALLOWED",
+    "message": "You can rate this food once you have collected it."
+  }
+}

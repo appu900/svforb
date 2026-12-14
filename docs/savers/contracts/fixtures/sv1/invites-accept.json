@@ -1,0 +1,11 @@
+{
+  "response410Expired": {
+    "statusCode": 410,
+    "code": "SAVERS_INVITE_EXPIRED",
+    "message": "This invitation has expired."
+  },
+  "response200": {
+    "orderId": "cmxmj2rz30001ntrfnkbrfdte",
+    "role": "GIFT_RECIPIENT"
+  }
+}
