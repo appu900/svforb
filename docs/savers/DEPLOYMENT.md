@@ -69,8 +69,9 @@ Unchanged existing variables (DB, Redis, Firebase, SMTP, AWS, Stripe secret key,
 ## Stripe dashboard (test first, then live)
 - Connect enabled (Express, AU), branding, platform terms; payout schedule set per account by API (daily).
 - Webhook endpoints: `https://s4b.saveful.app/api/v1/payments/webhook/stripe` (platform events:
-  `setup_intent.succeeded` (S4, backup card), `payment_intent.succeeded` / `payment_intent.payment_failed` / `payment_intent.canceled` (S7b, consumer orders), `refund.updated` / `refund.failed` (S9, Savers refunds), `charge.refunded`, `charge.dispute.*`) and `/payments/webhook/stripe-connect` (Connect events:
-  `account.updated`, `payout.paid`, `payout.failed`, `transfer.reversed`).
+  `setup_intent.succeeded` (S4, backup card), `payment_intent.succeeded` / `payment_intent.payment_failed` / `payment_intent.canceled` (S7b, consumer orders), `refund.updated` / `refund.failed` (S9, Savers refunds), `charge.dispute.*` (S9c); "Your account" scope, snapshot payload, API version `2026-06-24.dahlia` = svforb's pinned SDK version) and `/payments/webhook/stripe-connect` (Connect events:
+  `account.updated`, `payout.paid`, `payout.failed`; "Connected accounts" scope, snapshot payload, same API version). Only these events are processed; others are ignored.
+- Existing billing endpoint `https://s4b.saveful.app/api/v1/billing/webhook/stripe` (`STRIPE_WEBHOOK_SECRET`, "Your account"): `checkout.session.completed`, `customer.subscription.created|updated|deleted`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `subscription_schedule.released|completed|canceled`.
 - Apple Pay: merchant id + certificate; Google Pay enabled.
 
 ### Stripe test-mode check (S8b, staging)
