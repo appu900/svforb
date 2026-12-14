@@ -588,6 +588,12 @@ cd sv1 && npx dotenv -e .env -- npx ts-node --transpile-only scripts/savers/roll
 saveful-india-web (reads `userinventoryitems`): unaffected; `savers` items count in its totals and appear in its
 source breakdown only once it adds the value to its own enum.
 
+**V6 discovery notifications.** No Mongo changes (uses the V1 indexes). New BullMQ queue `savers-discovery` (delayed
+lunch/dinner runs) and Redis keys `savers:notif:listing:{listingId}` (set, 48 h) and `savers:notif:{userId}:{day}`
+(counter, 48 h). Switch on separately, after Savers itself works: `SAVERS_DISCOVERY_NOTIFICATIONS_ENABLED=true` (read on
+every run; set it back to `false` to stop all discovery pushes at once, including runs already queued). Each run logs
+one line `savers discovery run` with `listingId`, `slot`, `outcome`, counts and `ms`.
+
 ## Monitoring (alerts)
 Outbox `DEAD` rows > 0; sv1 events queue failures; webhook signature failures spike; payout failures; reservation
 expiry job lag; svforb breaker open in sv1; reconciliation mismatch (daily job); `SAVERS_REFUND_FAILED` and
