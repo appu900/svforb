@@ -926,7 +926,14 @@ Proxies to §C (adds `isFavourite`, ingredient matches, saved locations) plus sv
 | `GET /savers/savings?period=` | C13: `{ savers: { moneySavedMinor, retailValueMinor, spentMinor, purchases, weekly[], byKind{bags, items}, recent[] }, cooking: { potentialSavedMinor, meals } }` |
 
 ## H. sv1 internal
-- `POST /api/internal/savers/events` (svforb HMAC; §F).
+- `POST /api/internal/savers/events` (svforb HMAC; §F). Signed exactly like ARCHITECTURE §4 with `SVFORB_EVENTS_KEY_ID` /
+  `SVFORB_EVENTS_HMAC_SECRET`; the signed path is the path of svforb's `SV1_EVENTS_URL` (`/api/internal/savers/events`)
+  and the body hash is over the exact bytes sent. Any auth failure (missing header, other key id, timestamp > ±300 s,
+  bad signature, nonce reused within 10 min) → 401 `INTERNAL_AUTH_INVALID`. `SAVERS_ENABLED=false` → 404.
+  Body `{ events: [envelope] }`, at most 100 (else 400). Reply 200 `{ accepted: [eventId] }`: every event with a usable
+  `eventId` is accepted once stored (duplicates and unknown types included: stored, not reprocessed / skipped); an
+  envelope without an `eventId`, or one sv1 could not queue, is left out so svforb resends it. Handling is
+  asynchronous (BullMQ `savers-events`, 5 attempts); see V3 handoff for what each type does.
 
 ## I. Error codes
 `SAVERS_NOT_ACTIVATED`, `SAVERS_MODULE_OFF`, `SAVERS_MARKET_NOT_LIVE`, `SAVERS_PAYOUT_NOT_READY`,

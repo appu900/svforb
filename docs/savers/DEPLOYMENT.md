@@ -565,6 +565,10 @@ run `scripts/savers/ensure-indexes.ts` (added with V8) against production yourse
 | V1 | `savers_favourites` (new) | unique `(userId, siteRef)`; `(userId, createdAt -1)`; `(siteRef, userId)` |
 | V1 | `savers_locations` (new) | `(userId, createdAt)`; `location` 2dsphere |
 | V1 | `savers_preferences` (new) | unique `userId`; `lastKnownLocation.point` 2dsphere (sparse) |
+| V3 | `savers_event_receipts` (new; one row per svforb event, payload removed once handled) | unique `eventId`; `(status, receivedAt)`; TTL 180 days on `receivedAt` |
+| V3 | `savers_order_states` (new; what sv1 learnt about each order from events) | unique `orderId`; `(purchaserUserId, createdAt -1)` |
+| V3 | `savers_deliveries` (new; one row per push/email sent, so nobody is notified twice) | unique `key`; TTL 60 days on `createdAt` |
+| V3 | existing email queue: new job types `savers-receipt`, `savers-recall` (additive enum values; the old build never receives them) | none |
 
 Release: deploy the new build with `SAVERS_ENABLED=false` → check the existing app (recipes, meal plans, My Kitchen,
 perks, notifications, subscriptions) → set the svforb keys → `SAVERS_ENABLED=true`. Rollback: `SAVERS_ENABLED=false`
@@ -594,3 +598,8 @@ minutes, and p95 of `GET /savers/insights/*/export.csv` / `payments/export.csv` 
 `Module billing reconcile failed for org=…` / `Module billing sync skipped` / `Could not release opt-in schedule`
 errors, `Module switch-off sweep failed`, `Billing PAYMENT_FAILED … no active admin to tell` warnings, and a growing
 `GET /admin/billing/past-due` list (S16).
+sv1 (V1–V3): `SAVERS_SVFORB_AUTH` errors (svforb refuses sv1's signature: keys out of step), `SAVERS_EVENTS_AUTH`
+warnings (event batches refused: svforb's `SV1_HMAC_*` and sv1's `SVFORB_EVENTS_*` differ, or clock skew > 5 min),
+`SAVERS_EVENT_FAILED` errors (an event failed 5 times: `savers_event_receipts` row `FAILED`, see its `error`),
+`SAVERS_EVENTS_STUCK` warnings (the recovery sweep re-queued PENDING events: Redis lost jobs) and 503
+`SAVERS_UPSTREAM_UNAVAILABLE` rate on `/api/savers/*` (svforb down or sv1's circuit breaker open).
