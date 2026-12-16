@@ -370,6 +370,7 @@ Errors use the existing Nest format `{ statusCode, message }`.
       "allergens": ["gluten"], "pendingChangeRequestId": null, "exceptions": ["LATE_HANDOVER"]
   }],
   "sitesWithoutContribution": [{ "id": 14, "name": "Kiosk 3" }],
+  "charityHeadsUpSentAt": null,  // when "Let charities know it's coming" was sent (once per collection)
   "publication": { "masterListingId": null, "publishedAt": null, "publishedBy": null, "declarationVersion": null },
   "claim": null,              // { id, charityName, claimedAt, driverPickup: {...}|null, status }
   "pendingMaterialChange": null,

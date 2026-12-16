@@ -23,6 +23,7 @@ import {
   InvitationLike, OfferStage, deriveOfferStage, invitationCounts, listByAt,
 } from './consolidated-preferred';
 import { ConsolidatedPreferredService } from './consolidated-preferred.service';
+import { CONSOLIDATED_ACTION } from './consolidated-audit.service';
 import { overdueWhere } from './consolidated-overdue';
 
 /**
@@ -397,7 +398,7 @@ export class ConsolidatedViewService {
     };
     const completed = collection.status === ConsolidatedCollectionStatus.COMPLETED;
 
-    const [claim, pendingChange] = await Promise.all([
+    const [claim, pendingChange, headsUp] = await Promise.all([
       collection.masterListingId
         ? this.prisma.foodClaim.findFirst({
             where: { listingId: collection.masterListingId, claimKind: ClaimKind.CONSOLIDATED_MASTER },
@@ -424,6 +425,17 @@ export class ConsolidatedViewService {
         where: { collectionId, isMaterial: true, acknowledgedAt: null },
         orderBy: { createdAt: 'desc' },
         select: { id: true, summary: true, createdAt: true },
+      }),
+      // "Let charities know it's coming" can be sent once; the app hides it after.
+      this.prisma.auditLog.findFirst({
+        where: {
+          organisationId: collection.organisationId,
+          entityType: 'ConsolidatedCollection',
+          entityId: collectionId,
+          action: CONSOLIDATED_ACTION.CHARITY_HEADS_UP,
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
       }),
     ]);
     const driver = claim?.driverPickups[0];
@@ -458,6 +470,7 @@ export class ConsolidatedViewService {
       },
       contributions: rows,
       sitesWithoutContribution: missingSites.map((s) => ({ id: s.id, name: siteName(s) })),
+      charityHeadsUpSentAt: headsUp?.createdAt ?? null,
       publication: {
         masterListingId: collection.masterListingId,
         publishedAt: collection.publishedAt,
