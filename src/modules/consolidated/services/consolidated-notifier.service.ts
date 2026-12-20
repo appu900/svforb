@@ -475,18 +475,25 @@ export class ConsolidatedNotifierService {
   async pickupSoon(collectionId: number, claimId: number): Promise<void> {
     const c = await this.collectionWith(collectionId);
     if (!c) return;
+    const window = this.window(c.pickupStartAt, c.pickupEndAt, c.timezone);
+    // Collection point staff are business-side, so they may see who is coming.
+    const charity = await this.prisma.foodClaim.findUnique({
+      where: { id: claimId },
+      select: { claimantOrg: { select: { name: true } } },
+    });
+    const who = charity?.claimantOrg?.name?.trim() || 'The charity';
     await Promise.all([
       this.push(
         await this.charityUserIds(claimId),
         'Pickup starting soon',
-        `Pickup at ${c.pointName}, ${this.window(c.pickupStartAt, c.pickupEndAt, c.timezone)}.`,
+        `Pickup at ${c.pointName}, ${window}.`,
         { type: CONSOLIDATED_PUSH.PICKUP_SOON, collectionId: String(collectionId) },
         'high',
       ),
       this.push(
         await this.groupMemberIds(c.groupId, [ConsolidatedMemberRole.RECEIVER]),
         'Pickup starting soon',
-        `The charity collects from ${c.pointName} shortly.`,
+        `${who} collects from ${c.pointName}, ${window}.`,
         { type: CONSOLIDATED_PUSH.PICKUP_SOON, collectionId: String(collectionId) },
       ),
     ]);

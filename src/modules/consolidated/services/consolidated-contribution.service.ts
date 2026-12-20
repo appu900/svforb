@@ -440,6 +440,15 @@ export class ConsolidatedContributionService {
     if (contribution.status === ConsolidatedContributionStatus.HANDED_OVER) {
       return { handedOver: true, method: collection.method, alreadyDone: true };
     }
+    // Collection point staff recorded it as received first (common when they collect
+    // from the site themselves): the food has moved, so confirming now is moot, not an error.
+    if (
+      contribution.receiptStatus === ConsolidatedReceiptStatus.RECEIVED &&
+      (contribution.status === ConsolidatedContributionStatus.RECEIVED ||
+        contribution.status === ConsolidatedContributionStatus.COMPLETED)
+    ) {
+      return { handedOver: true, method: collection.method, alreadyDone: true, alreadyReceived: true };
+    }
     if (contribution.status !== ConsolidatedContributionStatus.SUBMITTED) {
       throw new ConflictException(`This contribution is ${contribution.status.toLowerCase()}.`);
     }

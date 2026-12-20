@@ -7,6 +7,7 @@ import { RedisModule } from './infra/redis/redis.module';
 import { HttpCacheModule } from './infra/http-cache/http-cache.module';
 import { NotificationModule } from './modules/notifications/notification.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { AccountModule } from './modules/account/account.module';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { SitesModule } from './modules/sites/sites.module';
 import { CharityModule } from './modules/charity/charity.module';
@@ -45,6 +46,7 @@ import { MfcModule } from './modules/make-food-count/mfc.module';
     HttpCacheModule,
     NotificationModule,
     AuthModule,
+    AccountModule,
     SubscriptionsModule,
     SitesModule,
     CharityModule,

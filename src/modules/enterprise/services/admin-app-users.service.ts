@@ -3,6 +3,7 @@ import { OrgType, PlatformRole } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import {
   BUSINESS_LIST_LISTING,
+  IMPACT_CLAIM,
   OPERATIONAL_CLAIM,
 } from '../../consolidated/consolidated.filters';
 
@@ -565,6 +566,19 @@ export class AdminAppUsersService {
           bestBefore: true,
           site: { select: { name: true, organisationName: true } },
           foodItems: { select: { name: true, totalQtyKg: true }, take: 8 },
+          // The listing's own claims, so the portal can tell claimed from collected.
+          // IMPACT_CLAIM keeps a shared collection's per-site allocations: they are
+          // the only claims on a site's contribution listing (the group's master
+          // claim sits on the hidden master listing and is in `collections`).
+          foodClaims: {
+            where: { ...IMPACT_CLAIM, status: { not: 'CANCELLED' } },
+            select: {
+              id: true,
+              status: true,
+              collectedAt: true,
+              claimItems: { select: { qtyKg: true } },
+            },
+          },
         },
       }),
       this.prisma.foodClaim.findMany({
@@ -780,6 +794,12 @@ export class AdminAppUsersService {
         bestBefore: listing.bestBefore,
         food: foodLabel(listing.foodItems),
         foodItems: listing.foodItems,
+        foodClaims: listing.foodClaims.map((claim) => ({
+          id: claim.id,
+          status: claim.status,
+          collectedAt: claim.collectedAt,
+          qtyKg: claim.claimItems.reduce((sum, item) => sum + (item.qtyKg ?? 0), 0),
+        })),
       })),
       collections: claims.map((claim) => {
         const kg = claim.claimItems.reduce((sum, item) => sum + (item.qtyKg ?? 0), 0);
