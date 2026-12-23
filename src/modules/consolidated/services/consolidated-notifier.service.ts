@@ -151,6 +151,25 @@ export class ConsolidatedNotifierService {
     return [...new Set(access.map((a) => a.userId))];
   }
 
+  /**
+   * The host site's people for "food has arrived at the point" news: group
+   * managers and collection point staff who work at the host site. The other
+   * participating sites have nothing to do when someone drops off, so they
+   * are left out. With no such member, the host site's own staff.
+   */
+  private async hostSiteRecipients(groupId: number): Promise<number[]> {
+    const group = await this.prisma.consolidatedGroup.findUnique({
+      where: { id: groupId },
+      select: { hostSiteId: true },
+    });
+    if (!group?.hostSiteId) return this.groupMemberIds(groupId);
+
+    const hostStaff = await this.siteStaffIds([group.hostSiteId]);
+    const atHost = new Set(hostStaff);
+    const members = (await this.groupMemberIds(groupId)).filter((id) => atHost.has(id));
+    return members.length ? members : hostStaff;
+  }
+
   private async groupMemberIds(
     groupId: number,
     roles: ConsolidatedMemberRole[] = [ConsolidatedMemberRole.MANAGER, ConsolidatedMemberRole.RECEIVER],
@@ -418,7 +437,7 @@ export class ConsolidatedNotifierService {
     const c = await this.collectionWith(collectionId);
     if (!c) return;
     await this.push(
-      await this.groupMemberIds(c.groupId),
+      await this.hostSiteRecipients(c.groupId),
       'Food handed over',
       `${siteName} confirmed handover for ${c.pointName}.`,
       { type: CONSOLIDATED_PUSH.HANDOVER, collectionId: String(collectionId) },

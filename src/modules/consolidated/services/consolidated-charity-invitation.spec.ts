@@ -282,5 +282,15 @@ describe('Preferred charities: charity replies', () => {
       const claimed = buildInvitationView(inv({ status: 'ACCEPTED', closedReason: null }, c), [], [{ id: 5, listingId: 900, claimantOrgId: 1 }], new Date());
       expect(claimed).toMatchObject({ claimId: 5, canWithdraw: false });
     });
+
+    it('passes on whether the charity has collected, so a collected invitation stops saying "Claimed"', () => {
+      const c = collection({ preferredStatus: 'ACCEPTED', acceptedInvitationId: 51 });
+      const accepted = inv({ status: 'ACCEPTED', closedReason: null }, c);
+      expect(buildInvitationView(accepted, [], [{ id: 5, listingId: 900, claimantOrgId: 1, status: 'COLLECTED' as any }], new Date()))
+        .toMatchObject({ claimId: 5, claimStatus: 'COLLECTED' });
+      expect(buildInvitationView(accepted, [], [{ id: 5, listingId: 900, claimantOrgId: 1, status: 'CONFIRMED' as any }], new Date()).claimStatus)
+        .toBe('CONFIRMED');
+      expect(buildInvitationView(accepted, [], [], new Date()).claimStatus).toBeNull();
+    });
   });
 });

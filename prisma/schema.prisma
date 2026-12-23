@@ -824,6 +824,9 @@ model FoodItem {
   category            String?
   /// Display-only, e.g. "12 trays". Never converted — kg stays authoritative (R15).
   quantityDescription String?
+  /// Use-by for this item alone. Set on a consolidated master listing's items, from the
+  /// site each came from; null elsewhere (the listing's bestBefore applies).
+  bestBefore          DateTime?
 
   claimItems             ClaimItem[]
   foodRecordLink         FoodRecordListingLink?

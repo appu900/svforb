@@ -71,6 +71,8 @@ export interface InvitationView {
   stage: OfferStage;
   listingId: number | null;
   claimId: number | null;
+  /** The charity's claim on this collection: PENDING / CONFIRMED until picked up, then COLLECTED. */
+  claimStatus: ClaimStatus | null;
   replacedByInvitationId: number | null;
   canAccept: boolean;
   canDecline: boolean;
@@ -188,10 +190,10 @@ export class ConsolidatedCharityInvitationService {
       listingIds.length
         ? db.foodClaim.findMany({
             where: { listingId: { in: listingIds }, claimantOrgId: { in: orgIds }, status: { not: ClaimStatus.CANCELLED } },
-            select: { id: true, listingId: true, claimantOrgId: true },
+            select: { id: true, listingId: true, claimantOrgId: true, status: true },
             orderBy: { createdAt: 'desc' },
           })
-        : Promise.resolve([] as { id: number; listingId: number; claimantOrgId: number | null }[]),
+        : Promise.resolve([] as { id: number; listingId: number; claimantOrgId: number | null; status: ClaimStatus }[]),
     ]);
 
     const byCollection = new Map<number, Siblings[]>();
@@ -462,7 +464,7 @@ export function closedError(reason: ClosedForAcceptReason, listingId: number | n
 export function buildInvitationView(
   inv: InvitationWithCollection,
   siblings: Siblings[],
-  claims: { id: number; listingId: number; claimantOrgId: number | null }[],
+  claims: { id: number; listingId: number; claimantOrgId: number | null; status?: ClaimStatus }[],
   now: Date,
 ): InvitationView {
   const c = inv.collection;
@@ -508,6 +510,7 @@ export function buildInvitationView(
     stage,
     listingId,
     claimId: claim?.id ?? null,
+    claimStatus: claim?.status ?? null,
     replacedByInvitationId: replacement?.id ?? null,
     canAccept: answerable,
     canDecline: answerable,

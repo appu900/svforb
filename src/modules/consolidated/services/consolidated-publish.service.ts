@@ -212,6 +212,7 @@ export class ConsolidatedPublishService {
         category: i.category,
         qtyKg: i.verifiedQtyKg ?? 0,
         siteId: i.siteId,
+        bestBefore: byContribution.get(i.contributionId)?.listing?.bestBefore ?? null,
       })),
       totals: {
         totalQtyKg: included.reduce((sum, i) => sum + (i.verifiedQtyKg ?? 0), 0),
@@ -306,7 +307,7 @@ export class ConsolidatedPublishService {
 
       // Tie each master food item back to the ledger row it came from, so a
       // charity rejecting an item lands on the right site's record (R19).
-      await this.linkMasterItems(tx, master!.id, ledger);
+      await this.linkMasterItems(tx, master!.id, ledger, this.itemBestBefores(collection));
 
       await tx.consolidatedDeclaration.create({
         data: {
@@ -438,6 +439,7 @@ export class ConsolidatedPublishService {
     const ledger = collection.items.filter((i) => includedIds.has(i.id));
     const actor = await this.audit.actorFrom(caller, req);
 
+    const bestBefores = this.itemBestBefores(collection);
     await this.prisma.$transaction(async (tx) => {
       await tx.foodListing.update({
         where: { id: collection.masterListingId! },
@@ -462,7 +464,13 @@ export class ConsolidatedPublishService {
         if (item.masterFoodItemId) {
           await tx.foodItem.update({
             where: { id: item.masterFoodItemId },
-            data: { totalQtyKg: qty, remainingQtyKg: qty, name: item.name, category: item.category },
+            data: {
+              totalQtyKg: qty,
+              remainingQtyKg: qty,
+              name: item.name,
+              category: item.category,
+              bestBefore: bestBefores.get(item.contributionId) ?? null,
+            },
           });
         } else {
           const created = await tx.foodItem.create({
@@ -472,6 +480,7 @@ export class ConsolidatedPublishService {
               category: item.category,
               totalQtyKg: qty,
               remainingQtyKg: qty,
+              bestBefore: bestBefores.get(item.contributionId) ?? null,
             },
           });
           await tx.consolidatedItem.update({
@@ -555,7 +564,8 @@ export class ConsolidatedPublishService {
   private async linkMasterItems(
     tx: Prisma.TransactionClient,
     masterListingId: number,
-    ledger: { id: number; name: string; verifiedQtyKg: number | null }[],
+    ledger: { id: number; contributionId: number; name: string; verifiedQtyKg: number | null }[],
+    bestBefores: Map<number, Date>,
   ) {
     const created = await tx.foodItem.findMany({
       where: { listingId: masterListingId },
@@ -568,7 +578,24 @@ export class ConsolidatedPublishService {
         where: { id: ledger[i].id },
         data: { masterFoodItemId: created[i].id },
       });
+      // Each item keeps its own site's use-by, so one site's bread due today doesn't
+      // make the whole collection "use by today" for the charity.
+      await tx.foodItem.update({
+        where: { id: created[i].id },
+        data: { bestBefore: bestBefores.get(ledger[i].contributionId) ?? null },
+      });
     }
+  }
+
+  /** Each contribution's use-by (its site listing's bestBefore), by contribution id. */
+  private itemBestBefores(collection: {
+    contributions: { id: number; listing: { bestBefore: Date } | null }[];
+  }): Map<number, Date> {
+    const out = new Map<number, Date>();
+    for (const c of collection.contributions ?? []) {
+      if (c.listing) out.set(c.id, c.listing.bestBefore);
+    }
+    return out;
   }
 
   private async syncClaimItems(
