@@ -898,6 +898,8 @@ export class FoodListingService {
                   remainingQtyKg: true,
                   unit: true,
                   category: true,
+                  // Consolidated collections: each item's own use-by (null elsewhere).
+                  bestBefore: true,
                 },
               },
               organisation: {

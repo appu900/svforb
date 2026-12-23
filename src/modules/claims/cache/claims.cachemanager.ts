@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { RedisService } from '../../../infra/redis/redis.service';
 
+/** The charity's "my claims" (Your Pickups) cache. Other modules clear it with these. */
+export const myClaimsKey = (orgId: number, page: number) => `claims:org:v5:${orgId}:p${page}`;
+export const myClaimsPattern = (orgId: number) => `claims:org:v5:${orgId}:*`;
+
 const K = {
   LISTING_CLAIMS: (listingId: number) => `claims:listing:${listingId}`,
-  MY_CLAIMS:      (orgId: number, page: number) => `claims:org:v5:${orgId}:p${page}`,
+  MY_CLAIMS:      myClaimsKey,
   // mirror keys from FoodListingCacheManager so claims can bust them
   LISTING_DETAIL: (id: number) => `listing:single:${id}`,
   RECENT_PAGE1:   () => `listing:recent:p1`,
@@ -39,7 +43,7 @@ export class ClaimsCacheManager {
   }
 
   async invalidateMyClaims(orgId: number): Promise<void> {
-    await this.redis.deleteByPattern(`claims:org:v4:${orgId}:*`);
+    await this.redis.deleteByPattern(myClaimsPattern(orgId));
   }
 
   async invalidateListing(listingId: number): Promise<void> {

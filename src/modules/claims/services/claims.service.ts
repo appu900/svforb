@@ -1170,7 +1170,7 @@ export class ClaimsService {
         where,
         include: {
           claimItems: {
-            include: { foodItem: { select: { id: true, name: true, unit: true, totalQtyKg: true } } },
+            include: { foodItem: { select: { id: true, name: true, unit: true, totalQtyKg: true, bestBefore: true } } },
           },
           claimantSite: {
             select: {

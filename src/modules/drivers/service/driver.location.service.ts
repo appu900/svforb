@@ -20,6 +20,7 @@ import { S3Service } from '../../../uploads/s3/s3.service';
 import { NotificationService } from '../../../modules/notifications/services/notification.service';
 import { canMarkConnectionDayCollected } from '../../connections/connection.rules';
 import { siteAudienceUserIds } from '../../../common/site-audience';
+import { myClaimsKey, myClaimsPattern } from '../../claims/cache/claims.cachemanager';
 
 const DRIVER_TTL_SECONDS = 8 * 60 * 60;
 const PHOTO_FOLDER = 'driver-pickups';
@@ -209,7 +210,7 @@ export class DriverLocationService {
     });
     if (claim?.claimantOrgId) {
       await this.redis
-        .del(`claims:org:v3:${claim.claimantOrgId}:p1`)
+        .del(myClaimsKey(claim.claimantOrgId, 1))
         .catch(() => undefined);
     }
 
@@ -563,7 +564,7 @@ export class DriverLocationService {
   }): Promise<void> {
     await Promise.all([
       this.redis.del(`claims:listing:${pickup.listingId}`),
-      this.redis.deleteByPattern(`claims:org:v3:${pickup.claim.claimantOrgId}:*`),
+      this.redis.deleteByPattern(myClaimsPattern(pickup.claim.claimantOrgId)),
       this.redis.del(`listing:single:${pickup.listingId}`),
       this.redis.deleteByPattern(`listing:org:v3:${pickup.claim.listing.organisationId}:*`),
       this.redis.deleteByPattern('listing:nearby:*'),
@@ -643,7 +644,7 @@ export class DriverLocationService {
     const listing = claim.listing;
 
     // Bust my-claims cache so Available self-pickup drops this claim immediately.
-    await this.redis.del(`claims:org:v3:${assignerOrgId}:p1`).catch(() => undefined);
+    await this.redis.del(myClaimsKey(assignerOrgId, 1)).catch(() => undefined);
 
     await this.notificationService
       .send({
@@ -763,7 +764,7 @@ export class DriverLocationService {
 
     // Assignment cleared — charity can self-collect or pick another driver.
     await this.redis
-      .deleteByPattern(`claims:org:v3:${pickup.claim.claimantOrgId}:*`)
+      .deleteByPattern(myClaimsPattern(pickup.claim.claimantOrgId))
       .catch(() => undefined);
 
     await this.notifyCharityDriverDeclined({
