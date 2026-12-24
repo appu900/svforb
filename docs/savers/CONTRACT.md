@@ -114,6 +114,10 @@ B.1 details (added in S4, additive):
   (S3: `?siteId=` picks the market; without it, the organisation's market. Allergen keys are upper case, e.g.
   `GLUTEN`, `TREE_NUTS`; products store these keys. `standardImages` lists only categories that have an image.
   S14b: every category has one; use its `url` as `imageUrl`.)
+- `customCategory` (string ≤ 40 or null; added 25 Dec 2026): the business's own words for category `OTHER`. Optional on
+  product, listing and recurring-rule create/PATCH and returned by them. Kept only while `categoryKey` is `OTHER`, else
+  null; left out = the product's. Insights, filters and the consumer API still use `OTHER`. `GET /savers/taxonomy`
+  returns `customCategoryMaxLength: 40`: show the field only when it is there (older servers refuse it).
 
 ### B.3 Listings (B05–B10)
 - `POST /savers/listings/estimate` `{ siteId, kind, referencePriceMinor, saverPriceMinor }` →

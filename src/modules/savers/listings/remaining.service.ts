@@ -327,7 +327,10 @@ export class RemainingService {
           name: listing.name,
           totalQtyKg: kg,
           unit: 'kg',
-          category: SAVERS_CATEGORIES.find((c) => c.key === listing.categoryKey)?.label ?? listing.categoryKey,
+          category:
+            listing.customCategory ??
+            SAVERS_CATEGORIES.find((c) => c.key === listing.categoryKey)?.label ??
+            listing.categoryKey,
         },
       ],
     };

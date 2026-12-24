@@ -44,7 +44,7 @@ import {
 } from '../savers.errors';
 import { StockService } from '../stock/stock.service';
 import { effectiveHours } from '../site-settings/effective-hours';
-import { allergenOptions } from '../taxonomy.constants';
+import { allergenOptions, customCategoryFor } from '../taxonomy.constants';
 import {
   collectionHoursWarnings,
   DerivedStatus,
@@ -131,6 +131,7 @@ export interface SaversListingRow {
   name: string;
   imageUrl: string | null;
   categoryKey: string;
+  customCategory: string | null;
   referencePriceMinor: number;
   saverPriceMinor: number;
   currency: string;
@@ -195,6 +196,7 @@ export interface ListingDraft {
   name: string;
   description: string;
   categoryKey: string;
+  customCategory: string | null;
   foodType: FoodType;
   imageUrl: string | null;
   allergens: string[];
@@ -1341,6 +1343,7 @@ export class ListingsService {
       name: l.name,
       description: l.description,
       categoryKey: l.categoryKey,
+      customCategory: l.customCategory,
       foodType: l.foodType,
       imageUrl: l.imageUrl,
       typicalContents: l.typicalContents,
@@ -1473,6 +1476,7 @@ function toRow(l: SaversListing): SaversListingRow {
     name: l.name,
     imageUrl: l.imageUrl,
     categoryKey: l.categoryKey,
+    customCategory: l.customCategory,
     referencePriceMinor: l.referencePriceMinor,
     saverPriceMinor: l.saverPriceMinor,
     currency: l.currency,
@@ -1517,6 +1521,7 @@ export function draftFrom(
     name: need(dto.name, p?.name, 'name'),
     description: need(dto.description, p?.description, 'description'),
     categoryKey: need(dto.categoryKey, p?.categoryKey, 'categoryKey'),
+    customCategory: dto.customCategory !== undefined ? dto.customCategory : (p?.customCategory ?? null),
     foodType: need(dto.foodType, p?.foodType, 'foodType'),
     imageUrl: dto.imageUrl !== undefined ? dto.imageUrl : (p?.imageUrl ?? null),
     allergens: [...new Set(dto.allergens ?? p?.allergens ?? [])],
@@ -1555,6 +1560,7 @@ export function draftOf(l: SaversListing): ListingDraft {
     name: l.name,
     description: l.description,
     categoryKey: l.categoryKey,
+    customCategory: l.customCategory,
     foodType: l.foodType,
     imageUrl: l.imageUrl,
     allergens: l.allergens,
@@ -1581,6 +1587,7 @@ export function draftOf(l: SaversListing): ListingDraft {
 export function toColumns(d: ListingDraft) {
   return {
     ...d,
+    customCategory: customCategoryFor(d.categoryKey, d.customCategory),
     foodDate: d.foodDate ? new Date(`${d.foodDate}T00:00:00Z`) : null,
   };
 }

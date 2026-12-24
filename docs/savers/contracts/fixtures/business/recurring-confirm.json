@@ -10,6 +10,7 @@
     "name": "Bakery Bag",
     "imageUrl": null,
     "categoryKey": "BAKERY",
+    "customCategory": null,
     "referencePriceMinor": 1800,
     "saverPriceMinor": 600,
     "currency": "AUD",

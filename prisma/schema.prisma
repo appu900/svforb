@@ -3071,6 +3071,8 @@ model Product {
   description                String
   /// Taxonomy key (SPEC §5.4), e.g. SANDWICHES_WRAPS
   categoryKey                String
+  /// The business's own words for category OTHER; null for every other category
+  customCategory             String?
   foodType                   FoodType
   imageUrl                   String?
   typicalContents            String[]     @default([])
@@ -3361,6 +3363,8 @@ model SaversListing {
   description            String
   imageUrl               String?
   categoryKey            String
+  /// The business's own words for category OTHER; null for every other category
+  customCategory         String?
   foodType               FoodType
   allergens              String[]                               @default([])
   mayContainAllergens    Boolean                                @default(false)

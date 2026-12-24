@@ -19,7 +19,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { SAVERS_CATEGORY_KEYS, SAVERS_DIETARY_KEYS } from '../taxonomy.constants';
+import { CUSTOM_CATEGORY_MAX, SAVERS_CATEGORY_KEYS, SAVERS_DIETARY_KEYS } from '../taxonomy.constants';
 
 /** $100,000.00 per bag/item is far beyond any real price; it only catches cents-vs-dollars typos. */
 export const MAX_PRODUCT_PRICE_MINOR = 10_000_000;
@@ -75,6 +75,13 @@ export class SaversProductGetQueryDto {
 
 /** Fields shared by create and update (SPEC §5.1, CONTRACT B.2). */
 class SaversProductFieldsDto {
+  @ApiPropertyOptional({ nullable: true, maxLength: CUSTOM_CATEGORY_MAX, description: 'Own category name; kept only with categoryKey OTHER' })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(CUSTOM_CATEGORY_MAX)
+  customCategory?: string | null;
+
   @ApiPropertyOptional({ nullable: true, description: 'https URL from POST /savers/products/photos or a standard image' })
   @IsOptional()
   @IsUrl({ protocols: ['https'], require_protocol: true })

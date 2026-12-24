@@ -29,6 +29,14 @@ export type SaversCategoryKey = (typeof SAVERS_CATEGORIES)[number]['key'];
 
 export const SAVERS_CATEGORY_KEYS: readonly string[] = SAVERS_CATEGORIES.map((c) => c.key);
 
+/** With category OTHER a business may name its own category (optional). Insights and filters still count it as OTHER. */
+export const CUSTOM_CATEGORY_MAX = 40;
+
+/** What to store: only OTHER keeps a typed category, and blank means none. */
+export function customCategoryFor(categoryKey: string, value: string | null | undefined): string | null {
+  return categoryKey === 'OTHER' && value ? value : null;
+}
+
 /** MIXED is only valid for bags (SPEC §5.1). */
 export const SAVERS_FOOD_TYPES: readonly FoodType[] = [FoodType.READY_TO_EAT, FoodType.INGREDIENT, FoodType.MIXED];
 

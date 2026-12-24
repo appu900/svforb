@@ -220,6 +220,19 @@ describe('S5 listings over HTTP (local test DB)', () => {
       expect(body.warnings).toEqual(['OUTSIDE_COLLECTION_HOURS']);
     });
 
+    it('own category name: draft → saved product → next listing; dropped when the category changes', async () => {
+      const d = await draft({ categoryKey: 'OTHER', customCategory: ' Baby food ', saveAsProduct: true });
+      expect(d.customCategory).toBe('Baby food');
+      const live = await publish(d.id).expect(200);
+      expect(live.body).toMatchObject({ categoryKey: 'OTHER', customCategory: 'Baby food' });
+      const product = await t.prisma.product.findFirstOrThrow({ where: { organisationId: orgId } });
+      expect(product.customCategory).toBe('Baby food');
+      const next = await draft({ productId: product.publicId, categoryKey: 'OTHER' });
+      expect(next.customCategory).toBe('Baby food');
+      const other = await draft({ productId: product.publicId, categoryKey: 'BAKERY' });
+      expect(other.customCategory).toBeNull();
+    });
+
     it('from a saved product: its details fill fields left out', async () => {
       const product = await t.prisma.product.create({
         data: {
@@ -396,6 +409,7 @@ describe('S5 listings over HTTP (local test DB)', () => {
         name: expect.any(String),
         imageUrl: null,
         categoryKey: 'SANDWICHES_WRAPS',
+        customCategory: null,
         referencePriceMinor: 900,
         saverPriceMinor: 450,
         currency: 'AUD',

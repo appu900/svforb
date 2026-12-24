@@ -21,7 +21,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { MAX_PRODUCT_PRICE_MINOR } from '../products/products.dto';
-import { SAVERS_CATEGORY_KEYS, SAVERS_DIETARY_KEYS } from '../taxonomy.constants';
+import { CUSTOM_CATEGORY_MAX, SAVERS_CATEGORY_KEYS, SAVERS_DIETARY_KEYS } from '../taxonomy.constants';
 import { ListingTab, MAX_LISTING_QUANTITY, TAB_STATUSES } from './listing.rules';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -73,6 +73,13 @@ class SaversListingFieldsDto {
   @presentIfGiven('categoryKey')
   @IsIn(SAVERS_CATEGORY_KEYS)
   categoryKey?: string;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: CUSTOM_CATEGORY_MAX, description: 'Own category name; kept only with categoryKey OTHER' })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(CUSTOM_CATEGORY_MAX)
+  customCategory?: string | null;
 
   @ApiPropertyOptional({ enum: FoodType, description: 'MIXED only for bags' })
   @presentIfGiven('foodType')

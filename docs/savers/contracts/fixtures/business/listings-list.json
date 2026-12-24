@@ -8,6 +8,7 @@
         "name": "Chicken Sandwich",
         "imageUrl": null,
         "categoryKey": "SANDWICHES_WRAPS",
+        "customCategory": null,
         "referencePriceMinor": 900,
         "saverPriceMinor": 450,
         "currency": "AUD",

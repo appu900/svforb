@@ -20,12 +20,14 @@ import {
   RecurringWeekday,
   weekdaysToIso,
 } from './recurring.schedule';
+import { customCategoryFor } from '../taxonomy.constants';
 
 /** The listing fields a rule stores (CONTRACT B.3 create body minus site, times, food date, batch, saveAsProduct). */
 export const RECURRING_TEMPLATE_FIELDS = [
   'name',
   'description',
   'categoryKey',
+  'customCategory',
   'foodType',
   'imageUrl',
   'allergens',
@@ -54,6 +56,7 @@ export interface SaversRecurringRuleView {
   name: string | null;
   description: string | null;
   categoryKey: string | null;
+  customCategory: string | null;
   foodType: string | null;
   imageUrl: string | null;
   allergens: string[];
@@ -434,6 +437,10 @@ export class RecurringRulesService {
         name: pick(tpl.name, p?.name),
         description: pick(tpl.description, p?.description),
         categoryKey: pick(tpl.categoryKey, p?.categoryKey),
+        customCategory: customCategoryFor(
+          pick(tpl.categoryKey, p?.categoryKey) ?? '',
+          pick(tpl.customCategory, p?.customCategory),
+        ),
         foodType: pick(tpl.foodType, p?.foodType),
         imageUrl: pick(tpl.imageUrl, p?.imageUrl),
         allergens: tpl.allergens ?? p?.allergens ?? [],

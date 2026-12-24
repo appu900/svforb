@@ -166,6 +166,7 @@
         "categoryKey": "OTHER",
         "url": "https://.s3..amazonaws.com/savers/standard-images/other.jpg"
       }
-    ]
+    ],
+    "customCategoryMaxLength": 40
   }
 }

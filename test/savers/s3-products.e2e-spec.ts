@@ -155,6 +155,7 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
         name: 'Greek yoghurt pot 170 g',
         description: 'Fresh chicken, salad and mayo on a crusty roll.',
         categoryKey: 'DAIRY_EGGS',
+        customCategory: null,
         foodType: 'READY_TO_EAT',
         imageUrl: null,
         referencePriceMinor: 900,
@@ -325,6 +326,20 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
     });
   });
 
+  describe('own category name (category OTHER)', () => {
+    it('is trimmed, optional, kept only with OTHER and dropped when the category changes', async () => {
+      const made = await create(staffA, item({ siteId: siteA, categoryKey: 'OTHER', customCategory: '  Baby food ' })).expect(201);
+      expect(made.body).toMatchObject({ categoryKey: 'OTHER', customCategory: 'Baby food' });
+      const patch = (body: Record<string, unknown>) => http().patch(`/api/v1/savers/products/${made.body.id}`).set(as(staffA)).send(body);
+      expect((await patch({ name: 'Puree' }).expect(200)).body.customCategory).toBe('Baby food');
+      expect((await patch({ categoryKey: 'PANTRY' }).expect(200)).body.customCategory).toBeNull();
+      expect((await patch({ customCategory: 'Baby food' }).expect(200)).body.customCategory).toBeNull();
+      expect((await create(staffA, item({ siteId: siteA, categoryKey: 'BAKERY', customCategory: 'Bread' })).expect(201)).body.customCategory).toBeNull();
+      expect((await create(staffA, item({ siteId: siteA, categoryKey: 'OTHER' })).expect(201)).body.customCategory).toBeNull();
+      await create(staffA, item({ siteId: siteA, categoryKey: 'OTHER', customCategory: 'x'.repeat(41) })).expect(400);
+    });
+  });
+
   describe('photo upload and taxonomy', () => {
     it('presigns a product photo in the savers/products folder; non-images are refused', async () => {
       const res = await http().post('/api/v1/savers/products/photos').set(as(staffA)).send({ contentType: 'image/jpeg' }).expect(201);
@@ -347,6 +362,7 @@ describe('S3 My Products & taxonomy over HTTP (local test DB)', () => {
       expect(res.body.allergens).toContainEqual({ key: 'MILK', label: 'Milk/Dairy' });
       expect(res.body.allergens).toContainEqual({ key: 'TREE_NUTS', label: 'Tree nuts' });
       expect(res.body.dietary.map((d: { key: string }) => d.key)).toEqual(['VEGETARIAN', 'VEGAN', 'GLUTEN_FREE', 'DAIRY_FREE', 'HALAL']);
+      expect(res.body.customCategoryMaxLength).toBe(40);
       expect(res.body.standardImages).toHaveLength(9);
       expect(res.body.standardImages[0]).toEqual({
         categoryKey: expect.any(String),

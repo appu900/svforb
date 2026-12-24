@@ -6,7 +6,7 @@ import { MarketSettingsService } from '../../marketplace-core/markets/market-set
 import { SaversClock } from '../savers-clock';
 import { invalidPrice, marketNotLive } from '../savers.errors';
 import { StockService, StockSummary } from '../stock/stock.service';
-import { allergenOptions } from '../taxonomy.constants';
+import { allergenOptions, customCategoryFor } from '../taxonomy.constants';
 import { ProductAccessPolicy, ProductCaller } from './product-access';
 import {
   SaversCreateProductDto,
@@ -34,6 +34,7 @@ export interface SaversProductRow {
   name: string;
   description: string;
   categoryKey: string;
+  customCategory: string | null;
   foodType: FoodType;
   imageUrl: string | null;
   referencePriceMinor: number | null;
@@ -134,6 +135,7 @@ export class ProductsService {
       name: dto.name,
       description: dto.description,
       categoryKey: dto.categoryKey,
+      customCategory: customCategoryFor(dto.categoryKey, dto.customCategory),
       foodType: dto.foodType,
       imageUrl: dto.imageUrl ?? null,
       typicalContents: dto.typicalContents ?? [],
@@ -173,6 +175,12 @@ export class ProductsService {
     if (dto.name !== undefined) changes.name = dto.name;
     if (dto.description !== undefined) changes.description = dto.description;
     if (dto.categoryKey !== undefined) changes.categoryKey = dto.categoryKey;
+    if (dto.categoryKey !== undefined || dto.customCategory !== undefined) {
+      changes.customCategory = customCategoryFor(
+        dto.categoryKey ?? product.categoryKey,
+        dto.customCategory !== undefined ? dto.customCategory : product.customCategory,
+      );
+    }
     if (dto.foodType !== undefined) changes.foodType = dto.foodType;
     if (dto.imageUrl !== undefined) changes.imageUrl = dto.imageUrl;
     if (dto.typicalContents !== undefined) changes.typicalContents = dto.typicalContents;
@@ -355,6 +363,7 @@ export function toRow(p: Product): SaversProductRow {
     name: p.name,
     description: p.description,
     categoryKey: p.categoryKey,
+    customCategory: p.customCategory,
     foodType: p.foodType,
     imageUrl: p.imageUrl,
     referencePriceMinor: p.defaultReferencePriceMinor,

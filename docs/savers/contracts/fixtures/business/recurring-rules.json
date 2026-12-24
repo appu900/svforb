@@ -36,6 +36,7 @@
     "name": "Bakery Bag",
     "description": "A mix of today’s bakery items.",
     "categoryKey": "BAKERY",
+    "customCategory": null,
     "foodType": "READY_TO_EAT",
     "imageUrl": null,
     "allergens": [

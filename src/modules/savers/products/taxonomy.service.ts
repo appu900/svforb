@@ -5,6 +5,7 @@ import { MarketSettingsService } from '../../marketplace-core/markets/market-set
 import { SaversClock } from '../savers-clock';
 import { marketNotLive } from '../savers.errors';
 import {
+  CUSTOM_CATEGORY_MAX,
   SAVERS_CATEGORIES,
   SAVERS_DIETARY,
   SAVERS_FOOD_DATE_TYPES,
@@ -27,6 +28,8 @@ export interface SaversTaxonomy {
   allergens: TaxonomyOption[];
   dietary: TaxonomyOption[];
   standardImages: { categoryKey: string; url: string }[];
+  /** Longest `customCategory` (category OTHER); its presence tells clients the field is supported. */
+  customCategoryMaxLength: number;
 }
 
 /** Standard images with a configured S3 key; categories without one are left out (fallback none). */
@@ -65,6 +68,7 @@ export class TaxonomyService {
       allergens: allergenOptions(settings.allergenLabels),
       dietary: SAVERS_DIETARY.map((d) => ({ key: d.key, label: d.label })),
       standardImages: standardImages(SAVERS_STANDARD_IMAGE_KEYS, this.bucketUrl()),
+      customCategoryMaxLength: CUSTOM_CATEGORY_MAX,
     };
   }
 

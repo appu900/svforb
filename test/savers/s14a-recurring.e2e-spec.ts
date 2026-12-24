@@ -177,6 +177,13 @@ describe('S14a recurring listing rules (local test DB)', () => {
     await http().get(`/api/v1/savers/recurring-rules/${res.body.id}`).set(as(owner)).expect(200);
   });
 
+  it('a rule keeps the business\'s own category name for its listings', async () => {
+    const res = await createRule({ ...RULE(mel), categoryKey: 'OTHER', customCategory: 'Baby food' }).expect(201);
+    expect(res.body.customCategory).toBe('Baby food');
+    const [made] = await listingsOf((await ruleRow(res.body.id)).id);
+    expect(made).toMatchObject({ categoryKey: 'OTHER', customCategory: 'Baby food' });
+  });
+
   it('confirm publishes the draft (PUBLISH declaration by the confirming user); only recurring drafts can be confirmed', async () => {
     const rule = (await createRule(RULE(mel)).expect(201)).body;
     const [draft] = await listingsOf((await ruleRow(rule.id)).id);
