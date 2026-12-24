@@ -1,0 +1,31 @@
+{
+  "siteCode": "000111",
+  "siteNameHint": "central logistics",
+  "claimantName": "el rahman",
+  "note": "Recorded by Saveful on behalf of the site: collected by El Rahman Inc without a listing.",
+  "items": [
+    { "name": "Boned & Rolled Lamb Shoulder", "kg": 8, "description": "8 kg" },
+    { "name": "Beef Brisket", "kg": 22, "description": "22 kg approx." },
+    { "name": "Tuna Fillet", "kg": 36, "description": "36 kg (3 kg x 12 packs?)" },
+    { "name": "Beef Frozen", "kg": 20, "description": "20 kg" },
+    { "name": "Hot Smoked Barramundi", "kg": 1, "description": "1 kg" },
+    { "name": "Portioned Toothfish", "kg": 3, "description": "3 kg" },
+    { "name": "Wagyu Beef Burger 160 g", "kg": 6.72, "description": "24 pc x 280 g?" },
+    { "name": "Lamb Forequarter Boneless", "kg": 7, "description": "7 kg x 1 box?" },
+    { "name": "Smoked Chicken Fillet", "kg": 6, "description": "6 kg" },
+    { "name": "Chicken Ballotine", "kg": 4, "description": "4 ea" },
+    { "name": "Breakfast Chipolata", "kg": 6, "description": "6 packs x 1 kg" },
+    { "name": "Lamb Rack", "kg": 1, "description": "1 kg" },
+    { "name": "Pork Mince", "kg": 2, "description": "2 kg" },
+    { "name": "Veal Diced", "kg": 2, "description": "2 kg" },
+    { "name": "Kangaroo Loin Fillet", "kg": 1, "description": "1 kg" },
+    { "name": "Sandwich Steak Rump", "kg": 23, "description": "23 packs x 5 ea" },
+    { "name": "Duck Rillettes", "kg": 1, "description": "1 kg" },
+    { "name": "Broad Beans", "kg": 13, "description": "13 kg" },
+    { "name": "Garden Vegetable Pastie", "kg": 10.8, "description": "60 g x 60; 3 boxes" },
+    { "name": "GF Dinner Rolls", "kg": 124, "description": "40 boxes (62g x 50 units per box)" },
+    { "name": "Fresh Duck Legs", "kg": 25, "description": "25 kg" },
+    { "name": "SM Flavoured Duck", "kg": 46, "description": "46 kg" },
+    { "name": "Confit Duck Legs", "kg": 20, "description": "10 bags x 2kgs" }
+  ]
+}

@@ -6,6 +6,11 @@
  *   node scripts/record-unlisted-collection.js          # preview
  *   APPLY=1 node scripts/record-unlisted-collection.js  # perform
  *
+ *   RECORD_FILE=scripts/records/<file>.json node scripts/record-unlisted-collection.js
+ *     reads the collection from a file instead of the RECORD below:
+ *     { siteCode, siteNameHint, claimantName, note,
+ *       items: [{ name, kg, description? }] }   description = the quantity note
+ *
  * Optional overrides:
  *   SITE_ID=123              provider site, when the site code is ambiguous
  *   CLAIMANT_ORG_ID=45       collecting charity, when the name is ambiguous
@@ -16,7 +21,7 @@
 const fs = require("fs");
 const { Pool } = require("pg");
 
-const RECORD = {
+const DEFAULT_RECORD = {
   siteCode: "000111",
   siteNameHint: "olympic park",
   claimantName: "asylum seeker resource",
@@ -29,6 +34,32 @@ const RECORD = {
 };
 
 const CHARITY_TYPES = ["CHARITY", "CHARITY_SINGLE", "CHARITY_MULTI"];
+
+function loadRecord() {
+  const file = process.env.RECORD_FILE;
+  if (!file) return DEFAULT_RECORD;
+  const record = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const key of ["siteCode", "siteNameHint", "claimantName", "note"]) {
+    if (typeof record[key] !== "string" || !record[key].trim()) {
+      throw new Error(`${file}: "${key}" is required`);
+    }
+  }
+  if (!Array.isArray(record.items) || record.items.length === 0) {
+    throw new Error(`${file}: "items" must list at least one item`);
+  }
+  for (const item of record.items) {
+    if (typeof item.name !== "string" || !item.name.trim() || !(Number(item.kg) > 0)) {
+      throw new Error(`${file}: every item needs a name and kg above 0 (${JSON.stringify(item)})`);
+    }
+  }
+  return {
+    ...record,
+    siteNameHint: record.siteNameHint.toLowerCase(),
+    items: record.items.map((item) => ({ ...item, kg: Number(item.kg) })),
+  };
+}
+
+const RECORD = loadRecord();
 
 function loadEnv(file) {
   const env = {};
@@ -82,7 +113,9 @@ async function findSite(pool, env) {
   }
   const { rows } = await pool.query(
     `SELECT * FROM sites
-     WHERE "siteCode" = $1 OR ltrim("siteCode", '0') = ltrim($1, '0')
+     WHERE "siteCode" = $1
+        -- codes are stored as "SITE-000111": compare the digits only
+        OR ltrim(regexp_replace("siteCode", '\\D', '', 'g'), '0') = ltrim(regexp_replace($1, '\\D', '', 'g'), '0')
      ORDER BY id`,
     [RECORD.siteCode],
   );
@@ -277,9 +310,9 @@ async function main() {
     }
     console.log("Food (for people):");
     for (const item of RECORD.items) {
-      console.log(`  ${item.name.padEnd(20)} ${item.kg} kg`);
+      console.log(`  ${item.name.padEnd(30)} ${String(item.kg).padStart(7)} kg${item.description ? `  (${item.description})` : ""}`);
     }
-    console.log(`  ${"Total".padEnd(20)} ${totalKg} kg`);
+    console.log(`  ${"Total".padEnd(30)} ${String(totalKg).padStart(7)} kg`);
     console.log(`Collected at: ${local(collectedAt, timeZone)} (${timeZone})`);
 
     if (duplicates.length && env.FORCE !== "1") {
@@ -343,9 +376,9 @@ async function main() {
       const foodItemIds = [];
       for (const item of RECORD.items) {
         const row = await client.query(
-          `INSERT INTO food_items ("listingId", name, "totalQtyKg", "remainingQtyKg", unit, category)
-           VALUES ($1, $2, $3, 0, 'kg', $2) RETURNING id`,
-          [listingId, item.name, item.kg],
+          `INSERT INTO food_items ("listingId", name, "totalQtyKg", "remainingQtyKg", unit, category, "quantityDescription")
+           VALUES ($1, $2, $3, 0, 'kg', $2, $4) RETURNING id`,
+          [listingId, item.name, item.kg, item.description || null],
         );
         foodItemIds.push(row.rows[0].id);
       }
