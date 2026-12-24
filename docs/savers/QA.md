@@ -31,12 +31,16 @@ device/browser and build number. Any fail blocks release. Scenarios E1–E20 (TE
    reservation expiry, airplane mode mid-payment (status recovers).
 4. C08A → C10 swipe inside window; swipe disabled before window; fallback code path by staff → C11 asks "I received my
    food"; skip it, then acknowledge later from My Orders → My Kitchen updates once.
-5. C11 rating, My Kitchen items added once (replay safe), C14 recipes; C13 My Savings totals.
+5. C11 rating, My Kitchen items added once (replay safe), C14 recipes; C13 My Savings totals (WEEK/MONTH/YEAR/ALL;
+   a partial refund lowers them, a full refund removes the purchase; a gift shows the money to the buyer only and the
+   food, without any price, to the recipient).
 6. Nominee (C08B) and gift (C08C → C09/C09.1/C09.2, expired link); recipient never sees price; after decline, resend
    to someone else; switch an order to a gift before collection. Saved cards: remove a card in Account.
 7. Cancel before cutoff (full refund) and after cutoff (blocked); report issue with photo; outcome push.
 8. Discovery notifications: radius, times, daily cap, pause; deep link rechecks availability.
-9. Account deletion → svforb consumer anonymised; orders retained.
+9. Account deletion → svforb consumer anonymised; orders retained; works with svforb down (retried later).
+10. Funnel: open the Savers tab, a Savers push, discover, an offer, checkout, pay → rows in `savers_funnel_events`;
+    next morning `savers_funnel_daily` has the day (Melbourne date, market). Receipt email button opens My Orders.
 
 ## Portal (Saveful-enterPrise) — Chrome + Safari, 1280/1440
 1. Savers menu with NEW badge (business, enterprise, site workspace, admin) only with flag on.

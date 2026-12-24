@@ -1,0 +1,67 @@
+{
+  "response200Shops": {
+    "rows": [
+      {
+        "siteRef": "site_1",
+        "available": true,
+        "name": "South Yarra",
+        "businessName": "Local Bakery",
+        "businessType": "BAKERY",
+        "distanceMeters": 0,
+        "liveOfferCount": 1,
+        "favouritedAt": "2026-12-14T13:06:21.884Z"
+      },
+      {
+        "siteRef": "site_999999",
+        "available": false,
+        "name": null,
+        "businessName": null,
+        "businessType": null,
+        "distanceMeters": null,
+        "liveOfferCount": 0,
+        "favouritedAt": "2026-12-14T13:06:21.879Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 25,
+      "total": 2,
+      "totalPages": 1
+    }
+  },
+  "response200Offers": {
+    "rows": [
+      {
+        "id": "cmxmj2v910009ntrfnlcxps9t",
+        "siteRef": "site_1",
+        "siteName": "South Yarra",
+        "businessName": "Local Bakery",
+        "businessType": "BAKERY",
+        "kind": "BAG",
+        "name": "Bakery Bag",
+        "imageUrl": null,
+        "categoryKey": "BAKERY",
+        "foodType": "READY_TO_EAT",
+        "referencePriceMinor": 1800,
+        "saverPriceMinor": 600,
+        "savingMinor": 1200,
+        "savingPct": 67,
+        "currency": "AUD",
+        "remaining": 3,
+        "collectionStart": "2026-11-30T04:00:00.000Z",
+        "collectionEnd": "2026-11-30T06:00:00.000Z",
+        "siteTimezone": "Australia/Melbourne",
+        "lat": -37.8356,
+        "lng": 144.9924,
+        "distanceMeters": 444,
+        "isFavourite": true
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 25,
+      "total": 1,
+      "totalPages": 1
+    }
+  }
+}

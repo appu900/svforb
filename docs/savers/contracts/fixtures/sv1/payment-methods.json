@@ -1,0 +1,19 @@
+{
+  "response200": {
+    "rows": [
+      {
+        "id": "pm_fake_mine",
+        "brand": "visa",
+        "last4": "4821",
+        "expMonth": 8,
+        "expYear": 2029
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 1,
+      "total": 1,
+      "totalPages": 1
+    }
+  }
+}

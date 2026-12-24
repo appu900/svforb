@@ -1,0 +1,46 @@
+{
+  "response200ReceiptAckPending": {
+    "ready": true,
+    "celebrateSavingMinor": 2000,
+    "currency": "AUD",
+    "kitchenAdded": [],
+    "needsManualAdd": true,
+    "receiptAckPending": true,
+    "recipes": []
+  },
+  "response200NotReady": {
+    "ready": false,
+    "celebrateSavingMinor": 0,
+    "currency": null,
+    "kitchenAdded": [],
+    "needsManualAdd": false,
+    "receiptAckPending": false,
+    "recipes": []
+  },
+  "response200": {
+    "ready": true,
+    "celebrateSavingMinor": 2000,
+    "currency": "AUD",
+    "kitchenAdded": [
+      {
+        "inventoryItemId": "6b1fe9c7acf05bd24d08b888",
+        "name": "Bakery Bag",
+        "note": "Saver Bag – check contents"
+      },
+      {
+        "inventoryItemId": "6b1fe9c7acf05bd24d08b889",
+        "name": "Sourdough loaf",
+        "note": null
+      }
+    ],
+    "needsManualAdd": true,
+    "receiptAckPending": false,
+    "recipes": [
+      {
+        "recipeId": "r1",
+        "title": "Panzanella",
+        "heroImageUrl": null
+      }
+    ]
+  }
+}

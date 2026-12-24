@@ -1,0 +1,101 @@
+{
+  "response200Purchaser": {
+    "orderId": "cmxmj2wai000dntrfj1sk4t5c",
+    "reference": "SV-QA2ZVM",
+    "status": "AWAITING_COLLECTION",
+    "consumerStatusLabel": "GIFT_AWAITING_ACCEPTANCE",
+    "fulfilmentType": "GIFT",
+    "role": "PURCHASER",
+    "site": {
+      "name": "South Yarra",
+      "address": "1 Test Street, Sydney NSW 2000",
+      "lat": -37.8396,
+      "lng": 144.9924,
+      "siteTimezone": "Australia/Melbourne"
+    },
+    "lines": [
+      {
+        "lineId": "cmxmj2waj000entrfedx4bys6",
+        "name": "Bakery Bag",
+        "quantity": 1,
+        "kind": "BAG",
+        "foodType": "READY_TO_EAT",
+        "categoryKey": "BAKERY",
+        "unitPriceMinor": 600,
+        "rating": null
+      }
+    ],
+    "totalMinor": 600,
+    "currency": "AUD",
+    "savingMinor": 1200,
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "canSwipeNow": false,
+    "canCancel": true,
+    "cancelCutoffAt": "2026-11-30T02:00:00.000Z",
+    "code": "462312",
+    "gift": {
+      "state": "UNCLAIMED",
+      "recipientName": null,
+      "message": null
+    },
+    "refund": {
+      "state": "NONE",
+      "refundedMinor": 0
+    },
+    "issue": {
+      "state": "NONE"
+    },
+    "receiptAckState": "NOT_REQUIRED",
+    "rating": {
+      "allowed": false
+    },
+    "receiptUrl": null
+  },
+  "response200GiftRecipient": {
+    "orderId": "cmxmj2wai000dntrfj1sk4t5c",
+    "reference": "SV-QA2ZVM",
+    "status": "AWAITING_COLLECTION",
+    "consumerStatusLabel": "COLLECTION_NOT_OPEN",
+    "fulfilmentType": "GIFT",
+    "role": "GIFT_RECIPIENT",
+    "site": {
+      "name": "South Yarra",
+      "address": "1 Test Street, Sydney NSW 2000",
+      "lat": -37.8396,
+      "lng": 144.9924,
+      "siteTimezone": "Australia/Melbourne"
+    },
+    "lines": [
+      {
+        "lineId": "cmxmj2waj000entrfedx4bys6",
+        "name": "Bakery Bag",
+        "quantity": 1,
+        "kind": "BAG",
+        "foodType": "READY_TO_EAT",
+        "categoryKey": "BAKERY",
+        "rating": null
+      }
+    ],
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "canSwipeNow": false,
+    "canCancel": false,
+    "cancelCutoffAt": null,
+    "code": "462312",
+    "gift": {
+      "state": "ACCEPTED",
+      "recipientName": "Alex",
+      "message": "For you"
+    },
+    "refund": null,
+    "issue": {
+      "state": "NONE"
+    },
+    "receiptAckState": "NOT_REQUIRED",
+    "rating": {
+      "allowed": false
+    },
+    "receiptUrl": null
+  }
+}

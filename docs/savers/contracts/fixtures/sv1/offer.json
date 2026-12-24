@@ -1,0 +1,129 @@
+{
+  "response200": {
+    "id": "cmxmj2vdd000bntrf54mgwct8",
+    "siteRef": "site_1",
+    "siteName": "South Yarra",
+    "businessName": "Local Bakery",
+    "businessType": "BAKERY",
+    "kind": "BAG",
+    "name": "Bakery Bag",
+    "imageUrl": null,
+    "categoryKey": "BAKERY",
+    "foodType": "READY_TO_EAT",
+    "referencePriceMinor": 1800,
+    "saverPriceMinor": 600,
+    "savingMinor": 1200,
+    "savingPct": 67,
+    "currency": "AUD",
+    "remaining": 3,
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "siteTimezone": "Australia/Melbourne",
+    "lat": -37.8356,
+    "lng": 144.9924,
+    "distanceMeters": 444,
+    "description": "A mix of today’s bakery items, such as croissants, pastries, bread and rolls.",
+    "allergens": [
+      "GLUTEN",
+      "MILK",
+      "EGG"
+    ],
+    "mayContainAllergens": true,
+    "dietary": [],
+    "typicalContents": [],
+    "storage": "AMBIENT",
+    "instructions": "Bring a bag if you have one.",
+    "foodDateType": "BEST_BEFORE",
+    "foodDate": "2026-12-02",
+    "foodDateTime": null,
+    "maxPerCustomer": null,
+    "site": {
+      "siteRef": "site_1",
+      "name": "South Yarra",
+      "businessName": "Local Bakery",
+      "businessType": "BAKERY",
+      "address": "123 Toorak Rd, South Yarra VIC 3141",
+      "postcode": "3141",
+      "lat": -37.8396,
+      "lng": 144.9924,
+      "siteTimezone": "Australia/Melbourne",
+      "collectionInstructions": "Front counter."
+    },
+    "isFavourite": false,
+    "mealIdeas": []
+  },
+  "response200Ingredient": {
+    "id": "cmxmj2vdd000bntrf54mgwct8",
+    "siteRef": "site_1",
+    "siteName": "South Yarra",
+    "businessName": "Local Bakery",
+    "businessType": "BAKERY",
+    "kind": "ITEM",
+    "name": "Carrots",
+    "imageUrl": null,
+    "categoryKey": "BAKERY",
+    "foodType": "INGREDIENT",
+    "referencePriceMinor": 1800,
+    "saverPriceMinor": 600,
+    "savingMinor": 1200,
+    "savingPct": 67,
+    "currency": "AUD",
+    "remaining": 3,
+    "collectionStart": "2026-11-30T04:00:00.000Z",
+    "collectionEnd": "2026-11-30T06:00:00.000Z",
+    "siteTimezone": "Australia/Melbourne",
+    "lat": -37.8356,
+    "lng": 144.9924,
+    "distanceMeters": 444,
+    "description": "A mix of today’s bakery items, such as croissants, pastries, bread and rolls.",
+    "allergens": [
+      "GLUTEN",
+      "MILK",
+      "EGG"
+    ],
+    "mayContainAllergens": true,
+    "dietary": [],
+    "typicalContents": [],
+    "storage": "AMBIENT",
+    "instructions": "Bring a bag if you have one.",
+    "foodDateType": "BEST_BEFORE",
+    "foodDate": "2026-12-02",
+    "foodDateTime": null,
+    "maxPerCustomer": null,
+    "site": {
+      "siteRef": "site_1",
+      "name": "South Yarra",
+      "businessName": "Local Bakery",
+      "businessType": "BAKERY",
+      "address": "123 Toorak Rd, South Yarra VIC 3141",
+      "postcode": "3141",
+      "lat": -37.8396,
+      "lng": 144.9924,
+      "siteTimezone": "Australia/Melbourne",
+      "collectionInstructions": "Front counter."
+    },
+    "isFavourite": false,
+    "mealIdeas": [
+      {
+        "recipeId": "r1",
+        "title": "Recipe 1",
+        "heroImageUrl": null
+      },
+      {
+        "recipeId": "r3",
+        "title": "Recipe 3",
+        "heroImageUrl": null
+      },
+      {
+        "recipeId": "r4",
+        "title": "Recipe 4",
+        "heroImageUrl": null
+      }
+    ]
+  },
+  "response404NotAvailable": {
+    "statusCode": 404,
+    "code": "SAVERS_LISTING_NOT_AVAILABLE",
+    "message": "This offer is no longer available."
+  }
+}

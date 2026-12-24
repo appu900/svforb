@@ -1,0 +1,61 @@
+{
+  "request": {
+    "label": "Home",
+    "address": "12 Chapel St, Windsor VIC 3181",
+    "lat": -37.8556,
+    "lng": 144.9929
+  },
+  "response201": {
+    "id": "6b1fe9cdea3c6041c1977e03",
+    "label": "Home",
+    "address": "12 Chapel St, Windsor VIC 3181",
+    "lat": -37.8556,
+    "lng": 144.9929,
+    "isDefault": true,
+    "createdAt": "2026-12-14T13:06:21.942Z",
+    "updatedAt": "2026-12-14T13:06:21.942Z"
+  },
+  "response200List": {
+    "rows": [
+      {
+        "id": "6b1fe9cdea3c6041c1977e03",
+        "label": "Home",
+        "address": "12 Chapel St, Windsor VIC 3181",
+        "lat": -37.8556,
+        "lng": 144.9929,
+        "isDefault": false,
+        "createdAt": "2026-12-14T13:06:21.942Z",
+        "updatedAt": "2026-12-14T13:06:21.954Z"
+      },
+      {
+        "id": "6b1fe9cdea3c6041c1977e07",
+        "label": "Work",
+        "address": "12 Chapel St, Windsor VIC 3181",
+        "lat": -37.81,
+        "lng": 144.96,
+        "isDefault": true,
+        "createdAt": "2026-12-14T13:06:21.948Z",
+        "updatedAt": "2026-12-14T13:06:21.955Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 25,
+      "total": 2,
+      "totalPages": 1
+    }
+  },
+  "response409Limit": {
+    "statusCode": 409,
+    "code": "SAVERS_LOCATION_LIMIT",
+    "message": "You can save up to 10 places.",
+    "details": {
+      "limit": 10
+    }
+  },
+  "response404NotFound": {
+    "statusCode": 404,
+    "code": "SAVERS_LOCATION_NOT_FOUND",
+    "message": "Saved place not found"
+  }
+}
