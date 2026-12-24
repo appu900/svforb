@@ -155,7 +155,7 @@ export class SitesController {
   /**
    * PATCH /sites/:siteId
    * Edit site details. All fields are optional.
-   * Requires: SUPER_ADMIN + BUSINESS_MULTI.
+   * Business organisations (single or multi-site), by whoever may edit the site.
    */
   @Patch(':siteId')
   updateSite(

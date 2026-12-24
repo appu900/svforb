@@ -248,6 +248,43 @@ describe('S4 activation (B00), payouts and webhooks over HTTP (local test DB)', 
     });
   });
 
+  describe('details entered during setup, with no paid plan', () => {
+    const put = (path: string, body: object, token = owner) => http().put(`/api/v1/savers/activation/${path}`).set(as(token)).send(body);
+    const details = {
+      collectionDays: ['mon', 'fri'], collectionStartTime: '15:00', collectionEndTime: '18:00',
+      collectionInstructions: 'Front counter.', timezone: 'Australia/Melbourne',
+    };
+
+    it('an ABN finishes step 1; one with a wrong check digit does not', async () => {
+      await t.prisma.organisation.update({ where: { id: orgId }, data: { registrationNumber: null } });
+      const wrong = await put('business-details', { abn: '51 824 753 557' }).expect(200);
+      expect((wrong.body as { steps: object }).steps).toMatchObject({ businessDetails: { state: 'TODO', missing: ['abn'] } });
+      const ok = await put('business-details', { abn: '51 824 753 556' }).expect(200);
+      expect((ok.body as { steps: object }).steps).toMatchObject({ businessDetails: { state: 'DONE', missing: [] } });
+    });
+
+    it('site details are read, saved and clear the matching reasons', async () => {
+      await setSites([bare]).expect(200);
+      const before = await http().get(`/api/v1/savers/activation/sites/${bare}/details`).set(as(owner)).expect(200);
+      expect(before.body).toMatchObject({ siteId: bare, siteName: 'Pop-up', collectionInstructions: null });
+      const saved = await put(`sites/${bare}/details`, details).expect(200);
+      const missing = (saved.body as { steps: { sites: { selected: { missing: string[] }[] } } }).steps.sites.selected[0].missing;
+      for (const reason of ['timezone', 'collectionHours', 'collectionInstructions']) expect(missing).not.toContain(reason);
+      const after = await http().get(`/api/v1/savers/activation/sites/${bare}/details`).set(as(owner)).expect(200);
+      expect(after.body).toMatchObject(details);
+    });
+
+    it('refuses bad values, other organisations and staff', async () => {
+      await put(`sites/${bare}/details`, { ...details, collectionEndTime: '14:00' }).expect(400);
+      await put(`sites/${bare}/details`, { ...details, timezone: 'Mars/Base' }).expect(400);
+      await put(`sites/${bare}/details`, { ...details, collectionDays: [] }).expect(400);
+      await put(`sites/${otherOrgSite}/details`, details).expect(404);
+      await http().get(`/api/v1/savers/activation/sites/${otherOrgSite}/details`).set(as(owner)).expect(404);
+      await put(`sites/${melbourne}/details`, details, staff).expect(403);
+      await put('business-details', { abn: VALID_ABN }, staff).expect(403);
+    });
+  });
+
   describe('sites and food safety writes', () => {
     it('only sites of this organisation with Savers switched on (R-ACT-05)', async () => {
       const foreign = await setSites([melbourne, otherOrgSite]).expect(404);

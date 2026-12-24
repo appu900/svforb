@@ -20,7 +20,8 @@ import {
   SAVERS_TERMS_VERSION,
   STATE_REQUIRES_FOOD_REGISTRATION,
 } from './activation.constants';
-import { PayoutLinkTarget, SaversActivateDto, SaversFoodSafetyDto } from './activation.dto';
+import { assertValidTimezone } from '../../connections/connection.schedule';
+import { PayoutLinkTarget, SaversActivateDto, SaversFoodSafetyDto, SaversSiteDetailsDto } from './activation.dto';
 import { siteState } from './au-state';
 
 export type StepState = 'DONE' | 'VERIFY' | 'TODO';
@@ -55,6 +56,18 @@ export const ACTIVATION_AUDIT_ACTION = {
   ACTIVATED: 'savers.activated',
   TERMS_ACCEPTED: 'savers.terms_accepted',
 } as const;
+
+/** GET /savers/activation/sites/:siteId/details. */
+export interface SiteDetailsView {
+  siteId: number;
+  siteName: string;
+  address: string;
+  collectionDays: string[];
+  collectionStartTime: string | null;
+  collectionEndTime: string | null;
+  collectionInstructions: string | null;
+  timezone: string | null;
+}
 
 /**
  * B00 activation (SPEC §4, R-ACT-01..05). The checklist is derived on every read from the organisation, its
@@ -91,7 +104,7 @@ export class ActivationService {
       }),
       this.prisma.saversActivation.findUnique({ where: { organisationId } }),
       this.verification.get(organisationId),
-      this.payoutAccounts.get(organisationId),
+      this.payoutAccounts.current(organisationId),
       this.prisma.saversSite.findMany({
         where: { organisationId },
         orderBy: { siteId: 'asc' },
@@ -198,6 +211,54 @@ export class ActivationService {
       acceptedTermsVersion,
       canActivate,
     };
+  }
+
+  /** Step 1. Stored once on the organisation's verification (R-ACT-03); `view` says whether it is valid. */
+  async saveBusinessDetails(caller: ProductCaller, abn: string): Promise<ActivationView> {
+    assertHeadOffice(caller);
+    await this.verification.upsert(caller.organisationId, { abn }, caller.userId);
+    return this.view(caller);
+  }
+
+  /** Step 4: the details of one site that B00 asks for (its address is edited in the account). */
+  async siteDetails(caller: ProductCaller, siteId: number): Promise<SiteDetailsView> {
+    const site = await this.prisma.site.findFirst({
+      where: { id: siteId, organisationId: caller.organisationId },
+      select: {
+        id: true,
+        name: true,
+        organisationName: true,
+        address: true,
+        collectionDays: true,
+        collectionStartTime: true,
+        collectionEndTime: true,
+        collectionInstructions: true,
+        timezone: true,
+      },
+    });
+    if (!site) throw forbiddenSite({ siteIds: [siteId] });
+    const { id, name, organisationName, ...details } = site;
+    return { siteId: id, siteName: name || organisationName, ...details };
+  }
+
+  async saveSiteDetails(caller: ProductCaller, siteId: number, dto: SaversSiteDetailsDto): Promise<ActivationView> {
+    assertHeadOffice(caller);
+    if (dto.collectionEndTime <= dto.collectionStartTime) {
+      throw new BadRequestException('collectionEndTime must be after collectionStartTime');
+    }
+    assertValidTimezone(dto.timezone);
+    const { count } = await this.prisma.site.updateMany({
+      where: { id: siteId, organisationId: caller.organisationId },
+      data: {
+        collectionDays: dto.collectionDays,
+        collectionStartTime: dto.collectionStartTime,
+        collectionEndTime: dto.collectionEndTime,
+        collectionInstructions: dto.collectionInstructions,
+        timezone: dto.timezone,
+      },
+    });
+    if (!count) throw forbiddenSite({ siteIds: [siteId] });
+    return this.view(caller);
   }
 
   /** Step 3. The food registrations replace the stored list (R-ACT-03, reused by Sell More). */

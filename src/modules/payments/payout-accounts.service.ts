@@ -6,6 +6,9 @@ import { SAVERS_BUSINESS_NOTIFIER, SaversBusinessNotifier } from '../savers/noti
 import { PaymentEventsHub } from './webhooks/payment-events.hub';
 import { ConnectedAccountState, PAYMENT_PROVIDER, PaymentProvider, isPayoutReady } from './payment-provider.interface';
 
+/** Shortest time between two provider reads of one account that is still being verified. */
+export const PROVIDER_RECHECK_MS = 5_000;
+
 /**
  * Connected payout accounts (SPEC §4 step 2, R-ACT-04). The provider is the source of truth: webhooks only say
  * "this account changed", and we re-read it, so out-of-order or duplicate events cannot leave stale flags.
@@ -24,6 +27,23 @@ export class PayoutAccountsService {
 
   get(organisationId: number): Promise<PayoutAccount | null> {
     return this.prisma.payoutAccount.findUnique({ where: { organisationId } });
+  }
+
+  /**
+   * The organisation's account, re-read from the provider while it is not ready yet. The setup page (B00) uses this,
+   * so verification always moves on even when an `account.updated` webhook is late, lost or not configured. At most one
+   * read every PROVIDER_RECHECK_MS per account; if the provider cannot be reached the stored state is returned.
+   */
+  async current(organisationId: number): Promise<PayoutAccount | null> {
+    const account = await this.get(organisationId);
+    if (!account || payoutAccountReady(account)) return account;
+    if (this.clock.now().getTime() - account.updatedAt.getTime() < PROVIDER_RECHECK_MS) return account;
+    try {
+      return (await this.refresh(account.providerAccountId)) ?? account;
+    } catch (err) {
+      this.logger.warn(`Could not re-read payout account of organisation ${organisationId}: ${(err as Error).message}`);
+      return account;
+    }
   }
 
   /** The organisation's account, creating it at the provider on first use (one per organisation). */

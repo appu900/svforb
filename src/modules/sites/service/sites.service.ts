@@ -1008,11 +1008,11 @@ export class SitesService {
 
   // ─── Update Site ──────────────────────────────────────────────────────────────
   // Partial update — only fields present in the DTO are written.
-  // SUPER_ADMIN + BUSINESS_MULTI only.
+  // Business organisations (single or multi-site), by whoever may edit the site.
 
   async updateSite(caller: Jwtpayload, siteId: number, dto: UpdateSiteDto) {
     await this.assertCanEditSite(caller, siteId);
-    this.assertMultiBusiness(caller);
+    this.assertBusiness(caller);
 
     await this.assertSiteInOrg(siteId, caller.orgId!);
     if (dto.siteCode?.trim()) {
@@ -1432,6 +1432,20 @@ export class SitesService {
       throw new ForbiddenException(
         'New sites can only be created for multi-site business organisations',
       );
+    }
+  }
+
+  /**
+   * Throws 403 unless the org is a business. A single-site business edits its own site too: the app's Account
+   * page saves its address here, and Saveful Savers needs its collection hours, instructions and timezone.
+   */
+  private assertBusiness(caller: Jwtpayload) {
+    if (caller.orgType !== OrgType.BUSINESS_MULTI && caller.orgType !== OrgType.BUSINESS_SINGLE) {
+      throw new ForbiddenException('Only business organisations can edit site details');
+    }
+    const manages = caller.orgRole === OrgRole.SUPER_ADMIN || caller.orgRole === OrgRole.ORG_ADMIN || caller.siteRole === SiteRole.SITE_ADMIN;
+    if (caller.orgType === OrgType.BUSINESS_SINGLE && !manages) {
+      throw new ForbiddenException('Only the business owner or a site admin can edit site details');
     }
   }
 

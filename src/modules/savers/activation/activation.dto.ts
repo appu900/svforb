@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -9,6 +10,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsString,
+  Matches,
   MaxLength,
   Min,
   ValidateNested,
@@ -53,6 +55,51 @@ export class SaversActivationSitesDto {
   @IsInt({ each: true })
   @Min(1, { each: true })
   siteIds!: number[];
+}
+
+/** PUT /savers/activation/business-details (B00 step 1). */
+export class SaversBusinessDetailsDto {
+  @ApiProperty({ example: '53 004 085 616', description: '11 digits; spaces allowed' })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  abn!: string;
+}
+
+export const SITE_WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+const LOCAL_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** PUT /savers/activation/sites/:siteId/details (B00 step 4, R-ACT-05): everything a site needs besides its address. */
+export class SaversSiteDetailsDto {
+  @ApiProperty({ enum: SITE_WEEKDAYS, isArray: true, example: ['mon', 'tue', 'wed', 'thu', 'fri'] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsIn(SITE_WEEKDAYS, { each: true })
+  collectionDays!: string[];
+
+  @ApiProperty({ example: '15:00', description: 'Site-local HH:mm' })
+  @Matches(LOCAL_TIME, { message: 'collectionStartTime must be HH:mm' })
+  collectionStartTime!: string;
+
+  @ApiProperty({ example: '18:00', description: 'Site-local HH:mm, after the start' })
+  @Matches(LOCAL_TIME, { message: 'collectionEndTime must be HH:mm' })
+  collectionEndTime!: string;
+
+  @ApiProperty({ maxLength: 500, example: 'Collect at the front counter.' })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  collectionInstructions!: string;
+
+  @ApiProperty({ example: 'Australia/Melbourne', description: 'IANA timezone' })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  timezone!: string;
 }
 
 export const PAYOUT_LINK_TARGETS = ['APP', 'PORTAL'] as const;
