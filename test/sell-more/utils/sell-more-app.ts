@@ -217,3 +217,43 @@ export function expectNoSecrets(body: unknown, secrets: string[]): void {
   const text = JSON.stringify(body);
   for (const s of secrets) expect(text).not.toContain(s);
 }
+
+/** A Buy Now body for this buyer; the default is scenario 1: 40 cartons at $12. */
+export function buyBody(b: TestBusiness, over: Record<string, unknown> = {}) {
+  return { siteId: b.site.id, format: 'CARTON', quantity: 40, deliveryMethod: 'BUYER_COLLECTS', acceptedResaleLimits: ['NOT_FOR_RETAIL'], expectedGoodsMinor: 48000, ...over };
+}
+
+export function offerBody(b: TestBusiness, over: Record<string, unknown> = {}) {
+  return { siteId: b.site.id, format: 'WHOLE_LOT', quantity: 1, deliveryMethod: 'BUYER_COLLECTS', acceptedResaleLimits: ['NOT_FOR_RETAIL'], priceMinor: 700000, ...over };
+}
+
+/** Buys and confirms, as both sides would. */
+export async function confirmedOrder(t: SaversTestApp, seller: TestBusiness, buyer: TestBusiness, listingId: string, over: Record<string, unknown> = {}, confirm: Record<string, unknown> = {}) {
+  const order = (await api(t, buyer.token).post(`/sell-more/market/${listingId}/buy`, buyBody(buyer, over)).expect(201)).body;
+  return (await api(t, seller.token).post(`/sell-more/orders/${order.id}/confirm`, { version: order.version, ...confirm }).expect(200)).body;
+}
+
+/** …collected, and answered by the buyer with `accepted` of what was ordered. */
+export async function finishedOrder(t: SaversTestApp, seller: TestBusiness, buyer: TestBusiness, listingId: string, over: Record<string, unknown> = {}, accepted?: number, reason = 'DAMAGED') {
+  const order = await confirmedOrder(t, seller, buyer, listingId, over);
+  const collected = (await api(t, seller.token).post(`/sell-more/orders/${order.id}/collected`, { version: order.version }).expect(200)).body;
+  const amount = accepted ?? collected.receive.orderedQuantity;
+  return (
+    await api(t, buyer.token)
+      .post(`/sell-more/orders/${order.id}/receive`, { version: collected.version, format: collected.receive.format, acceptedQuantity: amount, ...(amount < collected.receive.orderedQuantity ? { reason } : {}) })
+      .expect(200)
+  ).body;
+}
+
+/** Nothing is ever promised twice, whatever happened before. */
+export async function expectStockAddsUp(t: SaversTestApp): Promise<void> {
+  for (const l of await t.prisma.sellMoreListing.findMany({ include: { holds: true } })) {
+    const active = l.holds.filter((h) => h.status === 'ACTIVE').reduce((n, h) => n + h.units, 0);
+    expect(l.heldUnits).toBe(active);
+    expect(l.heldUnits + l.soldUnits + l.withdrawnUnits).toBeLessThanOrEqual(l.totalUnits);
+  }
+  for (const lot of await t.prisma.stockLot.findMany()) {
+    expect(lot.listedUnits).toBeGreaterThanOrEqual(0);
+    expect(lot.listedUnits + lot.soldUnits + lot.movedOutUnits + lot.pendingReturnUnits).toBeLessThanOrEqual(lot.totalUnits);
+  }
+}

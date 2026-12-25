@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SellMoreBusinessType, SellMoreVerificationStatus } from '@prisma/client';
+import { Prisma, SellMoreBusinessType, SellMoreVerificationStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { businessTypeLabel, suburbOf } from '../access/describe';
 
@@ -30,8 +30,9 @@ interface SiteInfo {
 export class SellMoreParties {
   constructor(private readonly prisma: PrismaService) {}
 
-  async load(organisationIds: readonly number[]): Promise<Map<number, BusinessInfo>> {
-    const rows = await this.prisma.organisation.findMany({
+  /** Inside a transaction pass `db`, so it doesn't need a second connection. */
+  async load(organisationIds: readonly number[], db: PrismaService | Prisma.TransactionClient = this.prisma): Promise<Map<number, BusinessInfo>> {
+    const rows = await db.organisation.findMany({
       where: { id: { in: [...new Set(organisationIds)] } },
       select: { id: true, name: true, brandName: true, sellMoreProfile: { select: { businessType: true } }, verification: { select: { sellMoreStatus: true } } },
     });
@@ -43,8 +44,8 @@ export class SellMoreParties {
     );
   }
 
-  async one(organisationId: number): Promise<BusinessInfo> {
-    return (await this.load([organisationId])).get(organisationId) ?? { name: '', businessType: null, verified: false };
+  async one(organisationId: number, db: PrismaService | Prisma.TransactionClient = this.prisma): Promise<BusinessInfo> {
+    return (await this.load([organisationId], db)).get(organisationId) ?? { name: '', businessType: null, verified: false };
   }
 }
 

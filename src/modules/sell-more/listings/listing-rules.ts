@@ -9,6 +9,8 @@ import { commissionOn } from '../settings/fee-terms';
 
 export const DAY_MS = 86_400_000;
 export const MAX_AVAILABLE_DAYS = 180;
+/** Totals are stored in 32-bit columns. */
+const MAX_TOTAL = 2_000_000_000;
 /** Order of the M05 cards. */
 export const FORMAT_ORDER: SellMoreFormatKey[] = [SellMoreFormatKey.CARTON, SellMoreFormatKey.PALLET, SellMoreFormatKey.WHOLE_LOT, SellMoreFormatKey.UNIT];
 /** What a marketplace card shows as "the" price. */
@@ -122,7 +124,7 @@ export function checkQuantity(l: ListingTerms, format: SellMoreFormatKey, amount
   }
   const whole = format === SellMoreFormatKey.WHOLE_LOT;
   const n = whole ? 1 : amount;
-  if (!Number.isSafeInteger(n) || n < 1 || n * view.unitsPer > 2_000_000_000) {
+  if (!Number.isSafeInteger(n) || n < 1 || n * view.unitsPer > MAX_TOTAL || n * Math.max(f.priceMinor, offerPriceMinor ?? 0) > MAX_TOTAL) {
     return { units: 0, goodsMinor: 0, askingMinor: 0, meetsMinimum: false, problems: [{ key: 'INVALID_QUANTITY' as const, text: `Enter how many ${WORD[format]}s you want.` }] };
   }
   const units = whole ? available(l) : n * view.unitsPer;
@@ -187,7 +189,8 @@ export const COMPARISON_SHORT: Record<SellMoreComparisonType, string> = { NORMAL
 /** What the same goods cost at the comparison price; kept on the order when a saving was shown (R-SM-RPT-05). */
 export function comparisonGoods(c: ComparisonTerms, l: ListingTerms, units: number): number | null {
   const per = c.comparisonFormat ? size(l, c.comparisonFormat) : null;
-  return per && c.comparisonPriceMinor ? Math.round((c.comparisonPriceMinor * units) / per) : null;
+  const total = per && c.comparisonPriceMinor ? Math.round((c.comparisonPriceMinor * units) / per) : null;
+  return total !== null && total <= MAX_TOTAL ? total : null;
 }
 
 /** "You keep about" (R-SM-LST-17): after commission on the smallest order in that format. */

@@ -5212,6 +5212,8 @@ model SellMoreOffer {
   sellerRounds         Int                    @default(0)
   maxRounds            Int
   deliveryMethod       SellMoreDeliveryMethod
+  /// As it was when the offer was made (R-SM-LST-14)
+  freightPaidBy        SellMoreFreightPayer
   resaleLimits         SellMoreResaleLimit[]  @default([])
   expiresAt            DateTime               @db.Timestamptz(3)
   remindedAt           DateTime?              @db.Timestamptz(3)
@@ -5308,6 +5310,9 @@ model SellMoreOrder {
   /// REQUESTED: the seller must answer by then
   expiresAt            DateTime?               @db.Timestamptz(3)
   agreedFor            DateTime?               @db.Date
+  /// Optional time window on that day, "HH:mm" at the seller's site
+  agreedFrom           String?
+  agreedTo             String?
   confirmedAt          DateTime?               @db.Timestamptz(3)
   invoicedAt           DateTime?               @db.Timestamptz(3)
   invoiceNumber        String?
@@ -5400,6 +5405,7 @@ model SellMoreThread {
 
   messages SellMoreMessage[]
 
+  @@unique([listingId, buyerOrganisationId], map: "sell_more_threads_one_per_buyer_idx", where: raw("(kind = 'LISTING'::\"SellMoreThreadKind\")"))
   @@index([sellerOrganisationId, lastMessageAt])
   @@index([buyerOrganisationId, lastMessageAt])
   @@index([listingId])

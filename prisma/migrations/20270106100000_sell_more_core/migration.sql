@@ -350,6 +350,7 @@ CREATE TABLE "sell_more_offers" (
     "sellerRounds" INTEGER NOT NULL DEFAULT 0,
     "maxRounds" INTEGER NOT NULL,
     "deliveryMethod" "SellMoreDeliveryMethod" NOT NULL,
+    "freightPaidBy" "SellMoreFreightPayer" NOT NULL,
     "resaleLimits" "SellMoreResaleLimit"[] DEFAULT ARRAY[]::"SellMoreResaleLimit"[],
     "expiresAt" TIMESTAMPTZ(3) NOT NULL,
     "remindedAt" TIMESTAMPTZ(3),
@@ -427,6 +428,8 @@ CREATE TABLE "sell_more_orders" (
     "buyerTimezone" TEXT NOT NULL,
     "expiresAt" TIMESTAMPTZ(3),
     "agreedFor" DATE,
+    "agreedFrom" TEXT,
+    "agreedTo" TEXT,
     "confirmedAt" TIMESTAMPTZ(3),
     "invoicedAt" TIMESTAMPTZ(3),
     "invoiceNumber" TEXT,
@@ -875,6 +878,9 @@ CREATE INDEX "sell_more_threads_sellerOrganisationId_lastMessageAt_idx" ON "sell
 
 -- CreateIndex
 CREATE INDEX "sell_more_threads_buyerOrganisationId_lastMessageAt_idx" ON "sell_more_threads"("buyerOrganisationId", "lastMessageAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "sell_more_threads_one_per_buyer_idx" ON "sell_more_threads"("listingId", "buyerOrganisationId") WHERE (kind = 'LISTING'::"SellMoreThreadKind");
 
 -- CreateIndex
 CREATE INDEX "sell_more_threads_listingId_idx" ON "sell_more_threads"("listingId");

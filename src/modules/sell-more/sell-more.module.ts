@@ -8,6 +8,8 @@ import { SellMoreBusinessHooks } from './access/business-hooks';
 import { SellMoreAccessService } from './access/sell-more-access.service';
 import { SellMoreAdminBusinessesController } from './admin/admin-businesses.controller';
 import { SellMoreAdminBusinessesService } from './admin/admin-businesses.service';
+import { SellMoreBuyingController } from './buying/buying.controller';
+import { SellMoreBuyingRules } from './buying/buying-rules.service';
 import { SellMoreLive } from './common/live';
 import { SellMoreTx } from './common/sell-more-tx';
 import { SellMoreDocumentsService } from './documents/documents.service';
@@ -25,7 +27,12 @@ import { SellMoreMarketService } from './market/market.service';
 import { SellMoreSavedSearchesService } from './market/saved-searches.service';
 import { SellMoreSavingFlagsService } from './market/saving-flags.service';
 import { SellMoreParties } from './market/party.service';
+import { SellMoreThreadsService } from './messages/threads.service';
 import { SellMoreNotices } from './notices/notice.service';
+import { SellMoreOffersService } from './offers/offers.service';
+import { SellMoreOrderLifecycle } from './orders/order-lifecycle.service';
+import { SellMoreOrdersController } from './orders/orders.controller';
+import { SellMoreOrdersService } from './orders/orders.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
 import { SellMoreAdminSettingsService } from './settings/admin-settings.service';
 import { SellMoreSettingsService } from './settings/sell-more-settings.service';
@@ -52,6 +59,10 @@ import { SellMoreSetupService } from './setup/setup.service';
     // SM5: marketplace
     SellMoreMarketController,
     SellMoreSavingFlagsController,
+    // SM6: buying, offers, messages
+    SellMoreBuyingController,
+    // SM7: orders and delivery
+    SellMoreOrdersController,
   ],
   providers: [
     SellMoreTx,
@@ -77,6 +88,11 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreMarketService,
     SellMoreSavedSearchesService,
     SellMoreSavingFlagsService,
+    SellMoreBuyingRules,
+    SellMoreOrderLifecycle,
+    SellMoreOrdersService,
+    SellMoreThreadsService,
+    SellMoreOffersService,
   ],
 })
 export class SellMoreModule {}
