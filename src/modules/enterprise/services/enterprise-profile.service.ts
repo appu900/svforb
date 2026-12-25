@@ -117,6 +117,10 @@ export class EnterpriseProfileService {
             ...(dto.logoUrl ? { logoUrl: dto.logoUrl } : {}),
           },
         });
+        // R-SM-VER-08: Saveful approved this business under its old name, so Sell More is checked again.
+        if (dto.enterpriseName && dto.enterpriseName !== before.organisation.name) {
+          await tx.organisationVerification.updateMany({ where: { organisationId: orgId, sellMoreStatus: 'APPROVED' }, data: { sellMoreStatus: 'PENDING' } });
+        }
       }
     });
 

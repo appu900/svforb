@@ -70,11 +70,11 @@ export class ModuleAccessService {
   }
 
   /** Is a module in effect for the organisation as a whole? For ORG-scope modules (SELL_MORE), which have no site switch. */
-  async isOrgEffective(organisationId: number, module: ModuleKey): Promise<boolean> {
-    const [def, row] = await Promise.all([
-      this.prisma.productModuleDef.findUnique({ where: { key: module } }),
-      this.prisma.orgModule.findUnique({ where: { organisationId_module: { organisationId, module } } }),
-    ]);
+  async isOrgEffective(organisationId: number, module: ModuleKey, tx?: Prisma.TransactionClient): Promise<boolean> {
+    // Pass `tx` inside a transaction, so it never waits for a second connection. One query after another for that reason.
+    const db = tx ?? this.prisma;
+    const def = await db.productModuleDef.findUnique({ where: { key: module } });
+    const row = await db.orgModule.findUnique({ where: { organisationId_module: { organisationId, module } } });
     if (!def?.isActive) return false;
     if (!isPlanModule(module)) return row?.enabled === true;
     if (row && !row.enabled) return false;

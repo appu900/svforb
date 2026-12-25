@@ -1,9 +1,19 @@
 import { Module } from '@nestjs/common';
 import { MarketplaceCoreModule } from '../marketplace-core/marketplace-core.module';
+import { PaymentsModule } from '../payments/payments.module';
 import { SaversModule } from '../savers/savers.module';
+import { SellMoreBusinessHooks } from './access/business-hooks';
+import { SellMoreAccessService } from './access/sell-more-access.service';
+import { SellMoreAdminBusinessesController } from './admin/admin-businesses.controller';
+import { SellMoreAdminBusinessesService } from './admin/admin-businesses.service';
+import { SellMoreLive } from './common/live';
+import { SellMoreTx } from './common/sell-more-tx';
+import { SellMoreNotices } from './notices/notice.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
 import { SellMoreAdminSettingsService } from './settings/admin-settings.service';
 import { SellMoreSettingsService } from './settings/sell-more-settings.service';
+import { SellMoreSetupController } from './setup/setup.controller';
+import { SellMoreSetupService } from './setup/setup.service';
 
 /**
  * Sell More: business-to-business surplus stock (docs/savers/sell-more). Every route sits behind SellMoreEnabledGuard
@@ -11,11 +21,24 @@ import { SellMoreSettingsService } from './settings/sell-more-settings.service';
  * `marketplace-core` and `savers` never import from here; they expose hooks that this module registers with.
  */
 @Module({
-  imports: [MarketplaceCoreModule, SaversModule],
+  imports: [MarketplaceCoreModule, SaversModule, PaymentsModule],
   controllers: [
     // SM1: fees and settings (D09)
     SellMoreAdminSettingsController,
+    // SM2: set-up, permissions, approval
+    SellMoreSetupController,
+    SellMoreAdminBusinessesController,
   ],
-  providers: [SellMoreSettingsService, SellMoreAdminSettingsService],
+  providers: [
+    SellMoreTx,
+    SellMoreLive,
+    SellMoreNotices,
+    SellMoreSettingsService,
+    SellMoreAdminSettingsService,
+    SellMoreAccessService,
+    SellMoreBusinessHooks,
+    SellMoreSetupService,
+    SellMoreAdminBusinessesService,
+  ],
 })
 export class SellMoreModule {}

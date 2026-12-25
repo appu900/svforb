@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { AbnStatus, OrganisationVerification, Prisma } from '@prisma/client';
+import { AbnStatus, OrganisationVerification, Prisma, SellMoreVerificationStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { isValidAbn, normaliseAbn } from './abn';
 import { ABN_LOOKUP_PROVIDER, AbnLookupProvider } from './abn-lookup.provider';
@@ -61,6 +61,14 @@ export class VerificationService {
     if (update.insuranceConfirmed !== undefined) {
       data.insuranceConfirmedAt = update.insuranceConfirmed ? new Date() : null;
       data.insuranceConfirmedByUserId = update.insuranceConfirmed ? actorUserId : null;
+    }
+
+    // R-SM-VER-08: an approved Sell More business that changes its ABN is checked by Saveful again.
+    if (data.abn !== undefined) {
+      await this.prisma.organisationVerification.updateMany({
+        where: { organisationId, sellMoreStatus: SellMoreVerificationStatus.APPROVED, NOT: { abn: data.abn as string | null } },
+        data: { sellMoreStatus: SellMoreVerificationStatus.PENDING },
+      });
     }
 
     return this.prisma.organisationVerification.upsert({
