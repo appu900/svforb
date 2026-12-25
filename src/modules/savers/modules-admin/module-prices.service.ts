@@ -81,6 +81,8 @@ export class ModulePricesService {
     const agreement = current(agreements);
     return {
       scope,
+      /** SG1 (D06 "market rate 20%"): this organisation's rate now, and the market's */
+      saversCommission: await this.view.saversCommission(org.id, now),
       timezone: tz ?? FALLBACK_TIMEZONE,
       defaults: DEFAULT_MODULE_PRICES[scope],
       current: {

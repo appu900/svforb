@@ -69,15 +69,23 @@ export interface BusinessIssueView {
   photoUrls: string[];
   reportedAt: string;
   proposedRefundMinor: number | null;
+  /** SG1: the suggested refund as a whole percent of what the customer paid ("a 50% partial refund") */
+  proposedRefundPercent: number | null;
   currency: string;
   status: SupportIssueStatus;
   businessReply: string | null;
   businessRepliedAt: string | null;
   businessAcceptedAt: string | null;
+  /** SG1, once RESOLVED: how it ended, what was refunded and when */
+  outcome: IssueOutcome | null;
+  refundMinor: number | null;
+  resolvedAt: string | null;
 }
 
+export type IssueOutcome = 'FULL_REFUND' | 'PARTIAL_REFUND' | 'NO_REFUND';
+
 type IssueWithOrder = SupportIssue & {
-  order: { publicId: string; reference: string; currency: string; lines: { name: string; quantity: number }[] };
+  order: { publicId: string; reference: string; currency: string; grossMinor: number; lines: { name: string; quantity: number }[] };
 };
 
 const ORDER_SELECT = {
@@ -85,6 +93,7 @@ const ORDER_SELECT = {
     publicId: true,
     reference: true,
     currency: true,
+    grossMinor: true,
     lines: { select: { name: true, quantity: true }, orderBy: { id: 'asc' as const } },
   },
 } as const;
@@ -332,13 +341,23 @@ export class IssuesService {
       photoUrls,
       reportedAt: issue.createdAt.toISOString(),
       proposedRefundMinor: issue.proposedRefundMinor,
+      proposedRefundPercent: issue.proposedRefundMinor === null || issue.order.grossMinor <= 0 ? null : Math.round((issue.proposedRefundMinor * 100) / issue.order.grossMinor),
       currency: issue.order.currency,
       status: issue.status,
       businessReply: issue.businessReply,
       businessRepliedAt: issue.businessRepliedAt?.toISOString() ?? null,
       businessAcceptedAt: issue.businessAcceptedAt?.toISOString() ?? null,
+      outcome: outcomeOf(issue),
+      refundMinor: issue.refundMinor,
+      resolvedAt: issue.resolvedAt?.toISOString() ?? null,
     };
   }
+}
+
+function outcomeOf(issue: IssueWithOrder): IssueOutcome | null {
+  if (issue.status !== SupportIssueStatus.RESOLVED) return null;
+  if (!issue.refundMinor) return 'NO_REFUND';
+  return issue.refundMinor >= issue.order.grossMinor ? 'FULL_REFUND' : 'PARTIAL_REFUND';
 }
 
 function consumerView(issue: SupportIssue, orderPublicId: string): ConsumerIssueView {

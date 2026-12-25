@@ -12,7 +12,7 @@ import { join } from 'path';
 import { SellMoreHealthService } from '../src/modules/sell-more/jobs/health.service';
 import { SaversTestApp } from '../test/savers/utils/savers-app';
 import { approve, business, createSellMoreApp, publishedListing, resetSellMore, tokenFor, yoghurt } from '../test/sell-more/utils/sell-more-app';
-import { createUser } from '../test/utils/db';
+import { createUser, truncateTables } from '../test/utils/db';
 
 const OUT = join(__dirname, '..', 'test', 'load', 'sell-more.json');
 const LISTINGS = 100;
@@ -21,6 +21,7 @@ const DAY = 86_400_000;
 const date = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
 
 async function seed(t: SaversTestApp): Promise<void> {
+  await truncateTables(t.prisma, ['audit_logs', 'org_subscriptions', 'site_accesses', 'users', 'organisations', 'sites']);
   await resetSellMore(t);
   const seller = await business(t, { name: 'Load Dairy' });
   await approve(t, seller);

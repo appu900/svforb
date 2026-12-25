@@ -117,6 +117,9 @@ export class SaversInsightsOverviewDto {
   @ApiProperty({ description: 'R-RPT-07, whole percent' }) repeatPct!: number;
   @ApiProperty({ description: 'R-RPT-06' }) netEarningsMinor!: number;
   @ApiProperty({ description: 'Completed Connect donations from Savers listings (kg)' }) donatedKg!: number;
+  @ApiProperty({ description: 'Collected / (collected + no-show) orders whose outcome is in the period, whole percent' }) collectedPct!: number;
+  @ApiProperty() noShowOrders!: number;
+  @ApiProperty() cancelledOrders!: number;
   @ApiPropertyOptional({ type: () => SaversInsightsOverviewDto, description: 'PB1 `prior=true`: the previous equal-length period' })
   prior?: SaversInsightsOverviewDto;
 }
@@ -155,9 +158,33 @@ export class SaversInsightsTypesDto {
   @ApiProperty({ type: SaversKindTotalsDto }) items!: SaversKindTotalsDto;
 }
 
+class SaversWeekDto {
+  @ApiProperty({ example: '2026-11-09', description: 'Monday' }) week!: string;
+  @ApiProperty() salesMinor!: number;
+  @ApiProperty() sold!: number;
+  @ApiProperty() listed!: number;
+}
+
+export class SaversWeeksDto {
+  @ApiProperty({ type: [SaversWeekDto], description: 'Every week of the period, oldest first' }) rows!: SaversWeekDto[];
+}
+
+class SaversCategoryRowDto {
+  @ApiProperty({ example: 'BAKERY' }) categoryKey!: string;
+  @ApiProperty() listed!: number;
+  @ApiProperty() sold!: number;
+  @ApiProperty() soldPct!: number;
+  @ApiProperty() salesMinor!: number;
+}
+
+export class SaversCategoriesDto {
+  @ApiProperty({ type: [SaversCategoryRowDto], description: 'Best sell-through first' }) rows!: SaversCategoryRowDto[];
+}
+
 export class SaversTopSellerRowDto {
   @ApiProperty() rank!: number;
   @ApiProperty() name!: string;
+  @ApiProperty({ enum: ['BAG', 'ITEM'] }) kind!: 'BAG' | 'ITEM';
   @ApiProperty() sold!: number;
   @ApiProperty() salesMinor!: number;
   @ApiProperty() soldPct!: number;
@@ -222,12 +249,14 @@ export class SaversPaymentRowDto {
   @ApiProperty({ example: '#7Q2K' }) shortRef!: string;
   @ApiProperty({ example: 'SV-7Q2K9M' }) reference!: string;
   @ApiProperty() siteName!: string;
+  @ApiProperty({ example: 'Australia/Melbourne', description: 'Show `date` in this time zone' }) siteTimezone!: string;
   @ApiProperty({ description: 'When the final outcome happened (collected, no-show or cancelled), ISO UTC' }) date!: string;
   @ApiProperty({ type: [SaversPaymentLineDto] }) lines!: SaversPaymentLineDto[];
   @ApiProperty() grossMinor!: number;
   @ApiProperty({ description: 'Processing fee borne by this sale, plus any fee charged back for a business-caused refund' })
   feeMinor!: number;
   @ApiProperty({ description: "Saveful's commission after refunds" }) commissionMinor!: number;
+  @ApiProperty({ example: 2000, description: 'The rate of this order in basis points: "Saveful 20%"' }) commissionBps!: number;
   @ApiProperty({ description: 'Refunds and lost chargebacks, ≤ 0' }) adjustmentsMinor!: number;
   @ApiProperty({ description: 'grossMinor + adjustmentsMinor − feeMinor − commissionMinor' }) netMinor!: number;
   @ApiProperty({ enum: PAYMENT_STATUSES }) status!: SaversPaymentStatus;

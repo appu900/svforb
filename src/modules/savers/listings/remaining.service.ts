@@ -30,6 +30,7 @@ import {
   invalidWindow,
   remainingNotEligible,
   termsRequired,
+  weightRequired,
 } from '../savers.errors';
 import { StockService } from '../stock/stock.service';
 import { allergenOptions, SAVERS_CATEGORIES } from '../taxonomy.constants';
@@ -290,7 +291,7 @@ export class RemainingService {
         ? new Prisma.Decimal(dto.weightKg)
         : estimatedWeight(product?.netWeightKg ?? null, dto.units);
     if (weight === null || weight.lte(0)) {
-      throw new BadRequestException('weightKg is required: this food has no known net weight.');
+      throw weightRequired();
     }
 
     const site = await this.prisma.site.findUniqueOrThrow({

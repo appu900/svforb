@@ -5,7 +5,7 @@ import { SaversPaymentStatus } from './insights.dto';
 import { InsightsPeriod, InsightsScope } from './insights-scope';
 
 /** How cohort totals are grouped (R-RPT-09: every view uses the same cohort and totals as the summary). */
-export type CohortGroup = 'NONE' | 'KIND' | 'DOW' | 'WINDOW' | 'PRODUCT' | 'SITE' | 'DAY' | 'WEEK' | 'MONTH';
+export type CohortGroup = 'NONE' | 'KIND' | 'DOW' | 'WINDOW' | 'PRODUCT' | 'SITE' | 'DAY' | 'WEEK' | 'MONTH' | 'CATEGORY';
 
 export interface CohortRow {
   key: string;
@@ -66,10 +66,12 @@ export interface PaymentRow {
   orderId: string;
   reference: string;
   siteName: string;
+  siteTimezone: string | null;
   date: Date;
   grossMinor: number;
   feeMinor: number;
   commissionMinor: number;
+  commissionBps: number;
   adjustmentsMinor: number;
   netMinor: number;
   donationMinor: number;
@@ -239,6 +241,8 @@ export class InsightsQuery {
         return Prisma.sql`'ALL'`;
       case 'KIND':
         return Prisma.sql`${a}."kind"::text`;
+      case 'CATEGORY':
+        return Prisma.sql`${a}."categoryKey"`;
       case 'SITE':
         return Prisma.sql`${a}."siteId"::text`;
       case 'DOW':
@@ -459,7 +463,7 @@ export class InsightsQuery {
         SELECT c2.*, (g2 - fee_borne - business) AS commission
         FROM c2
       ), p AS (
-        SELECT c3."id", c3."publicId", c3."reference", c3."siteId", c3.final_at, c3.recipient,
+        SELECT c3."id", c3."publicId", c3."reference", c3."siteId", c3.final_at, c3.recipient, c3.cbps,
                c3.gross, c3.fee0, (c3.fee_borne + c3.charged) AS fee, c3.commission,
                (c3.g2 - c3.gross) AS adjustments, (c3.business - c3.charged) AS net,
                COALESCE(c3.dm::bigint, CASE WHEN c3.de AND c3.commission > 0 THEN (c3.commission * c3.dbps + 5000) / 10000 ELSE 0 END) AS donation,
@@ -527,6 +531,8 @@ export class InsightsQuery {
         publicId: string;
         reference: string;
         siteName: string | null;
+        siteTimezone: string | null;
+        cbps: number;
         final_at: Date;
         gross: bigint;
         fee: bigint;
@@ -540,7 +546,7 @@ export class InsightsQuery {
       }[]
     >`
       ${this.paymentsCte(scope, scope.period)}
-      SELECT p."id", p."publicId", p."reference", COALESCE(s."name", s."organisationName") AS "siteName", p.final_at,
+      SELECT p."id", p."publicId", p."reference", COALESCE(s."name", s."organisationName") AS "siteName", s."timezone" AS "siteTimezone", p.cbps, p.final_at,
              p.gross, p.fee, p.commission, p.adjustments, p.net, p.donation, p.status,
              (SELECT COALESCE(po."providerPayoutId", po."providerTransferId") FROM "payouts" po
               WHERE po."orderId" = p."id" AND po."kind" = 'PAYOUT') AS "payoutRef",
@@ -564,10 +570,12 @@ export class InsightsQuery {
         orderId: r.publicId,
         reference: r.reference,
         siteName: r.siteName ?? '',
+        siteTimezone: r.siteTimezone,
         date: r.final_at,
         grossMinor: n(r.gross),
         feeMinor: n(r.fee),
         commissionMinor: n(r.commission),
+        commissionBps: r.cbps,
         adjustmentsMinor: n(r.adjustments),
         netMinor: n(r.net),
         donationMinor: n(r.donation),

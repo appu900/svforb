@@ -10,7 +10,7 @@ import { ModuleKey, OrgRole, OrgType, SellMoreBusinessType, SiteRole } from '@pr
 import * as bcrypt from 'bcrypt';
 import { SaversTestApp } from '../test/savers/utils/savers-app';
 import { TERMS, TestBusiness, adminToken, api, approve, buyBody, confirmedOrder, createSellMoreApp, finishedOrder, offerBody, publishedListing, resetSellMore, runJob, sendNotices, setNow, tokenFor, yoghurt } from '../test/sell-more/utils/sell-more-app';
-import { createSite, createUser } from '../test/utils/db';
+import { createSite, createUser, truncateTables } from '../test/utils/db';
 
 const PASSWORD = 'SellMore!2026';
 const DOMAIN = 'sellmore.test';
@@ -65,6 +65,7 @@ async function createBusiness(t: SaversTestApp, key: Key, passwordHash: string):
 }
 
 async function seed(t: SaversTestApp): Promise<void> {
+  await truncateTables(t.prisma, ['audit_logs', 'org_subscriptions', 'site_accesses', 'users', 'organisations', 'sites']);
   await resetSellMore(t);
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
   const b = {} as Record<Key, TestBusiness>;

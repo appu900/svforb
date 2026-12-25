@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { OrderActorType, OrderRefundState, Prisma, SaversOrder, SaversOrderLine, SaversOrderStatus } from '@prisma/client';
+import { OrderActorType, OrderRefundState, Prisma, ProductKind, SaversOrder, SaversOrderLine, SaversOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { RedisService } from '../../../infra/redis/redis.service';
 import { zonedMidnight } from '../../marketplace-core/modules/fee-preview';
@@ -18,10 +18,15 @@ import {
 import { NoShowService } from './no-show.service';
 import { inRedemptionWindow, redemptionDeadline, redemptionStateError, RedemptionResult, RedemptionService } from './redemption.service';
 
-type OrderWithLines = SaversOrder & { lines: SaversOrderLine[] };
+type OrderWithLines = SaversOrder & { lines: (SaversOrderLine & { listing: { publicId: string; imageUrl: string | null } })[] };
+const LINES = { lines: { orderBy: { id: 'asc' as const }, include: { listing: { select: { publicId: true, imageUrl: true } } } } };
+
 interface LineView {
   name: string;
   quantity: number;
+  /** SG1 (B12, B14, B15): the listing's picture, and BAG or ITEM for the chip */
+  kind: ProductKind;
+  imageUrl: string | null;
 }
 
 /** CONTRACT B.5 order row (B11 awaiting, B13 verify). No consumer PII anywhere (R-COL-11). */
@@ -44,8 +49,9 @@ export interface CollectionsView {
   justCollected: { orderId: string; shortRef: string; lines: LineView[]; collectedAt: string; method: string }[];
   awaiting: { windowStart: string; windowEnd: string; orders: CollectionOrderRow[] }[];
   afterWindow: {
-    inGrace: { orderId: string; shortRef: string; lines: LineView[]; graceEndsAt: string }[];
-    noShows: { orderId: string; shortRef: string; lines: LineView[] }[];
+    inGrace: { orderId: string; shortRef: string; lines: LineView[]; graceEndsAt: string; windowStart: string; windowEnd: string }[];
+    /** `listingId` opens Remaining Food (B16) for the first line */
+    noShows: { orderId: string; shortRef: string; lines: LineView[]; windowStart: string; windowEnd: string; listingId: string | null }[];
   };
   counts: { awaitingOrders: number; itemsToPrepare: number };
 }
@@ -56,7 +62,8 @@ export interface PreparationView {
   windows: { windowStart: string; windowEnd: string; items: number; products: LineView[] }[];
 }
 
-const lineView = (o: OrderWithLines): LineView[] => o.lines.map((l) => ({ name: l.name, quantity: l.quantity }));
+const lineView = (o: OrderWithLines): LineView[] => o.lines.map((l) => ({ name: l.name, quantity: l.quantity, kind: l.kind, imageUrl: l.listing.imageUrl }));
+const windowOf = (o: SaversOrder) => ({ windowStart: o.collectionStart.toISOString(), windowEnd: o.collectionEnd.toISOString() });
 const units = (o: OrderWithLines): number => o.lines.reduce((n, l) => n + l.quantity, 0);
 const row = (o: OrderWithLines): CollectionOrderRow => ({
   orderId: o.publicId,
@@ -105,7 +112,7 @@ export class CollectionsService {
     // Just collected: by collectedAt, whatever day the window was on.
     const recent = await this.prisma.saversOrder.findMany({
       where: { siteId, status: SaversOrderStatus.COLLECTED, collectedAt: { gte: new Date(now.getTime() - JUST_COLLECTED_MS), lte: now } },
-      include: { lines: { orderBy: { id: 'asc' } } },
+      include: LINES,
       orderBy: { collectedAt: 'desc' },
     });
 
@@ -125,10 +132,11 @@ export class CollectionsService {
           shortRef: shortRef(o.reference),
           lines: lineView(o),
           graceEndsAt: new Date(redemptionDeadline(o).getTime() + o.noShowGraceMinutes * 60_000).toISOString(),
+          ...windowOf(o),
         })),
         noShows: orders
           .filter((o) => o.status === SaversOrderStatus.NO_SHOW)
-          .map((o) => ({ orderId: o.publicId, shortRef: shortRef(o.reference), lines: lineView(o) })),
+          .map((o) => ({ orderId: o.publicId, shortRef: shortRef(o.reference), lines: lineView(o), ...windowOf(o), listingId: o.lines[0]?.listing.publicId ?? null })),
       },
       counts: { awaitingOrders: awaiting.length, itemsToPrepare: awaiting.reduce((n, o) => n + units(o), 0) },
     };
@@ -139,13 +147,17 @@ export class CollectionsService {
     await this.access.assertSiteInReach(caller, siteId);
     const { orders } = await this.dayOrders(siteId, date);
     const awaiting = orders.filter((o) => o.status === SaversOrderStatus.AWAITING_COLLECTION && o.refundState !== OrderRefundState.FULL);
-    const windows = new Map<string, { windowStart: string; windowEnd: string; items: number; products: Map<string, number> }>();
+    const windows = new Map<string, { windowStart: string; windowEnd: string; items: number; products: Map<string, LineView> }>();
     for (const o of awaiting) {
       const k = `${o.collectionStart.toISOString()}|${o.collectionEnd.toISOString()}`;
       const w = windows.get(k) ?? { windowStart: o.collectionStart.toISOString(), windowEnd: o.collectionEnd.toISOString(), items: 0, products: new Map() };
       for (const l of o.lines) {
         w.items += l.quantity;
-        w.products.set(l.name, (w.products.get(l.name) ?? 0) + l.quantity);
+        const p = w.products.get(l.name);
+        if (p) {
+          p.quantity += l.quantity;
+          p.imageUrl ??= l.listing.imageUrl;
+        } else w.products.set(l.name, { name: l.name, quantity: l.quantity, kind: l.kind, imageUrl: l.listing.imageUrl });
       }
       windows.set(k, w);
     }
@@ -158,7 +170,7 @@ export class CollectionsService {
           windowStart: w.windowStart,
           windowEnd: w.windowEnd,
           items: w.items,
-          products: [...w.products.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, quantity]) => ({ name, quantity })),
+          products: [...w.products.values()].sort((a, b) => a.name.localeCompare(b.name)),
         })),
     };
   }
@@ -179,7 +191,7 @@ export class CollectionsService {
     const active = here.find((c) => c.status === 'ACTIVE');
     const match = active ?? here[0];
     if (match) {
-      const order = await this.prisma.saversOrder.findUniqueOrThrow({ where: { id: match.orderId }, include: { lines: { orderBy: { id: 'asc' } } } });
+      const order = await this.prisma.saversOrder.findUniqueOrThrow({ where: { id: match.orderId }, include: LINES });
       const ok =
         active !== undefined &&
         order.status === SaversOrderStatus.AWAITING_COLLECTION &&
@@ -266,7 +278,7 @@ export class CollectionsService {
         status: { in: [SaversOrderStatus.AWAITING_COLLECTION, SaversOrderStatus.COLLECTED, SaversOrderStatus.NO_SHOW] },
         collectionStart: { gte: from, lt: to },
       },
-      include: { lines: { orderBy: { id: 'asc' } } },
+      include: LINES,
       orderBy: [{ collectionStart: 'asc' }, { id: 'asc' }],
     });
     return { timezone, orders };

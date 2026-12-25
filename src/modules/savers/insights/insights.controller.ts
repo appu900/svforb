@@ -8,6 +8,7 @@ import { SaversRequest } from '../modules-admin/modules-caller';
 import { ProductAccessPolicy } from '../products/product-access';
 import { SaversEnabledGuard } from '../savers-enabled.guard';
 import {
+  SaversCategoriesDto,
   SaversCustomersDto,
   SaversDonationsDto,
   SaversInsightsOverviewDto,
@@ -18,6 +19,7 @@ import {
   SaversSalesActivityDto,
   SaversSalesActivityQueryDto,
   SaversTopSellersDto,
+  SaversWeeksDto,
 } from './insights.dto';
 import { InsightsService } from './insights.service';
 import { InsightsScopeService } from './insights-scope';
@@ -82,12 +84,28 @@ export class SaversInsightsController {
     return this.insights.types(await this.scope(req, query));
   }
 
+  @Get('insights/weeks')
+  @ApiOperation({ summary: 'D01 sales by week (Monday weeks), same cohort as the overview' })
+  @ApiResponse({ status: 200, type: SaversWeeksDto })
+  @errors()
+  async weeks(@Req() req: SaversRequest, @Query() query: SaversInsightsQueryDto) {
+    return this.insights.weeks(await this.scope(req, query));
+  }
+
+  @Get('insights/categories')
+  @ApiOperation({ summary: 'D01 sell-through by category, best first' })
+  @ApiResponse({ status: 200, type: SaversCategoriesDto })
+  @errors()
+  async categories(@Req() req: SaversRequest, @Query() query: SaversInsightsQueryDto) {
+    return this.insights.categories(await this.scope(req, query));
+  }
+
   @Get('insights/top-sellers')
-  @ApiOperation({ summary: 'B20 top 10 by quantity sold for kind=BAG (default) or ITEM' })
+  @ApiOperation({ summary: 'B20 top 10 by quantity sold for kind=BAG (default) or ITEM; kind=ALL ranks both together (D01)' })
   @ApiResponse({ status: 200, type: SaversTopSellersDto })
   @errors()
   async topSellers(@Req() req: SaversRequest, @Query() query: SaversInsightsQueryDto) {
-    const kind = query.kind === 'ITEM' ? ProductKind.ITEM : ProductKind.BAG;
+    const kind = query.kind === 'ALL' ? undefined : query.kind === 'ITEM' ? ProductKind.ITEM : ProductKind.BAG;
     return this.insights.topSellers(await this.scope(req, query), kind);
   }
 

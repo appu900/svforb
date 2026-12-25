@@ -4,8 +4,8 @@ import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { instantForLocalTime, localDateAt } from '../../connections/connection.schedule';
 import { FeeRule, pickEffective } from '../../marketplace-core/fees/compute-fee';
 import { toFeeRule } from '../../marketplace-core/fees/fee-rule.service';
-import { MarketSettingsService } from '../../marketplace-core/markets/market-settings.service';
 import { ModuleSwitchActor } from '../../marketplace-core/modules/module-switch.service';
+import { AdminMarketsService } from '../../savers/admin/admin-markets.service';
 import { adminAudit, platformAuditLog } from '../../savers/admin/admin-write';
 import { SaversClock } from '../../savers/savers-clock';
 import { sellMoreError } from '../sell-more.errors';
@@ -74,7 +74,7 @@ export class SellMoreAdminSettingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SellMoreSettingsService,
-    private readonly markets: MarketSettingsService,
+    private readonly adminMarkets: AdminMarketsService,
     private readonly clock: SaversClock,
   ) {}
 
@@ -167,13 +167,7 @@ export class SellMoreAdminSettingsService {
       if (!name || !currency || !taxName || taxRateBps === undefined || !timezone) {
         throw new BadRequestException('A new market needs a name, currency, tax name, tax rate and time zone.');
       }
-      try {
-        new Intl.DateTimeFormat('en-AU', { timeZone: timezone });
-      } catch {
-        throw new BadRequestException('timezone is not a known time zone.');
-      }
-      await this.prisma.market.create({ data: { code: dto.code, name, currency, taxName, taxRateBps, timezoneDefault: timezone, status: MarketStatus.DRAFT } });
-      await this.markets.invalidateMarket(dto.code);
+      await this.adminMarkets.create({ code: dto.code, name, currency, taxName, taxRateBps, timezone });
     }
     platformAuditLog(this.logger, actor, 'sell_more.market_added', `Market ${dto.code}`, reason, { created: !existing });
     return this.get(dto.code);

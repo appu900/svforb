@@ -87,11 +87,16 @@ export class SaversBusinessIssueDto {
   @ApiProperty() reportedAt!: string;
   @ApiProperty({ nullable: true, type: Number, description: "Saveful's suggested refund (minor units)" })
   proposedRefundMinor!: number | null;
+  @ApiProperty({ nullable: true, type: Number, example: 50, description: 'That refund as a whole percent of what the customer paid' })
+  proposedRefundPercent!: number | null;
   @ApiProperty() currency!: string;
   @ApiProperty({ enum: SupportIssueStatus }) status!: SupportIssueStatus;
   @ApiProperty({ nullable: true, type: String }) businessReply!: string | null;
   @ApiProperty({ nullable: true, type: String }) businessRepliedAt!: string | null;
   @ApiProperty({ nullable: true, type: String }) businessAcceptedAt!: string | null;
+  @ApiProperty({ nullable: true, enum: ['FULL_REFUND', 'PARTIAL_REFUND', 'NO_REFUND'], description: 'Once RESOLVED' }) outcome!: string | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'What was refunded (minor units)' }) refundMinor!: number | null;
+  @ApiProperty({ nullable: true, type: String }) resolvedAt!: string | null;
 }
 
 class SaversPaginationDto {

@@ -45,7 +45,8 @@ milestone needs something not here, stop, ask, then update this file (master fir
 ```json
 { "status": "PENDING_VERIFICATION", "market": { "code": "AU", "currency": "AUD", "commissionBps": 2000,
   "donationEnabled": true, "donationShareBps": 1000, "donationRecipientName": "Thankful for Farmers (Thankful Foundation)" },
-  "example": { "saleMinor": 1000, "businessGetsMinor": 760 },
+  "example": { "saleMinor": 1000, "feeMinor": 50, "netMinor": 950, "businessGetsMinor": 760, "savefulShareMinor": 190,
+    "donationMinor": 19, "savefulKeepsMinor": 171 },
   "steps": { "businessDetails": { "state": "DONE", "missing": [] },
              "payoutAccount": { "state": "VERIFY", "requirementsDue": ["external_account"] },
              "foodSafety": { "state": "TODO", "statesRequiringRegistration": ["VIC","NSW"] },
@@ -329,11 +330,14 @@ fields, partial; `null` clears back to the site's value → 200 as GET. Savers `
     "lines": [{ "name": "Chicken Sandwich", "quantity": 1 }], "collectedAt": "…", "method": "CONSUMER_SWIPE" }],
   "awaiting": [{ "windowStart": "…", "windowEnd": "…", "orders": [{ "orderId": "…", "shortRef": "#A7D4",
       "lines": [...], "paymentStatus": "PAID", "giftOrNominee": false }] }],
-  "afterWindow": { "inGrace": [{ "orderId", "shortRef", "lines", "graceEndsAt" }], "noShows": [{ "orderId", "shortRef", "lines" }] },
+  "afterWindow": { "inGrace": [{ "orderId", "shortRef", "lines", "graceEndsAt", "windowStart", "windowEnd" }],
+    "noShows": [{ "orderId", "shortRef", "lines", "windowStart", "windowEnd", "listingId" }] },
   "counts": { "awaitingOrders": 7, "itemsToPrepare": 11 } }
 ```
 - `GET /savers/collections/preparation?siteId=&date=` (B12) → `{ orders, items, windows: [{windowStart, windowEnd,
-  items, products: [{name, quantity}]}] }`
+  items, products: [{name, quantity, kind, imageUrl}]}] }`
+- **SG1 (additive).** Every line and product in B.5 also has `kind` (`BAG`|`ITEM`) and `imageUrl` (the listing's picture or null),
+  also on the verified order (B14, B15). `noShows[].listingId` opens Remaining Food (B16) for the first line.
 - `POST /savers/collections/verify-code` `{ siteId, code }` → order summary (B14) or error (R-COL-03)
 - `POST /savers/orders/:orderId/handover` `{ siteId }` (Idempotency-Key) → `{ status: "COLLECTED", collectedAt }` (B14→B15)
 - `POST /savers/orders/:orderId/allow-late` `{ minutes: 15|30|60 }` (B11.1)
@@ -375,7 +379,8 @@ Another organisation's issue or a site out of reach → 404. The consumer's cont
   pageSize, total, totalPages } }`. `status=OPEN` = not yet resolved (any of OPEN, AWAITING_BUSINESS, AWAITING_ADMIN);
   no `status` = all. Row: `{ id, orderId, orderShortRef: "#XXXX", siteId, lines: [{ name, quantity }], reason,
   details, photoUrls (presigned, 15 minutes), reportedAt, proposedRefundMinor|null, currency, status, businessReply|null,
-  businessRepliedAt|null, businessAcceptedAt|null }`. `status`: `OPEN` (just reported) → `AWAITING_BUSINESS` (Saveful
+  businessRepliedAt|null, businessAcceptedAt|null, proposedRefundPercent|null (SG1: whole percent of what the customer
+  paid), outcome: FULL_REFUND|PARTIAL_REFUND|NO_REFUND|null, refundMinor|null, resolvedAt|null (SG1: once RESOLVED) }`. `status`: `OPEN` (just reported) → `AWAITING_BUSINESS` (Saveful
   proposed a refund) → `AWAITING_ADMIN` (business replied or accepted; Saveful decides) → `RESOLVED`. `reason`: see C12.2.
 - `reply` `{ message }` (1–1000): while `OPEN` or `AWAITING_BUSINESS` → `AWAITING_ADMIN`; 200 the row. Otherwise 409
   `SAVERS_ISSUE_NOT_ACTIONABLE`.
@@ -392,15 +397,20 @@ Another organisation's issue or a site out of reach → 404. The consumer's cont
 Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey=&kind=BAG|ITEM|ALL&groupId=&clusterId=&territoryId=`
 (structure filters for enterprise orgs only, R-RPT-14; a non-enterprise org → 400 `SAVERS_ENTERPRISE_ONLY`, another org's id → 404).
 - `GET /savers/insights/overview` (B17) → `{ salesMinor, retailValueSoldMinor, soldUnits, listedUnits,
-  sellThroughPct, bagsSold, itemsSold, topSellers: [names], uniqueBuyers, repeatPct, netEarningsMinor, donatedKg }`
+  sellThroughPct, bagsSold, itemsSold, topSellers: [names], uniqueBuyers, repeatPct, netEarningsMinor, donatedKg, collectedPct,
+  noShowOrders, cancelledOrders }` (last three SG1: orders whose outcome is in the period)
+- `GET /savers/insights/weeks` (D01, SG1) → `{ rows: [{ week: "2026-11-09" (Monday), salesMinor, sold, listed }] }`, every week of the
+  period, oldest first
+- `GET /savers/insights/categories` (D01, SG1) → `{ rows: [{ categoryKey, listed, sold, soldPct, salesMinor }] }`, best first
 - `GET /savers/insights/sales-activity?view=DAY|WINDOW` (B18) → `{ listed, sold, soldPct, rows: [{key, listed, sold, soldPct}], best: {key, soldPct} }`
 - `GET /savers/insights/types` (B19) → `{ bags: {listed, sold, soldPct, salesMinor, retailValueSoldMinor}, items: {...} }`
-- `GET /savers/insights/top-sellers?kind=BAG|ITEM` (B20) → `rows: [{rank, name, sold, salesMinor, soldPct}]`
+- `GET /savers/insights/top-sellers?kind=BAG|ITEM|ALL` (B20, D01) → `rows: [{rank, name, kind, sold, salesMinor, soldPct}]`
 - `GET /savers/insights/customers` (B21) → `{ uniqueBuyers, repeatPct, firstTime: {count, pct}, repeat: {count, pct},
   avgPurchasesPerBuyer, avgSpendPerBuyerMinor }`
 - `GET /savers/payments?status=` (B22/D02) → `{ netEarningsMinor, totals: {grossMinor, feesMinor, commissionMinor,
   refundsMinor, netMinor}, donatedBySavefulMinor, donationRecipientName, rows: [{ orderId, shortRef, reference,
-  siteName, date, lines, grossMinor, feeMinor, commissionMinor, adjustmentsMinor, netMinor,
+  siteName, siteTimezone (SG1), date, lines, grossMinor, feeMinor, commissionMinor, commissionBps (SG1: this order's rate),
+  adjustmentsMinor, netMinor,
   status: "PROCESSING"|"PAID"|"REFUNDED"|"PARTIALLY_REFUNDED"|"FAILED"|"ADJUSTED", payoutRef }] }`
 - `GET /savers/payments/export.csv` · `GET /savers/insights/:section/export.csv` (every D-tab exports)
 - `GET /savers/insights/donations` (B23) → `{ totalKg, completedCount, rows: [{ recipientName, foodType, units,
@@ -460,6 +470,7 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
     `foodSavedKg` = SOLD_TO_CONSUMER kg; `donatedKg`; `netEarningsMinor` = B22 net per site. Σ rows = overview totals.
     `sort=SALES` (default) | `SELL_THROUGH` | `FOOD_SAVED`, descending, then name. `summary.topSite` = highest sales
     (null when nothing sold); `lowestSellThroughSite` = lowest sell-through among sites that listed (null when none).
+    `summary.collectedPct` (SG1) = all shown sites together.
   - Exports: `text/csv; charset=utf-8`, UTF-8 BOM, first line `# Saveful Savers export · from=… · to=… · …filters`,
     then a header row; `Content-Disposition: attachment; filename="saveful-savers-<section>-<from>-<to>.csv"`
     (`payments` for the payments export). `overview`, `outcomes`, `customers` = `metric,value` rows (the JSON fields);
@@ -485,6 +496,8 @@ Common query: `?siteId=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD&state=&categoryKey
   monthlyFeeMinor, monthlyFeeFrom, complete }`. Fees are priced from `monthlyFeeFrom`. `monthlyFeeMinor: null` on a
   line, with `complete: false`, means "price not set" (enterprise before D06 prices), never $0. Read: enterprise
   SUPER_ADMIN or ENTERPRISE_ADMIN (sites limited to reach); write: SUPER_ADMIN only. Non-enterprise org → 403.
+  SG1 adds `saversCommission: { rateBps, marketRateBps, agreed }|null` ("18% commission agreed"), `feeLines: [{ priceKey, sites,
+  amountMinor, totalMinor }]` ("5 sites × $129 = $645") and `sitesTotalMinor` (without Sell More).
 - `POST /billing/modules/switch` `{ confirm: boolean }` (org admin / enterprise SUPER_ADMIN, S16) → `confirm:false`:
   `{ currentMonthlyMinor, newMonthlyMinor, lines[] }` preview; `confirm:true`: `{ billingModel: "MODULES", nextInvoiceOn }`.
 - **S16 details (as built).** Both confirm values return 200 with the same body; `type: "PREVIEW"|"SWITCHED"`:
@@ -808,6 +821,8 @@ Multi-currency: totals are returned **per currency**; never summed across curren
 - `GET /admin/savers/flags` · `POST /admin/savers/flags/:id/review` `{ note }`
 - `GET /admin/savers/markets` · `GET /admin/savers/markets/:code` · `POST /admin/savers/markets/:code/settings`
   `{ …settings, effectiveFrom, reason }` (D05; reason required; audit) · `GET /admin/savers/markets/:code/history`
+- `POST /admin/savers/markets` `{ code, name, currency, taxName, taxRateBps, timezone, reason }` (SG1, D05 "Add market") → 201 as
+  `GET …/:code`, status `DRAFT`; it exists already or the time zone is unknown → 400. The first `…/settings` needs every setting.
 - `PUT /admin/sites/:siteId/billing-code` `{ billingCode (≤40, null clears), reason }` · `POST /admin/organisations/:orgId/billing/modules-switch` `{ reason }` · `GET /admin/billing/past-due` → `rows[{orgId, orgName, amountMinor, currency, since, attempts}]` (S16)
   - **S16 details (additive).** Platform admins only; 404 while `SAVERS_ENABLED=false`. `reason` 3–500 characters
     (else 400 `SAVERS_REASON_REQUIRED`). Billing code: trimmed, ≤ 40 printable characters, `""`/`null` clears; audited
@@ -823,13 +838,13 @@ Multi-currency: totals are returned **per currency**; never summed across curren
   effectiveFrom (1st of a future month), reason }` (append-only; GET returns current + scheduled) ·
   `GET /admin/organisations/:orgId/monthly-fee-preview`
   - `PUT …/modules` body = B.8 PUT + `reason` (required); both return the B.8 shape.
-  - `GET|POST …/prices` → `{ scope, timezone, defaults: { …priceKey: minor }, current: { items: [{ priceKey, siteId|null,
+  - `GET|POST …/prices` → `{ scope, saversCommission (SG1, as B.8, now), timezone, defaults: { …priceKey: minor }, current: { items: [{ priceKey, siteId|null,
     amountMinor, currency, effectiveFrom, reason }], saversCommissionBps: { rateBps, effectiveFrom, reason }|null,
     sellMoreAgreement: { …terms, effectiveFrom, reason }|null }, scheduled: { items[], saversCommissionBps[],
     sellMoreAgreements[] } }`. POST errors: 400 `SAVERS_INVALID_PRICE` (effectiveFrom not the 1st of a future month,
     nothing to change, per-site SELL_MORE, duplicate item), 400 `SAVERS_REASON_REQUIRED`, 404 `SAVERS_FORBIDDEN_SITE`.
   - `monthly-fee-preview?asOf=` → `{ scope, currency, timezone, asOf, monthlyFeeFrom, current: Lines, next: Lines,
-    changeMinor }`, `Lines = { pricesAsOf, sites[] (as B.8), sellMore, totalMinor, complete }`; same switches,
+    changeMinor }`, `Lines = { pricesAsOf, sites[] (as B.8), sellMore, feeLines[], sitesTotalMinor (SG1, as B.8), totalMinor, complete }`; same switches,
     `current` priced at `asOf`, `next` at `monthlyFeeFrom`.
 - **PB2 details (additive).** Platform admins only (403 otherwise; 404 while `SAVERS_ENABLED=false`). Every write needs
   `reason` 3–500 characters (flags: `note`), else 400 `SAVERS_REASON_REQUIRED`; it writes one `audit_logs` row (area
@@ -956,7 +971,7 @@ the key is absent, so the app treats Savers as off. All other keys are unchanged
 `SAVERS_INVITE_ALREADY_CLAIMED`, `SAVERS_ISSUE_WINDOW_CLOSED`, `SAVERS_RATING_NOT_ALLOWED`,
 `SAVERS_REASON_REQUIRED`, `SAVERS_MULTI_SITE_ONLY` (403, D03 sites tab for a single-site org),
 `SAVERS_REFUND_EXCEEDS_REMAINING` (400), `SAVERS_MODULE_BILLING_UNAVAILABLE` (409, S16, `details.reason`),
-`SAVERS_ALREADY_MODULE_BILLING` (409, S16), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403), `SAVERS_LOCATION_LIMIT` (sv1, 409: an 11th saved place), `SAVERS_LOCATION_NOT_FOUND` (sv1, 404: a saved place that is not the user's or is gone), `SAVERS_LOCATION_CONSENT_REQUIRED` (sv1, 403: last-known location without `locationConsent`), `SAVERS_IDEMPOTENCY_KEY_REQUIRED` (sv1, 400: a money or state POST without an `Idempotency-Key` uuid), `SAVERS_RATE_LIMITED` (sv1, 429, `details.retryAfterSeconds`).
+`SAVERS_ALREADY_MODULE_BILLING` (409, S16), `SAVERS_WEIGHT_REQUIRED` (400, SG1, B16 donate: this food has no known weight, send `weightKg`), `SAVERS_REMAINING_NOT_ELIGIBLE` (409, B16: e.g. relist before the window has ended), `SAVERS_ISSUE_NOT_ACTIONABLE` (409, B24: reply or accept-refund in a state that does not allow it; S11c), (`SAVERS_ISSUE_WINDOW_CLOSED` above is 409, like `SAVERS_CANCEL_TOO_LATE`), `SAVERS_ENTERPRISE_ONLY` (400, group/cluster/territory filter on a non-enterprise org), `INTERNAL_AUTH_INVALID`, `SAVERS_UPSTREAM_UNAVAILABLE` (sv1, 503), `SAVERS_ACCOUNT_INCOMPLETE` (sv1, 403), `SAVERS_LOCATION_LIMIT` (sv1, 409: an 11th saved place), `SAVERS_LOCATION_NOT_FOUND` (sv1, 404: a saved place that is not the user's or is gone), `SAVERS_LOCATION_CONSENT_REQUIRED` (sv1, 403: last-known location without `locationConsent`), `SAVERS_IDEMPOTENCY_KEY_REQUIRED` (sv1, 400: a money or state POST without an `Idempotency-Key` uuid), `SAVERS_RATE_LIMITED` (sv1, 429, `details.retryAfterSeconds`).
 
 ## J. Socket (svforb `/savers` namespace)
 Client connects with `auth: { token: <business JWT> }`, emits `subscribe { siteId }`; server emits

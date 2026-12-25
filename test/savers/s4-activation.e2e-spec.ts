@@ -159,7 +159,7 @@ describe('S4 activation (B00), payouts and webhooks over HTTP (local test DB)', 
           donationShareBps: 1000,
           donationRecipientName: 'Thankful for Farmers (Thankful Foundation)',
         },
-        example: { saleMinor: 1000, businessGetsMinor: 760 },
+        example: { saleMinor: 1000, feeMinor: 50, netMinor: 950, businessGetsMinor: 760, savefulShareMinor: 190, donationMinor: 19, savefulKeepsMinor: 171 },
         steps: {
           businessDetails: { state: 'DONE', missing: [] },
           payoutAccount: { state: 'TODO', requirementsDue: [] },

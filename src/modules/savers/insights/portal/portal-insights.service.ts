@@ -103,6 +103,7 @@ export class PortalInsightsService {
       });
     }
     sortRows(rows, sort);
+    const orders = rows.reduce((a, r) => ({ collected: a.collected + (figures.get(r.siteId)?.collected ?? 0), noShow: a.noShow + (figures.get(r.siteId)?.noShow ?? 0) }), { collected: 0, noShow: 0 });
     const sold = rows.filter((r) => r.unitsSold > 0);
     const listed = rows.filter((r) => (cohort.find((c) => c.key === String(r.siteId))?.listed ?? 0) > 0);
     const top = [...sold].sort((a, b) => b.salesMinor - a.salesMinor || a.siteName.localeCompare(b.siteName))[0];
@@ -110,6 +111,7 @@ export class PortalInsightsService {
     return {
       rows,
       summary: {
+        collectedPct: pct(orders.collected, orders.collected + orders.noShow),
         sitesSold: sold.length,
         sitesDonated: rows.filter((r) => r.donatedKg > 0).length,
         topSite: top ? { name: top.siteName, salesMinor: top.salesMinor } : null,

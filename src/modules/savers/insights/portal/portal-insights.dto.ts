@@ -51,6 +51,7 @@ class SaversLowestSiteDto {
 }
 
 export class SaversSitesSummaryDto {
+  @ApiProperty({ description: 'All shown sites together: collected / (collected + no-show) orders, whole percent' }) collectedPct!: number;
   @ApiProperty({ description: 'Sites with at least one unit sold' }) sitesSold!: number;
   @ApiProperty({ description: 'Sites with donated kg > 0' }) sitesDonated!: number;
   @ApiProperty({ type: SaversTopSiteDto, nullable: true, description: 'Highest sales; null when nothing sold' }) topSite!: SaversTopSiteDto | null;

@@ -45,6 +45,8 @@ export const SAVERS_ERROR = {
   INVITE_ALREADY_CLAIMED: 'SAVERS_INVITE_ALREADY_CLAIMED',
   RATING_NOT_ALLOWED: 'SAVERS_RATING_NOT_ALLOWED',
   REMAINING_NOT_ELIGIBLE: 'SAVERS_REMAINING_NOT_ELIGIBLE',
+  /** SG1: donating food whose weight isn't known; ask for it (B16) */
+  WEIGHT_REQUIRED: 'SAVERS_WEIGHT_REQUIRED',
   ISSUE_WINDOW_CLOSED: 'SAVERS_ISSUE_WINDOW_CLOSED',
   ISSUE_NOT_ACTIONABLE: 'SAVERS_ISSUE_NOT_ACTIONABLE',
   ENTERPRISE_ONLY: 'SAVERS_ENTERPRISE_ONLY',
@@ -315,6 +317,11 @@ export function inviteAlreadyClaimed(): SaversException {
 /** R-PST-02 (403): only the food recipient of a collected order may rate (not a nominee, not a gift's purchaser). */
 export function ratingNotAllowed(): SaversException {
   return new SaversException(HttpStatus.FORBIDDEN, SAVERS_ERROR.RATING_NOT_ALLOWED, 'You can rate this food once you have collected it.');
+}
+
+/** 400: `weightKg` is needed because the product has no net weight. */
+export function weightRequired(): SaversException {
+  return new SaversException(HttpStatus.BAD_REQUEST, SAVERS_ERROR.WEIGHT_REQUIRED, 'Enter the weight of the food: this product has no known weight.');
 }
 
 /** B16 (409): the listing's remaining food cannot take this action now, e.g. relist before the window has ended. */

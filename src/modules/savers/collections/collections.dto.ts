@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ProductKind } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Matches, Min } from 'class-validator';
 import { ALLOW_LATE_MINUTES } from './collections.constants';
@@ -33,6 +34,8 @@ export class SaversAllowLateDto {
 export class SaversCollectionLineDto {
   @ApiProperty() name!: string;
   @ApiProperty() quantity!: number;
+  @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
+  @ApiProperty({ nullable: true, type: String, description: "The listing's picture" }) imageUrl!: string | null;
 }
 
 export class SaversCollectionOrderDto {
@@ -68,12 +71,17 @@ export class SaversInGraceDto {
   @ApiProperty() shortRef!: string;
   @ApiProperty({ type: [SaversCollectionLineDto] }) lines!: SaversCollectionLineDto[];
   @ApiProperty({ format: 'date-time' }) graceEndsAt!: string;
+  @ApiProperty({ format: 'date-time' }) windowStart!: string;
+  @ApiProperty({ format: 'date-time' }) windowEnd!: string;
 }
 
 export class SaversNoShowRowDto {
   @ApiProperty() orderId!: string;
   @ApiProperty() shortRef!: string;
   @ApiProperty({ type: [SaversCollectionLineDto] }) lines!: SaversCollectionLineDto[];
+  @ApiProperty({ format: 'date-time' }) windowStart!: string;
+  @ApiProperty({ format: 'date-time' }) windowEnd!: string;
+  @ApiProperty({ nullable: true, type: String, description: 'Opens Remaining Food (B16)' }) listingId!: string | null;
 }
 
 export class SaversAfterWindowDto {

@@ -174,8 +174,8 @@ describe('S8a collections and redemption over HTTP (local test DB)', () => {
       expect(PreparationSchema.parse(prep.body)).toEqual({
         orders: 3, items: 6,
         windows: [
-          { windowStart: '2026-11-30T04:00:00.000Z', windowEnd: '2026-11-30T06:00:00.000Z', items: 3, products: [{ name: 'Bakery Bag', quantity: 3 }] },
-          { windowStart: '2026-11-30T06:00:00.000Z', windowEnd: '2026-11-30T07:00:00.000Z', items: 3, products: [{ name: 'Bread Bag', quantity: 3 }] },
+          { windowStart: '2026-11-30T04:00:00.000Z', windowEnd: '2026-11-30T06:00:00.000Z', items: 3, products: [{ name: 'Bakery Bag', quantity: 3, kind: 'BAG', imageUrl: null }] },
+          { windowStart: '2026-11-30T06:00:00.000Z', windowEnd: '2026-11-30T07:00:00.000Z', items: 3, products: [{ name: 'Bread Bag', quantity: 3, kind: 'BAG', imageUrl: null }] },
         ],
       });
       expectNoPii(prep.body);

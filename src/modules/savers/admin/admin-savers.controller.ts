@@ -11,6 +11,7 @@ import { AdminOrdersService } from './admin-orders.service';
 import { AdminOverviewService } from './admin-overview.service';
 import { requireReason } from './admin-write';
 import {
+  SaversAddMarketDto,
   SaversAdminBusinessesDto,
   SaversAdminBusinessesQueryDto,
   SaversAdminCancelOrderDto,
@@ -123,6 +124,15 @@ export class SaversAdminController {
   @ApiResponse(R403)
   markets() {
     return this.marketsService.list();
+  }
+
+  @Post('markets')
+  @HttpCode(201)
+  @ApiOperation({ summary: 'D05 add a market in DRAFT; plan its settings next (POST …/markets/:code/settings)' })
+  @ApiResponse(R400)
+  @ApiResponse(R403)
+  async addMarket(@Req() req: SaversRequest, @Body() dto: SaversAddMarketDto) {
+    return this.marketsService.add(dto, requireReason(dto.reason), await this.callers.actor(req));
   }
 
   @Get('markets/:code')

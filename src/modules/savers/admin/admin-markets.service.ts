@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { MarketSettingVersion, Prisma } from '@prisma/client';
+import { MarketSettingVersion, MarketStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { instantForLocalTime, localDateAt } from '../../connections/connection.schedule';
 import { pickEffective } from '../../marketplace-core/fees/compute-fee';
@@ -8,7 +8,7 @@ import { estimateBusinessShare } from '../../marketplace-core/money/allocation';
 import { ModuleSwitchActor } from '../../marketplace-core/modules/module-switch.service';
 import { SaversClock } from '../savers-clock';
 import { platformAuditLog } from './admin-write';
-import { SaversMarketSettingsWriteDto } from './admin.dto';
+import { SaversAddMarketDto, SaversMarketSettingsWriteDto } from './admin.dto';
 
 /** The settings a version holds (SPEC §3), in API order. */
 export const SETTING_KEYS = [
@@ -104,6 +104,31 @@ export class AdminMarketsService {
         };
       }),
     };
+  }
+
+  /**
+   * SG1 (D05 "Add market"): a market in DRAFT. Nobody can sell there until its settings are planned (`write`, which needs
+   * every setting the first time) and its status is LIVE.
+   */
+  async add(dto: SaversAddMarketDto, reason: string, actor: ModuleSwitchActor) {
+    await this.create(dto);
+    platformAuditLog(this.logger, actor, 'market.added', `Market ${dto.code}`, reason, { currency: dto.currency, taxRateBps: dto.taxRateBps });
+    return this.get(dto.code);
+  }
+
+  /** Also used by Sell More, so a market is made in one place. */
+  async create(m: Omit<SaversAddMarketDto, 'reason'>): Promise<void> {
+    try {
+      new Intl.DateTimeFormat('en-AU', { timeZone: m.timezone });
+    } catch {
+      throw new BadRequestException('timezone is not a known time zone.');
+    }
+    const { count } = await this.prisma.market.createMany({
+      data: [{ code: m.code, name: m.name, currency: m.currency, taxName: m.taxName, taxRateBps: m.taxRateBps, timezoneDefault: m.timezone, status: MarketStatus.DRAFT }],
+      skipDuplicates: true,
+    });
+    if (!count) throw new BadRequestException('This market already exists.');
+    await this.markets.invalidateMarket(m.code);
   }
 
   async get(code: string) {

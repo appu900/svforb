@@ -256,6 +256,7 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     // Sell More reuses the same access rules, products and recalls.
     ProductAccessPolicy,
     ProductsService,
+    AdminMarketsService,
     RecallService,
     SiteAdminScope,
     EnterpriseScopeService,

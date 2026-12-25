@@ -339,7 +339,7 @@ describe('PB1 portal insights, exports and product import over HTTP (local test 
       },
       expect.objectContaining({ siteId: richmond, siteName: 'Richmond', state: 'VIC', salesMinor: 0, unitsSold: 0, sellThroughPct: 0, collectedPct: 0, netEarningsMinor: 0 }),
     ]);
-    expect(sites.summary).toEqual({ sitesSold: 1, sitesDonated: 1, topSite: { name: 'Melbourne', salesMinor: 48000 }, lowestSellThroughSite: { name: 'Melbourne', sellThroughPct: 80 } });
+    expect(sites.summary).toMatchObject({ sitesSold: 1, sitesDonated: 1, topSite: { name: 'Melbourne', salesMinor: 48000 }, lowestSellThroughSite: { name: 'Melbourne', sellThroughPct: 80 } });
     // D-tab totals = B17 totals
     const total = (k: string) => sites.rows.reduce((a: number, r: Record<string, number>) => a + r[k], 0);
     expect([total('salesMinor'), total('unitsSold'), total('netEarningsMinor'), total('donatedKg')]).toEqual([
@@ -451,7 +451,7 @@ describe('PB1 portal insights, exports and product import over HTTP (local test 
     expect(await names('&sort=FOOD_SAVED')).toEqual(['Carlton', 'Brighton', 'Melbourne']);
     expect(parseCsv((await csvOf(`/savers/insights/sites/export.csv?${NOV}&sort=SELL_THROUGH`)).body).map((r) => r.siteName)).toEqual(['Brighton', 'Melbourne', 'Carlton']);
     const summary = (await get(`/savers/insights/sites?${NOV}`).expect(200)).body.summary;
-    expect(summary).toEqual({ sitesSold: 3, sitesDonated: 0, topSite: { name: 'Carlton', salesMinor: 6000 }, lowestSellThroughSite: { name: 'Carlton', sellThroughPct: 50 } });
+    expect(summary).toMatchObject({ collectedPct: expect.any(Number), sitesSold: 3, sitesDonated: 0, topSite: { name: 'Carlton', salesMinor: 6000 }, lowestSellThroughSite: { name: 'Carlton', sellThroughPct: 50 } });
 
     const admin = await member(SiteRole.SITE_ADMIN, b);
     expect(await names('', admin)).toEqual(['Brighton']);

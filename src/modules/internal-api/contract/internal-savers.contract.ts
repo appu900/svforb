@@ -346,7 +346,7 @@ export const ReceiptAckSchema = z.object({ receiptAckState: z.literal('ACKNOWLED
 
 // ─── B.5 collections (business; no consumer PII, R-COL-11) ─────────────────────
 
-const lineQty = z.object({ name: z.string(), quantity: z.number().int().positive() }).strict();
+const lineQty = z.object({ name: z.string(), quantity: z.number().int().positive(), kind: z.nativeEnum(ProductKind), imageUrl: z.string().nullable() }).strict();
 const shortRefSchema = z.string().regex(/^#[0-9A-HJKMNP-TV-Z]{4}$/);
 const collectionOrder = z
   .object({ orderId: z.string().min(1), shortRef: shortRefSchema, lines: z.array(lineQty), paymentStatus: z.literal('PAID'), giftOrNominee: z.boolean() })
@@ -361,8 +361,10 @@ export const CollectionsSchema = z
     awaiting: z.array(z.object({ windowStart: isoDateTime, windowEnd: isoDateTime, orders: z.array(collectionOrder) }).strict()),
     afterWindow: z
       .object({
-        inGrace: z.array(z.object({ orderId: z.string(), shortRef: shortRefSchema, lines: z.array(lineQty), graceEndsAt: isoDateTime }).strict()),
-        noShows: z.array(z.object({ orderId: z.string(), shortRef: shortRefSchema, lines: z.array(lineQty) }).strict()),
+        inGrace: z.array(z.object({ orderId: z.string(), shortRef: shortRefSchema, lines: z.array(lineQty), graceEndsAt: isoDateTime, windowStart: isoDateTime, windowEnd: isoDateTime }).strict()),
+        noShows: z.array(
+          z.object({ orderId: z.string(), shortRef: shortRefSchema, lines: z.array(lineQty), windowStart: isoDateTime, windowEnd: isoDateTime, listingId: z.string().nullable() }).strict(),
+        ),
       })
       .strict(),
     counts: z.object({ awaitingOrders: z.number().int(), itemsToPrepare: z.number().int() }).strict(),

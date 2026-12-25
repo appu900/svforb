@@ -172,11 +172,15 @@ describe('S11c issues, flags and recalls over HTTP (local test DB)', () => {
       photoUrls: [expect.stringContaining(`${presign.body.uploadId}?X-Amz-Signature=`)],
       reportedAt: NOW.toISOString(),
       proposedRefundMinor: null,
+      proposedRefundPercent: null,
       currency: 'AUD',
       status: 'OPEN',
       businessReply: null,
       businessRepliedAt: null,
       businessAcceptedAt: null,
+      outcome: null,
+      refundMinor: null,
+      resolvedAt: null,
     });
     expect(JSON.stringify(list.body)).not.toContain(BUYER);
     recordFixture('business/issues-list.json', list.body, 'response200');

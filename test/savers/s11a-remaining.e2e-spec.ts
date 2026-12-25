@@ -236,7 +236,7 @@ describe('S11a remaining food over HTTP (local test DB)', () => {
     const l = await bag(10);
     expect((await donate(l.publicId, DONATE(), null)).status).toBe(400);
     fails(await donate(l.publicId, DONATE({ declarationAccepted: false })), 400, 'SAVERS_DECLARATION_REQUIRED');
-    expect((await donate(l.publicId, DONATE({ weightKg: undefined }))).status).toBe(400); // no product, so no net weight
+    fails(await donate(l.publicId, DONATE({ weightKg: undefined })), 400, 'SAVERS_WEIGHT_REQUIRED'); // no product, so no net weight
     fails(await donate(l.publicId, DONATE({ pickupBy: '2026-11-29T23:00:00Z' })), 400, 'SAVERS_INVALID_WINDOW');
     expect(fails(await donate(l.publicId, DONATE({ units: 11 })), 409, 'SAVERS_INSUFFICIENT_STOCK').details).toEqual({ listingId: l.publicId, available: 10 });
 

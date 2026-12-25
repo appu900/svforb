@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -206,6 +207,16 @@ class SaversAllergenLabelDto {
 
 class SaversDateRulesDto {
   @ApiProperty({ example: '23:59' }) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) noTimeUseByMeans!: string;
+}
+
+/** POST /admin/savers/markets (SG1, D05 "Add market"). */
+export class SaversAddMarketDto extends SaversAdminReasonDto {
+  @ApiProperty({ example: 'NZ' }) @Matches(/^[A-Z]{2}$/, { message: 'code must be two capital letters' }) code!: string;
+  @ApiProperty({ example: 'New Zealand' }) @Transform(trim) @IsString() @MinLength(2) @MaxLength(60) name!: string;
+  @ApiProperty({ example: 'NZD' }) @Matches(/^[A-Z]{3}$/, { message: 'currency must be three capital letters' }) currency!: string;
+  @ApiProperty({ example: 'GST' }) @Transform(trim) @IsString() @MinLength(2) @MaxLength(10) taxName!: string;
+  @ApiProperty({ example: 1500, description: 'Basis points' }) @IsInt() @Min(0) @Max(10000) taxRateBps!: number;
+  @ApiProperty({ example: 'Pacific/Auckland' }) @IsString() @MaxLength(64) timezone!: string;
 }
 
 /** Every editable setting (SPEC §3), all optional: what is left out keeps the value in effect at `effectiveFrom`. */

@@ -27,16 +27,20 @@ export class FeeService {
   ) {}
 
   async resolveCommissionBps(
-    organisationId: number,
+    /** null = the market's own rate, without any organisation's deal */
+    organisationId: number | null,
     module: ModuleKey,
     marketCode: string,
     at: Date = new Date(),
   ): Promise<ResolvedCommission> {
-    const overrides = await this.prisma.orgFeeOverride.findMany({
-      where: { organisationId, module, feeType: FeeType.COMMISSION, effectiveFrom: { lte: at } },
-      orderBy: { effectiveFrom: 'desc' },
-      take: 1,
-    });
+    const overrides =
+      organisationId === null
+        ? []
+        : await this.prisma.orgFeeOverride.findMany({
+            where: { organisationId, module, feeType: FeeType.COMMISSION, effectiveFrom: { lte: at } },
+            orderBy: { effectiveFrom: 'desc' },
+            take: 1,
+          });
     const override = pickEffective(overrides, at);
     if (override) return { commissionBps: flatBps(override.calc, override.rateBps), source: 'ORG_OVERRIDE' };
 

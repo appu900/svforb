@@ -283,6 +283,9 @@ describe('S12 insights and payments over HTTP (local test DB)', () => {
       repeatPct: 40,
       netEarningsMinor: 36800,
       donatedKg: 14,
+      collectedPct: expect.any(Number),
+      noShowOrders: expect.any(Number),
+      cancelledOrders: expect.any(Number),
     });
     recordFixture('business/insights-overview.json', overview, 'response200');
     // Default period = this month (December, empty): never last month's numbers.
@@ -327,8 +330,8 @@ describe('S12 insights and payments over HTTP (local test DB)', () => {
 
     const bags = (await get(`/savers/insights/top-sellers?kind=BAG&${NOV}`).expect(200)).body;
     expect(bags.rows).toEqual([
-      { rank: 1, name: 'Daily Fresh Bag', sold: 24, salesMinor: 19200, soldPct: 96 },
-      { rank: 2, name: 'Bakery Bag', sold: 16, salesMinor: 12800, soldPct: 80 },
+      { rank: 1, name: 'Daily Fresh Bag', kind: 'BAG', sold: 24, salesMinor: 19200, soldPct: 96 },
+      { rank: 2, name: 'Bakery Bag', kind: 'BAG', sold: 16, salesMinor: 12800, soldPct: 80 },
     ]);
     recordFixture('business/insights-top-sellers.json', bags, 'response200');
     expect((await get(`/savers/insights/top-sellers?kind=ITEM&${NOV}`).expect(200)).body.rows.map((r: { name: string }) => r.name)).toEqual(['Chicken Sandwich', 'Blueberry Muffin']);

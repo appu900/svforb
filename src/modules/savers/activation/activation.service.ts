@@ -37,7 +37,16 @@ export interface ActivationView {
     donationShareBps: number;
     donationRecipientName: string | null;
   };
-  example: { saleMinor: number; businessGetsMinor: number };
+  /** SG1: the whole $10.00 split of B00; `businessGetsMinor + donationMinor + savefulKeepsMinor + feeMinor = saleMinor` */
+  example: {
+    saleMinor: number;
+    feeMinor: number;
+    netMinor: number;
+    businessGetsMinor: number;
+    savefulShareMinor: number;
+    donationMinor: number;
+    savefulKeepsMinor: number;
+  };
   steps: {
     businessDetails: { state: StepState; missing: string[] };
     payoutAccount: { state: StepState; requirementsDue: string[] };
@@ -196,20 +205,25 @@ export class ActivationService {
         donationShareBps: settings.donationShareBps,
         donationRecipientName: settings.donationRecipientName,
       },
-      example: {
-        saleMinor: ACTIVATION_EXAMPLE.saleMinor,
-        businessGetsMinor: allocate({
-          grossMinor: ACTIVATION_EXAMPLE.saleMinor,
-          feeMinor: ACTIVATION_EXAMPLE.feeMinor,
-          commissionBps,
-          donationEnabled: settings.donationEnabled,
-          donationShareBps: settings.donationShareBps,
-        }).businessShareMinor,
-      },
+      example: this.example(commissionBps, settings),
       steps,
       termsVersion: SAVERS_TERMS_VERSION,
       acceptedTermsVersion,
       canActivate,
+    };
+  }
+
+  private example(commissionBps: number, settings: { donationEnabled: boolean; donationShareBps: number }): ActivationView['example'] {
+    const { saleMinor, feeMinor } = ACTIVATION_EXAMPLE;
+    const a = allocate({ grossMinor: saleMinor, feeMinor, commissionBps, donationEnabled: settings.donationEnabled, donationShareBps: settings.donationShareBps });
+    return {
+      saleMinor,
+      feeMinor,
+      netMinor: a.netMinor,
+      businessGetsMinor: a.businessShareMinor,
+      savefulShareMinor: a.savefulShareMinor,
+      donationMinor: a.donationMinor,
+      savefulKeepsMinor: a.savefulKeepsMinor,
     };
   }
 
