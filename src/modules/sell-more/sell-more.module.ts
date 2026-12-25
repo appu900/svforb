@@ -19,6 +19,11 @@ import { SellMoreWorker } from './jobs/sell-more.worker';
 import { SellMoreListingLifecycle } from './listings/listing-lifecycle.service';
 import { SellMoreListingsController } from './listings/listings.controller';
 import { SellMoreListingsService } from './listings/listings.service';
+import { SellMoreRateLimit } from './common/rate-limit';
+import { SellMoreMarketController, SellMoreSavingFlagsController } from './market/market.controller';
+import { SellMoreMarketService } from './market/market.service';
+import { SellMoreSavedSearchesService } from './market/saved-searches.service';
+import { SellMoreSavingFlagsService } from './market/saving-flags.service';
 import { SellMoreParties } from './market/party.service';
 import { SellMoreNotices } from './notices/notice.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
@@ -44,6 +49,9 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreInventoryController,
     // SM4: listings
     SellMoreListingsController,
+    // SM5: marketplace
+    SellMoreMarketController,
+    SellMoreSavingFlagsController,
   ],
   providers: [
     SellMoreTx,
@@ -65,6 +73,10 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreParties,
     SellMoreListingLifecycle,
     SellMoreListingsService,
+    SellMoreRateLimit,
+    SellMoreMarketService,
+    SellMoreSavedSearchesService,
+    SellMoreSavingFlagsService,
   ],
 })
 export class SellMoreModule {}

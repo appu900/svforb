@@ -38,7 +38,7 @@ export const runJob = (t: SaversTestApp, name: string): Promise<void> => t.app.g
 
 /** Moves the test clock. */
 export function setNow(t: SaversTestApp, at: string | Date): void {
-  t.clock.set(new Date(at));
+  t.clock.at = new Date(at);
 }
 
 /** Clean tables, AU market live and the Sell More rates switched on (10% and $99) from 1 Jan 2026. */
@@ -206,4 +206,14 @@ export async function publishedListing(t: SaversTestApp, b: TestBusiness, over: 
   const saved = (await me.patch(`/sell-more/listings/${draft.id}`, { version: draft.version, ...EXAMPLE_TERMS, ...over }).expect(200)).body;
   const live = (await me.post(`/sell-more/listings/${draft.id}/publish`, { version: saved.version, declarationAccepted: true, termsVersion: TERMS }).expect(200)).body;
   return { product: p, lot: created, listing: live };
+}
+
+/** Everything about a seller that a buyer must not be able to read while the name is hidden (T18). */
+export function secretsOf(b: TestBusiness, lot: { batchNumber: string }, product: Product): string[] {
+  return [b.org.name, b.site.name ?? '', b.site.address, `"organisationId"`, b.user.email, lot.batchNumber, product.sku ?? '', product.publicId, String(b.site.latitude), String(b.site.longitude)].filter(Boolean);
+}
+
+export function expectNoSecrets(body: unknown, secrets: string[]): void {
+  const text = JSON.stringify(body);
+  for (const s of secrets) expect(text).not.toContain(s);
 }
