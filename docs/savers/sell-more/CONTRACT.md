@@ -1,7 +1,8 @@
-# Sell More: API and event contract (v1.0, 25 Dec 2026)
+# Sell More: API and event contract (v1.1, 25 Dec 2026)
 
 Binding for all three repos. **Never invent a field.** A backend milestone may add fields only by updating this file in
-all three repos in the same change. The milestone that builds each section is in brackets.
+all three repos in the same change. The milestone that builds each section is in brackets. **§G lists everything that was added
+while building; it is as binding as the rest.**
 
 ## A. Conventions
 
@@ -212,3 +213,50 @@ Events carry ids only, and the client reloads: `order.changed { orderId, status 
 `data: { type, targetId, siteId, deepLink }`, types in SPEC §12. Links: `savefulbusiness://sell-more/setup`,
 `/listings/:id`, `/offers/:id`, `/orders/:id`, `/purchases/:id`, `/threads/:id`, `/recalls/:id`, `/fees`, `/market/:id`.
 Email links use the portal paths in `DESIGN.md` §4.
+
+## G. Added while building (v1.1)
+Only what §A–§F don't say yet. How things behave is in svforb `docs/savers/sell-more/api/SM0.md` to `SM12.md`.
+
+### G.1 Words in `actions[]`
+Setup `EDIT_SETUP, SUBMIT_SETUP, MANAGE_MEMBERS, SAVE_CARD` · home `LIST_STOCK` · lot `EDIT, DELETE, CREATE_LISTING, RECALL` ·
+listing `EDIT, DELETE, PUBLISH, PAUSE, RESUME, END, WHOLE_LOT_PRICE, LEFTOVER, RECALL` · market `BUY_NOW, OFFER, QUESTION,
+FLAG_SAVING` · offer `ACCEPT, COUNTER, DECLINE, WITHDRAW, REPLY` · order (seller) `CONFIRM, DECLINE, INVOICE, COLLECTED,
+DISPATCHED, DELIVERED, RETURNS, CANCEL, MESSAGE, RECALL`, (buyer) `RECEIVE, REJECT, CANCEL, MESSAGE` · recall `ACKNOWLEDGE,
+MESSAGE, ADD_UPDATE` · fees `PAY_NOW` · admin `APPROVE, REJECT, SUSPEND, UNSUSPEND, REMOVE, HIDE, KEEP, RETRY, WAIVE, CREDIT`.
+
+### G.2 Extra fields and parameters
+| Where | Added |
+|---|---|
+| Setup | `contactName, contactPhone, contactEmail, abn, foodRegistrations[]` (null or `[]` unless head office). `sites[].missing`: `STATE, MARKET, LOCATION, FOOD_REGISTRATION` |
+| Home | `attention[].role` SELLER\|BUYER; `target { id }\|null` |
+| Documents | request `kind`; on `PATCH` of a lot `documentIds` is the full list |
+| Listing | `statusLabel, pauseReason (SELLER\|MODULE_OFF\|SUSPENDED\|FEES_OVERDUE), weightKg, platformMinimumMinor, notHumanAvailable, commissionText, endsAt, siteTimezone`; row `version, siteId, siteName, siteTimezone`; check `termsVersion, termsUrl` |
+| Card | `price.format, price.currency, currency` |
+| Market detail | `deliveryMethods[], freightPaidBy, savingFormat, unitsPerCarton, cartonsPerPallet, maxRounds`; `product.id` is the listing's id |
+| Quote | `taxMinor, totalMinor, available` |
+| Saved search | `siteId?` |
+| Offer | `askingMinor`, `currentMinor` are totals; per unit: `askingPriceMinor, currentPriceMinor, counterRange { fromMinor, toMinor }\|null`. Also `formatQuantity, weightKg, threadId, closeReason` |
+| Thread | `role, reference, listingId, orderId, hasMore`; in lists `messages: []` |
+| Order | `contact { name, phone, email }\|null, documents[], pickup, deliverTo, agreedFrom, agreedTo, carrier, tracking, note, closeReason, closedBy, receive { format, orderedQuantity, pricePerFormatMinor }`; `confirm` also takes `agreedFrom, agreedTo` (`HH:mm`) |
+| Orders list | `counts { active, completed }`; buyer `month { label, spentMinor, foodBoughtKg, savedMinor, currency }\|null` |
+| Fees | `salesMinor, closed, started, blocked, card.brand`; charges `?month=` and `description, orderId, currency, createdAt, paidAt` |
+| Leftover | `batchNumber, siteId, siteTimezone, unitsPerCarton, netWeightKg, foodDateType, resaleLimits`; option `SAVERS` has `sites [{ id, name }]`. `sell-again` `quantity` = products or `{ format, amount }` |
+| Recall | preview `productName, batchNumber, foodDateLabel`; recall `initiatedBy, result { listingsRemoved, requestsClosed, ordersCancelled, savers { state } }`; purchase `threadId, acknowledgedAt, buyerName` |
+| Reports | `period, timezone, currency`; overview `commissionMinor, outcomes[].label`; rows and `totals`: `api/SM11.md` |
+| Modules (B.11) | `sellMore.termsActive`; the same three (`terms, termsActive, startsOn`) on the admin fee preview |
+
+### G.3 Extra routes and filters
+- Admin: `POST /admin/sell-more/recalls/preview` · `GET …/recalls/:id` · `POST …/recalls/:id/updates` ·
+  `GET …/orders?check=DISPUTES|STUCK_ORDERS` · `GET …/listings?savingHidden=true` · `GET …/saving-flags?status=OPEN|HIDDEN|KEPT` ·
+  `GET …/charges?q=`. `Market` and `Settings` shapes: `api/SM1.md`.
+- Savers: `POST /savers/listings` takes `prefillToken` (from `leftover/savers`). `GET /mfc/insights` has a `sellMore` block for approved sellers.
+
+### G.4 Notification settings (replaces B.10)
+`GET /savers/notification-preferences` keeps `types` (Savers) and adds, only for people who sell or buy, `sellMore: [{ type, label,
+group: "SELL_MORE", locked, channel }]`. No choice yet = `BOTH`. Changing a locked one is 400.
+
+### G.5 Live updates
+Also `ready {}` once signed in, and `charge.changed {}` to the seller. `recall.created` comes again when a recall is confirmed or updated.
+
+### G.6 Push and email
+`data` also has `organisationId`. Email links add `?order=`, `?offer=`, `?thread=`, `?recall=` or `?listing=` to the portal path.
