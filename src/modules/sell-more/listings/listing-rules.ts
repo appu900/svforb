@@ -338,12 +338,14 @@ export function progress(l: StockNumbers & Packaging): { percent: number; label:
   return { percent: Math.floor((gone * 100) / l.totalUnits), label: `${(gone / step).toLocaleString('en-AU')} of ${count(l.totalUnits / step, word)} ${l.heldUnits ? 'sold or reserved' : 'sold'}` };
 }
 
-export function statusLabel(status: SellMoreListingStatus, pause: SellMorePauseReason | null, priceNeeded: boolean): string {
+/** `reserved`: an open offer or request holds stock. Nothing is left to buy, but it is not sold yet either. */
+export function statusLabel(status: SellMoreListingStatus, pause: SellMorePauseReason | null, priceNeeded: boolean, reserved = false): string {
   if (status === SellMoreListingStatus.PAUSED) {
     if (pause === SellMorePauseReason.SUSPENDED) return 'Paused by Saveful';
     if (pause === SellMorePauseReason.FEES_OVERDUE) return 'Paused: fee overdue';
     return pause === SellMorePauseReason.MODULE_OFF ? 'Paused: Sell More is off' : 'Paused';
   }
   if (status === SellMoreListingStatus.LIVE && priceNeeded) return 'Price needed';
+  if (status === SellMoreListingStatus.SOLD_OUT && reserved) return 'Reserved';
   return { DRAFT: 'Draft', SCHEDULED: 'Scheduled', LIVE: 'Live', SOLD_OUT: 'Sold out', ENDED: 'Ended', REMOVED: 'Removed' }[status];
 }

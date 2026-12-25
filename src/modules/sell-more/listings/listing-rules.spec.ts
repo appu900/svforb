@@ -1,5 +1,5 @@
 import { FeeCalc, FoodDateType, SellMoreBuyerAction, SellMoreDeliveryMethod, SellMoreFormatKey, SellMoreFormatStatus, SellMoreListingStatus } from '@prisma/client';
-import { FormatTerms, ListingTerms, available, cardFormat, checkQuantity, dateProblem, deliveryLabel, formatViews, freightText, meetsText, openStatus, pickupLabel, priceLabel, pricePerKg, priceProblem, progress, saving, smallestQuantity, wholeLotStatus, youKeep } from './listing-rules';
+import { FormatTerms, ListingTerms, available, cardFormat, checkQuantity, dateProblem, deliveryLabel, formatViews, freightText, meetsText, openStatus, pickupLabel, priceLabel, pricePerKg, priceProblem, progress, saving, smallestQuantity, statusLabel, wholeLotStatus, youKeep } from './listing-rules';
 
 const F = SellMoreFormatKey;
 const f = (format: SellMoreFormatKey, priceMinor: number, over: Partial<FormatTerms> = {}): FormatTerms => ({ format, enabled: true, priceMinor, minQuantity: 1, multipleOf: null, status: SellMoreFormatStatus.ACTIVE, pricedUnits: format === F.WHOLE_LOT ? 9600 : null, ...over });
@@ -55,6 +55,14 @@ describe('whole lot (R-SM-LST-05)', () => {
     const l = listing({ heldUnits: 6 * 480, formats: [f(F.WHOLE_LOT, 600000, { pricedUnits: 14 * 480 })] });
     expect(wholeLotStatus(l, 14 * 480)).toBe('ACTIVE');
     expect(checkQuantity(l, F.WHOLE_LOT, 1, 'AUD')).toMatchObject({ units: 14 * 480, goodsMinor: 600000, problems: [] });
+  });
+});
+
+describe('status in words (R-SM-LST-01)', () => {
+  it('says "Reserved", not "Sold out", while an open offer holds the last stock', () => {
+    expect(statusLabel(SellMoreListingStatus.SOLD_OUT, null, false, true)).toBe('Reserved');
+    expect(statusLabel(SellMoreListingStatus.SOLD_OUT, null, false, false)).toBe('Sold out');
+    expect(statusLabel(SellMoreListingStatus.LIVE, null, false, true)).toBe('Live');
   });
 });
 

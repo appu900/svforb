@@ -99,7 +99,7 @@ export class SellMoreAdminListingsService {
       categoryKey: l.categoryKey,
       foodUse: l.foodUse,
       status: l.status,
-      statusLabel: statusLabel(l.status, l.pauseReason, needed),
+      statusLabel: statusLabel(l.status, l.pauseReason, needed, l.holds.length > 0),
       total: quantity(l.totalUnits, l),
       available: quantity(available(l), l),
       savingPercent: s?.percent ?? null,

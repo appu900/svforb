@@ -16,6 +16,7 @@ Work goes ahead on the defaults. When an answer arrives, write it here, update `
 | Q10 | Before an order is confirmed, may businesses share phone numbers and emails in messages? | No, to protect hidden names and your commission | SM6 | ⏳ |
 | Q11 | Should a business be able to set a spending limit that needs a manager's approval? (In your earlier brief, not in the PDF) | Not built | After launch | ⏳ |
 | Q12 | Please approve the screens you did not design (list in `DESIGN.md` §3) | We build them in your style with draft wording | BM9 | ⏳ |
+| Q13 | Most basic food is GST-free in Australia (for example plain milk, cheese, bread), but your buy button always says "+ GST" (M12). Should sellers mark each product as "GST applies" or "GST-free", and should the "+ GST" text only show when it applies? Please check with your accountant | Goods are shown without GST, as in your designs. No GST amount or total is shown on an order; the seller's own invoice carries it. The button keeps your "+ GST" wording | Launch | ⏳ |
 
 ## What we need from others
 

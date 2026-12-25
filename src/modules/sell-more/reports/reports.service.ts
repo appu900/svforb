@@ -106,7 +106,7 @@ export class SellMoreReportsService {
   async section(caller: SellMoreCaller, section: ReportSection, q: ReportPageDto) {
     const s = await this.scopes.forSeller(caller, q);
     const p = pageOf(q);
-    const { rows, total, totals } = await this.read(section, s, p);
+    const { rows, total, totals } = await this.read(section, s, { skip: p.skip, take: p.take });
     return { ...paged<unknown>(rows, total, p), totals, period: s.period, timezone: s.timezone, currency: s.billing.market.currency };
   }
 
@@ -177,7 +177,7 @@ export class SellMoreReportsService {
       siteName: l.site.name ?? l.site.organisationName,
       categoryKey: l.categoryKey,
       status: l.status,
-      statusLabel: statusLabel(l.status, l.pauseReason, needed),
+      statusLabel: statusLabel(l.status, l.pauseReason, needed, l.holds.length > 0),
       listed: quantity(l.totalUnits, l),
       sold: quantity(l.soldUnits, l),
       available: quantity(available(l), l),

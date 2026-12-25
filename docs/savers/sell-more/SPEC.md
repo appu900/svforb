@@ -87,6 +87,7 @@ registration (sellers) · saved card (sellers) · terms.
 ```
 DRAFT → SCHEDULED → LIVE ⇄ PAUSED
 LIVE / PAUSED → SOLD_OUT → LIVE (stock comes back before the end date)
+                 (shown as "Reserved" while an open offer or request holds stock)
 SCHEDULED / LIVE / PAUSED / SOLD_OUT → ENDED (end date, or the seller ends it)
 any except DRAFT / ENDED → REMOVED (recall or Saveful admin)
 ```

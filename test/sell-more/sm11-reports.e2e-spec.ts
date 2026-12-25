@@ -123,6 +123,10 @@ describe('SM11 reports and admin', () => {
     expect(empty).toMatchObject({ salesMinor: 0, youKeepMinor: 0, ordersCompleted: 0, foodSoldKg: 0, sellThroughPercent: null, buyers: 0, repeatBuyers: 0, recentOrders: [] });
     expect(empty.weeks.every((w: { salesMinor: number }) => w.salesMinor === 0)).toBe(true);
     await sell.get('/sell-more/reports/overview?from=2026-12-10&to=2026-12-01').expect(400);
+    for (const path of ['listings', 'orders', 'buyers', 'food']) {
+      const list = (await sell.get(`/sell-more/reports/${path}?${DECEMBER}&page=1&pageSize=1`).expect(200)).body;
+      expect([path, list.rows.length, list.pagination.pageSize]).toEqual([path, 1, 1]);
+    }
     // Groups are for enterprises.
     await sell.get(`/sell-more/reports/overview?${DECEMBER}&groupId=1`).expect(404);
   });

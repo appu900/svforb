@@ -233,7 +233,7 @@ MESSAGE, ADD_UPDATE` · fees `PAY_NOW` · admin `APPROVE, REJECT, SUSPEND, UNSUS
 | Listing | `statusLabel, pauseReason (SELLER\|MODULE_OFF\|SUSPENDED\|FEES_OVERDUE), weightKg, platformMinimumMinor, notHumanAvailable, commissionText, endsAt, siteTimezone`; row `version, siteId, siteName, siteTimezone`; check `termsVersion, termsUrl` |
 | Card | `price.format, price.currency, currency` |
 | Market detail | `deliveryMethods[], freightPaidBy, savingFormat, unitsPerCarton, cartonsPerPallet, maxRounds`; `product.id` is the listing's id |
-| Quote | `taxMinor, totalMinor, available` |
+| Quote | `taxMinor, totalMinor, available`. **Do not show `taxMinor` or `totalMinor` of a quote or an order**: they use the flat market rate, and most basic food is GST-free (Q13) |
 | Saved search | `siteId?` |
 | Offer | `askingMinor`, `currentMinor` are totals; per unit: `askingPriceMinor, currentPriceMinor, counterRange { fromMinor, toMinor }\|null`. Also `formatQuantity, weightKg, threadId, closeReason` |
 | Thread | `role, reference, listingId, orderId, hasMore`; in lists `messages: []` |
