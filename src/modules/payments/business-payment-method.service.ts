@@ -78,7 +78,8 @@ export class BusinessPaymentMethodService {
     }
   }
 
-  private async customerFor(organisationId: number): Promise<string> {
+  /** The organisation's customer at the provider; made when there is none yet. */
+  async customerFor(organisationId: number): Promise<string> {
     const row = await this.prisma.businessPaymentMethod.findUnique({ where: { organisationId } });
     if (row) return row.providerCustomerId;
 

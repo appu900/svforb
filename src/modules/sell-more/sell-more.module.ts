@@ -13,6 +13,9 @@ import { SellMoreBuyingRules } from './buying/buying-rules.service';
 import { SellMoreLive } from './common/live';
 import { SellMoreTx } from './common/sell-more-tx';
 import { SellMoreDocumentsService } from './documents/documents.service';
+import { SellMoreChargesService } from './fees/charges.service';
+import { SellMoreAdminChargesController, SellMoreFeesController } from './fees/fees.controller';
+import { SellMoreFeesService } from './fees/fees.service';
 import { SellMoreInventoryController } from './inventory/inventory.controller';
 import { SellMoreLotsService } from './inventory/lots.service';
 import { SellMoreJobRegistry } from './jobs/job-registry';
@@ -63,6 +66,9 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreBuyingController,
     // SM7: orders and delivery
     SellMoreOrdersController,
+    // SM8: Saveful's fees
+    SellMoreFeesController,
+    SellMoreAdminChargesController,
   ],
   providers: [
     SellMoreTx,
@@ -93,6 +99,8 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreOrdersService,
     SellMoreThreadsService,
     SellMoreOffersService,
+    SellMoreChargesService,
+    SellMoreFeesService,
   ],
 })
 export class SellMoreModule {}

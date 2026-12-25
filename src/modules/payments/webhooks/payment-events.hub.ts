@@ -26,6 +26,12 @@ export interface RefundEventHandler {
   onRefundUpdated(providerRefundId: string): Promise<void>;
 }
 
+/** A Sell More fee invoice was paid or refused, and a business saved a new card (SM8). The handler re-reads the invoice. */
+export interface ServiceInvoiceEventHandler {
+  onServiceInvoice(invoiceId: string): Promise<void>;
+  onPaymentMethodSaved(organisationId: number): Promise<void>;
+}
+
 /**
  * PaymentsModule cannot import SaversModule (Savers imports Payments), so the Savers services register themselves
  * here on start-up and the webhook processor hands them `payment_intent.*` and Connect `payout.*` events.
@@ -37,6 +43,7 @@ export class PaymentEventsHub {
   private payoutHandler: PayoutEventHandler | null = null;
   private refundHandler: RefundEventHandler | null = null;
   private disputeHandler: DisputeEventHandler | null = null;
+  private serviceInvoiceHandler: ServiceInvoiceEventHandler | null = null;
 
   register(handler: PaymentEventHandler): void {
     this.handler = handler;
@@ -54,6 +61,25 @@ export class PaymentEventsHub {
     if (!this.disputeHandler) return false;
     await this.disputeHandler.onDisputeUpdated(providerDisputeId);
     return true;
+  }
+
+  registerServiceInvoices(handler: ServiceInvoiceEventHandler): void {
+    this.serviceInvoiceHandler = handler;
+  }
+
+  async dispatchServiceInvoice(invoiceId: string): Promise<boolean> {
+    if (!this.serviceInvoiceHandler) return false;
+    await this.serviceInvoiceHandler.onServiceInvoice(invoiceId);
+    return true;
+  }
+
+  /** Never throws: the charges job retries anyway. */
+  async paymentMethodSaved(organisationId: number): Promise<void> {
+    try {
+      await this.serviceInvoiceHandler?.onPaymentMethodSaved(organisationId);
+    } catch (err) {
+      this.logger.warn(`Retrying fees for org ${organisationId} after a new card failed: ${(err as Error).message}`);
+    }
   }
 
   registerRefunds(handler: RefundEventHandler): void {

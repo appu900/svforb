@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { BusinessPaymentMethodService } from '../business-payment-method.service';
+import { SELL_MORE_INVOICE_SOURCE } from '../payment-provider.interface';
 import { SAVERS_BUSINESS_PM_PURPOSE } from '../payments.constants';
 import { PayoutAccountsService } from '../payout-accounts.service';
 import { ConnectPayoutOutcome, PaymentEventsHub, PaymentSignal } from './payment-events.hub';
@@ -29,6 +30,8 @@ const PAYOUT_OUTCOMES: Record<string, ConnectPayoutOutcome> = {
 
 /** Savers refunds (S9): the handler re-reads the refund from the provider. */
 const REFUND_EVENTS = new Set(['refund.updated', 'refund.failed']);
+
+const SERVICE_INVOICE_EVENTS = new Set(['invoice.paid', 'invoice.payment_failed', 'invoice.voided']);
 
 interface RefundObject {
   id?: string;
@@ -88,6 +91,7 @@ export class PaymentsEventProcessor {
         return;
       }
       await this.businessPaymentMethods.recordSetupSucceeded(orgId, customerId, paymentMethodId);
+      await this.paymentEvents.paymentMethodSaved(orgId);
       return;
     }
     // S9c (R-PAY-05): every dispute change; the Savers handler matches the payment to an order or ignores it.
@@ -100,6 +104,14 @@ export class PaymentsEventProcessor {
       const refund = event.data.object as RefundObject;
       if (refund.id && refund.metadata?.source === 'saveful-savers') {
         if (!(await this.paymentEvents.dispatchRefund(refund.id))) throw new Error('No Savers refund handler registered');
+      }
+      return;
+    }
+    // Sell More fees (SM8). Plan invoices belong to the billing webhook.
+    if (source === 'PLATFORM' && SERVICE_INVOICE_EVENTS.has(event.type)) {
+      const invoice = event.data.object as RefundObject;
+      if (invoice.id && invoice.metadata?.source === SELL_MORE_INVOICE_SOURCE) {
+        if (!(await this.paymentEvents.dispatchServiceInvoice(invoice.id))) throw new Error('No Sell More invoice handler registered');
       }
       return;
     }

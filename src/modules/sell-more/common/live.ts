@@ -8,6 +8,7 @@ export interface SellMoreLiveEvents {
   'listing.changed': { listingId: string; status: string };
   'recall.created': { recallId: string };
   'setup.changed': { status: string };
+  'charge.changed': Record<string, never>;
 }
 
 export type LiveSink = (organisationId: number, event: string, payload: object) => void;

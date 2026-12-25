@@ -175,6 +175,36 @@ export interface CreatePaymentInput {
   idempotencyKey: string;
 }
 
+/** Marks Sell More invoices, so plan billing and the Savers webhooks leave them alone. */
+export const SELL_MORE_INVOICE_SOURCE = 'saveful-sell-more';
+
+/** A fee Saveful charges a business (Sell More SM8), as one tax invoice. Amounts without tax; the provider adds it. */
+export interface ServiceInvoiceInput {
+  customerId: string;
+  organisationId: number;
+  currency: string;
+  lines: { description: string; amountMinor: number }[];
+  tax: { name: string; rateBps: number; marketCode: string };
+  /** `CARD`: paid from the saved method with payServiceInvoice. `EMAIL`: sent to the customer, due in `dueDays`. */
+  collect: { by: 'CARD' } | { by: 'EMAIL'; dueDays: number; email: string };
+  /** Names this invoice for ever: asking again, even much later, returns the first one */
+  key: string;
+  /** Look for an invoice made by an earlier attempt from this moment on */
+  since: Date;
+}
+
+export interface ServiceInvoiceInfo {
+  id: string;
+  status: 'OPEN' | 'PROCESSING' | 'PAID' | 'VOID';
+  /** Set when a payment was just refused */
+  failureReason: string | null;
+  amountMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  /** Tax invoice for the customer */
+  url: string | null;
+}
+
 /**
  * Payment provider abstraction (ARCHITECTURE §5, brief §22 "no single-provider dependency").
  * S4 covers connected accounts and the saved business payment method. S7 adds consumer customers, payments and
@@ -228,6 +258,15 @@ export interface PaymentProvider {
   getSavedMethodCharge(paymentId: string): Promise<SavedMethodChargeInfo>;
   /** S9c: re-reads a dispute (every `charge.dispute.*` webhook syncs from it). */
   getDispute(disputeId: string): Promise<DisputeInfo>;
+  /** Sell More: makes and finalises an invoice. Never takes money. */
+  createServiceInvoice(input: ServiceInvoiceInput): Promise<ServiceInvoiceInfo>;
+  /** Takes the open amount from the saved method. A refusal is returned, not thrown; a paid invoice is returned as it is. */
+  payServiceInvoice(invoiceId: string, paymentMethodId: string, idempotencyKey: string): Promise<ServiceInvoiceInfo>;
+  getServiceInvoice(invoiceId: string): Promise<ServiceInvoiceInfo>;
+  /** Cancels an invoice that has not been paid. */
+  voidServiceInvoice(invoiceId: string): Promise<void>;
+  /** Credit note for part of an invoice, tax on top; a paid invoice is refunded. Returns the tax that was credited. */
+  creditServiceInvoice(input: { invoiceId: string; amountMinor: number; tax: ServiceInvoiceInput['tax']; description: string; idempotencyKey: string }): Promise<{ id: string; taxMinor: number }>;
   /** S9c: the platform's balance transactions created in [from, to), oldest first. */
   listBalanceTransactions(from: Date, to: Date): Promise<BalanceTxnInfo[]>;
 }

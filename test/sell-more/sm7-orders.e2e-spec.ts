@@ -44,13 +44,13 @@ describe('SM7 orders and delivery', () => {
     expect(seen.receive).toEqual({ format: 'CARTON', orderedQuantity: 200, pricePerFormatMinor: 1100 });
     expect((await shop.post(`/sell-more/orders/${order.id}/receive/preview`, { format: 'CARTON', acceptedQuantity: 188 }).expect(200)).body).toMatchObject({ acceptedMinor: 206800, text: '188 × $11.00 = $2,068.00' });
     const body = { version: collected.version, format: 'CARTON', acceptedQuantity: 188 };
-    expect((await shop.post(`/sell-more/orders/${order.id}/receive`, body).expect(422)).body.code).toBe('SELL_MORE_REASON_REQUIRED');
+    expect((await shop.post(`/sell-more/orders/${order.id}/receive`, body).expect(400)).body.code).toBe('SELL_MORE_REASON_REQUIRED');
     const { body: done } = await shop.post(`/sell-more/orders/${order.id}/receive`, { ...body, reason: 'DAMAGED', details: 'Crushed in transit' }).expect(200);
     expect(done).toMatchObject({ status: 'COMPLETED', statusLabel: 'Part delivery', delivery: { acceptedMinor: 206800, notAcceptedUnits: 144, reason: 'DAMAGED' } });
     const mine = (await sell.get(`/sell-more/orders/${order.id}`)).body;
     expect(mine.commission.amountMinor).toBe(20680);
     expect(mine.actions).toContain('RETURNS');
-    expect((await sell.post(`/sell-more/orders/${order.id}/returns`, { version: mine.version, returnedUnits: 100, notReturned: [] }).expect(422)).body.code).toBe('SELL_MORE_INVALID_QUANTITY');
+    expect((await sell.post(`/sell-more/orders/${order.id}/returns`, { version: mine.version, returnedUnits: 100, notReturned: [] }).expect(400)).body.code).toBe('SELL_MORE_INVALID_QUANTITY');
     await sell.post(`/sell-more/orders/${order.id}/returns`, { version: mine.version, returnedUnits: 120, notReturned: [{ units: 24, reason: 'COMPOST' }] }).expect(200);
     expect(await lot()).toMatchObject({ soldUnits: 2256, movedOutUnits: 24, pendingReturnUnits: 0, listedUnits: 7200 });
     expect(await t.prisma.foodOutcome.aggregate({ _sum: { units: true } })).toEqual({ _sum: { units: 2280 } });
@@ -98,7 +98,7 @@ describe('SM7 orders and delivery', () => {
     expect((await shop.post(`/sell-more/orders/${a.id}/cancel`, { version: sent.version, reason: 'Too late' }).expect(409)).body.code).toBe('SELL_MORE_WRONG_STATUS');
     await sell.post(`/sell-more/orders/${a.id}/delivered`, { version: sent.version }).expect(200);
     const b = await confirmedOrder(t, seller, buyer, listing.id, freight);
-    expect((await shop.post(`/sell-more/orders/${b.id}/cancel`, { version: b.version }).expect(422)).body.code).toBe('SELL_MORE_REASON_REQUIRED');
+    expect((await shop.post(`/sell-more/orders/${b.id}/cancel`, { version: b.version }).expect(400)).body.code).toBe('SELL_MORE_REASON_REQUIRED');
     const { body } = await shop.post(`/sell-more/orders/${b.id}/cancel`, { version: b.version, reason: 'Event was cancelled' }).expect(200);
     expect(body).toMatchObject({ status: 'CANCELLED', closedBy: 'BUYER' });
     expect((await t.prisma.sellMoreListing.findFirstOrThrow()).heldUnits).toBe(480);

@@ -14,9 +14,9 @@ Read `BASE_PROMPT.md`, then `SPEC.md`, `CONTRACT.md` and `TESTING.md`. Paths bel
 | SM3 | Inventory | SM2 | BM2 | 🔨 built, not tested |
 | SM4 | Listings | SM3 | BM3 | 🔨 built, not tested |
 | SM5 | Marketplace | SM4 | BM4, PM1 | 🔨 built, not tested |
-| SM6 | Buying: requests, offers, messages | SM5 | BM4, BM5, PM1 | ☐ |
-| SM7 | Orders and delivery | SM6 | BM6, PM1 | ☐ |
-| SM8 | Charging | SM7 | BM6, launch | ☐ |
+| SM6 | Buying: requests, offers, messages | SM5 | BM4, BM5, PM1 | 🔨 built, not tested |
+| SM7 | Orders and delivery | SM6 | BM6, PM1 | 🔨 built, not tested |
+| SM8 | Charging | SM7 | BM6, launch | 🔨 built, not tested |
 | SM9 | Recalls and leftovers | SM7 (SM8 for amounts) | BM7, PM2 | ☐ |
 | SM10 | Notifications and live updates | SM9 | BM8 | ☐ |
 | SM11 | Reports and admin | SM8, SM9 | BM8, PM3, PM4 | ☐ |

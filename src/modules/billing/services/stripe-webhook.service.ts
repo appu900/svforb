@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PaymentStatus, SubscriptionStatus } from '@prisma/client';
 import Stripe = require('stripe');
+import { SELL_MORE_INVOICE_SOURCE } from '../../payments/payment-provider.interface';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { BillingNoticeService } from './billing-notice.service';
 
@@ -298,6 +299,8 @@ export class StripeWebhookService {
   }
 
   private async onInvoicePaid(invoice: Stripe.Invoice) {
+    // Sell More fees have their own table and webhook handler (payments module).
+    if (invoice.metadata?.source === SELL_MORE_INVOICE_SOURCE) return;
     const orgId = await this.resolveOrgIdFromInvoice(invoice);
     if (!orgId || !invoice.id) return;
 
@@ -318,6 +321,8 @@ export class StripeWebhookService {
   }
 
   private async onInvoiceFailed(invoice: Stripe.Invoice) {
+    // Sell More fees have their own table and webhook handler (payments module).
+    if (invoice.metadata?.source === SELL_MORE_INVOICE_SOURCE) return;
     const orgId = await this.resolveOrgIdFromInvoice(invoice);
     if (!orgId || !invoice.id) return;
 
