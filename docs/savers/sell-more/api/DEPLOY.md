@@ -12,13 +12,13 @@ undone. Sell More needs the Savers release (`docs/savers/DEPLOYMENT.md`) to be o
 - A fresh database backup.
 
 ## 2. Order
-1. svforb with the switch off. 2. Portal with its switch off. 3. App build with `SELL_MORE_LAUNCHED = false`.
+1. svforb with `SELL_MORE_ENABLED=false`. 2. Portal with its switch off. 3. App build (`SELL_MORE_LAUNCHED` is `true` since 25 Dec 2026: every store build or production update shows it).
 4. Set-up below. 5. Switch on in staging, then production, for the pilot.
 
 ## 3. Environment
 | Where | Name | Value |
 |---|---|---|
-| svforb | `SELL_MORE_ENABLED` | `false` until step 8. Off: every Sell More route is 404 and no job runs |
+| svforb | `SELL_MORE_ENABLED` | On when unset (since 25 Dec 2026). `false`: every Sell More route is 404 and no job runs |
 | svforb | `FRONTEND_URL` | Already there. Links in emails start with it |
 | svforb | `STRIPE_PAYMENTS_WEBHOOK_SECRET` | Already there (Savers) |
 | Portal | `NEXT_PUBLIC_SELL_MORE_ENABLED` | `false` until step 8. Read when the portal is **built**, so build again to change it |
@@ -56,7 +56,7 @@ Documents and invoices are private, under `sell-more/uploads/` (waiting for the 
 4. In test mode, once: pay, decline (card `4000 0000 0000 0341`), pay after the decline, credit, and a monthly invoice.
 
 ## 8. Switching on
-1. `SELL_MORE_ENABLED=true`, restart, and look for `SELL_MORE_HEALTH` in the log within 15 minutes.
+1. Set `SELL_MORE_ENABLED=true` (or remove a `false`), restart, and look for `SELL_MORE_HEALTH` in the log within 15 minutes.
 2. Admin portal → Sell More → Fees and settings → Australia: save the 10% commission and $99 monthly fee with a start date.
    Check the values with the client first; the change is in the history with your name.
 3. Build the portal with its switch on.

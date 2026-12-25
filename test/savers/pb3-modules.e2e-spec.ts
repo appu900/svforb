@@ -229,13 +229,19 @@ describe('PB3 modules & prices over HTTP (local test DB)', () => {
       await http().get(`${base}/monthly-fee-preview`).set(auth).expect(403);
     });
 
-    it('everything is 404 while SAVERS_ENABLED is off', async () => {
+    it('everything is 404 while Savers and Sell More are both off; Sell More alone keeps the shared routes', async () => {
+      const sellMore = process.env.SELL_MORE_ENABLED;
       process.env.SAVERS_ENABLED = 'false';
       try {
+        process.env.SELL_MORE_ENABLED = 'true';
+        await http().get('/api/v1/savers/modules').set('Authorization', `Bearer ${superAdmin}`).expect(200);
+        process.env.SELL_MORE_ENABLED = 'false';
         await http().get('/api/v1/savers/modules').set('Authorization', `Bearer ${superAdmin}`).expect(404);
         await http().get(`/api/v1/admin/organisations/${orgId}/prices`).set('Authorization', `Bearer ${platformAdmin}`).expect(404);
       } finally {
         process.env.SAVERS_ENABLED = 'true';
+        if (sellMore === undefined) delete process.env.SELL_MORE_ENABLED;
+        else process.env.SELL_MORE_ENABLED = sellMore;
       }
     });
   });

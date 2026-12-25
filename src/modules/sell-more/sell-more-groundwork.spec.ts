@@ -46,6 +46,15 @@ describe('SM0 groundwork', () => {
     expect(open(new SaversEnabledGuard())).toBe(want.savers);
   });
 
+  it('Sell More is on unless it is switched off', () => {
+    delete process.env.SELL_MORE_ENABLED;
+    expect(open(new SellMoreEnabledGuard())).toBe(true);
+    for (const [value, on] of [['', true], ['true', true], [' TRUE ', true], ['false', false], ['0', false], ['off', false], ['flase', false]] as const) {
+      process.env.SELL_MORE_ENABLED = value;
+      expect([value, open(new SellMoreEnabledGuard())]).toEqual([value, on]);
+    }
+  });
+
   it('errors: every code in CONTRACT §D exists, with its status, and nothing extra', () => {
     const contract = readFileSync(resolve(__dirname, '../../../docs/savers/sell-more/CONTRACT.md'), 'utf8');
     const section = contract.slice(contract.indexOf('## D. Error codes'), contract.indexOf('## E.'));

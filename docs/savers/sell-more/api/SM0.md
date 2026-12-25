@@ -4,7 +4,7 @@
 **Unblocks:** BM0, PM0.
 
 ## What changed
-- `SELL_MORE_ENABLED` (default off). Off: every `/sell-more` and `/admin/sell-more` route is 404.
+- `SELL_MORE_ENABLED` (on when unset since 25 Dec 2026). `false`: every `/sell-more` and `/admin/sell-more` route is 404.
 - `/savers/products`, `/savers/taxonomy`, `/savers/modules` and `/admin/organisations/:orgId/{modules,prices,monthly-fee-preview}`
   open when **either** switch is on. Every other Savers route still needs `SAVERS_ENABLED`.
 - **Billing:** switching `SELL_MORE` on or off never creates a Stripe item or a charge. The fee preview still shows it.
