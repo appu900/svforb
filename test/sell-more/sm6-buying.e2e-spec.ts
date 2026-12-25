@@ -146,6 +146,7 @@ describe('SM6 buying', () => {
     const reply = (text: string) => sell.post(`/sell-more/threads/${th.id}/messages`, { text });
     expect((await reply('Mail sam@example.com')).body.code).toBe('SELL_MORE_CONTACT_IN_TEXT');
     expect((await reply('This is Fresh Valley Dairy')).body.code).toBe('SELL_MORE_CONTACT_IN_TEXT');
+    setNow(t, new Date(new Date(NOW).getTime() + 60_000));
     await reply('Yes, that works.').expect(201);
     const seen = (await shop.get(`/sell-more/threads/${th.id}`)).body;
     expect(seen).toMatchObject({ unread: 1, messages: [{ mine: true }, { mine: false, senderLabel: 'Victorian dairy manufacturer · Head office' }] });

@@ -72,7 +72,9 @@ describe('quantities (R-SM-LST-04/06, R-SM-BUY-08/09)', () => {
   it('the smallest order follows minimum, multiples and value', () => expect(smallestQuantity(listing(), listing().formats[0])).toBe(25));
   it('an offer uses its own price', () => expect(checkQuantity(listing(), F.CARTON, 30, 'AUD', 1050)).toMatchObject({ goodsMinor: 31500, askingMinor: 36000, meetsMinimum: true }));
   it('a format that can’t reach its minimum any more is unavailable', () => {
-    const l = listing({ soldUnits: 9600 - 60 });
+    // A part sale also withdraws the whole-lot price (wholeLotStatus), so nothing is left to buy.
+    const formats = listing().formats.map((x) => (x.format === F.WHOLE_LOT ? { ...x, status: SellMoreFormatStatus.PRICE_NEEDED } : x));
+    const l = listing({ soldUnits: 9600 - 60, formats });
     expect(formatViews(l)[0]).toMatchObject({ format: 'CARTON', status: 'UNAVAILABLE', availableQuantity: 0 });
     expect(available(l)).toBe(60);
     expect(cardFormat(l)).toBeNull();

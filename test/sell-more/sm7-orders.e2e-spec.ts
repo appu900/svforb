@@ -107,7 +107,7 @@ describe('SM7 orders and delivery', () => {
   it('the invoice is attached once and only the two sides can open it', async () => {
     const { listing } = await publishedListing(t, seller);
     const o = await confirmedOrder(t, seller, buyer, listing.id);
-    const doc = await t.prisma.sellMoreDocument.create({ data: { organisationId: seller.org.id, purpose: 'INVOICE', kind: 'INVOICE', status: 'READY', filename: 'INV-2207.pdf', contentType: 'application/pdf', sizeBytes: 1000, key: 'sell-more/files/a.pdf', uploadedByUserId: seller.user.id } });
+    const doc = await t.prisma.sellMoreDocument.create({ data: { organisationId: seller.org.id, purpose: 'INVOICE', kind: 'INVOICE', status: 'READY', contentType: 'application/pdf', sizeBytes: 1000, s3Key: 'sell-more/files/a.pdf', createdByUserId: seller.user.id } });
     const { body } = await sell.put(`/sell-more/orders/${o.id}/invoice`, { version: o.version, number: 'INV-2207', terms: '14-day terms', documentId: doc.publicId }).expect(200);
     expect(body).toMatchObject({ status: 'INVOICED', invoice: { number: 'INV-2207', documentId: doc.publicId } });
     await shop.get(`/sell-more/documents/${doc.publicId}/link`).expect(200);

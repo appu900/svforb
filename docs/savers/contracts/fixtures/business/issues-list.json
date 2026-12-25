@@ -2,9 +2,9 @@
   "response200": {
     "rows": [
       {
-        "id": "cmxmj2tc90003ntrffvz1ibia",
-        "orderId": "cmxmj2tay0001ntrfk1fltoc1",
-        "orderShortRef": "#7MSV",
+        "id": "cmy2swr4c0003pjuqvbjhswqy",
+        "orderId": "cmy2swr0t0001pjuqspawra4u",
+        "orderShortRef": "#C0MZ",
         "siteId": 1,
         "lines": [
           {
@@ -19,11 +19,15 @@
         ],
         "reportedAt": "2026-11-30T00:00:00.000Z",
         "proposedRefundMinor": null,
+        "proposedRefundPercent": null,
         "currency": "AUD",
         "status": "OPEN",
         "businessReply": null,
         "businessRepliedAt": null,
-        "businessAcceptedAt": null
+        "businessAcceptedAt": null,
+        "outcome": null,
+        "refundMinor": null,
+        "resolvedAt": null
       }
     ],
     "pagination": {

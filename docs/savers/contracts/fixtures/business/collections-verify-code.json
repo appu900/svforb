@@ -1,11 +1,13 @@
 {
   "response200": {
-    "orderId": "cmxmj2ctl000intrfwlblikiq",
-    "shortRef": "#YA6F",
+    "orderId": "cmy2sxo4b000i7euqlxnyyzcg",
+    "shortRef": "#3Q9F",
     "lines": [
       {
         "name": "Bakery Bag",
-        "quantity": 1
+        "quantity": 1,
+        "kind": "BAG",
+        "imageUrl": null
       }
     ],
     "paymentStatus": "PAID",

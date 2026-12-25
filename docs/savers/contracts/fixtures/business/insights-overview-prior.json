@@ -16,6 +16,9 @@
     "repeatPct": 40,
     "netEarningsMinor": 36800,
     "donatedKg": 14,
+    "collectedPct": 94,
+    "noShowOrders": 4,
+    "cancelledOrders": 1,
     "prior": {
       "salesMinor": 20000,
       "retailValueSoldMinor": 60000,
@@ -30,7 +33,10 @@
       "uniqueBuyers": 25,
       "repeatPct": 0,
       "netEarningsMinor": 15400,
-      "donatedKg": 5
+      "donatedKg": 5,
+      "collectedPct": 96,
+      "noShowOrders": 1,
+      "cancelledOrders": 0
     }
   }
 }

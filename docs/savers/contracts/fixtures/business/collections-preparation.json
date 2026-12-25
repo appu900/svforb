@@ -10,7 +10,9 @@
         "products": [
           {
             "name": "Bakery Bag",
-            "quantity": 3
+            "quantity": 3,
+            "kind": "BAG",
+            "imageUrl": null
           }
         ]
       },
@@ -21,7 +23,9 @@
         "products": [
           {
             "name": "Bread Bag",
-            "quantity": 3
+            "quantity": 3,
+            "kind": "BAG",
+            "imageUrl": null
           }
         ]
       }

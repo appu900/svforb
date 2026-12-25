@@ -2,6 +2,7 @@
 import { OrgRole, OrgType } from '@prisma/client';
 import * as request from 'supertest';
 import { seedSavers } from '../../prisma/seed-savers';
+import { ENTERPRISE_PLAN_NAME } from '../../src/modules/enterprise/enterprise.constants';
 import { MarketSettingsService } from '../../src/modules/marketplace-core/markets/market-settings.service';
 import { weeksOf } from '../../src/modules/savers/insights/weeks';
 import { createOrganisation, createPlatformAdmin, createSite, createUser, truncateSavers, truncateTables } from '../utils/db';
@@ -23,7 +24,11 @@ describe('SG1 open Savers items', () => {
     process.env.SAVERS_ENABLED = 'true';
     t = await createSaversApp(NOW);
   });
-  afterAll(() => t.close());
+  afterAll(async () => {
+    // Markets are never truncated, and other specs count them.
+    await t.prisma.market.deleteMany({ where: { code: 'SG' } });
+    await t.close();
+  });
   beforeEach(async () => {
     await truncateSavers(t.prisma);
     await truncateTables(t.prisma, ['audit_logs', 'org_subscriptions', 'site_accesses', 'users', 'organisations', 'sites']);
@@ -70,6 +75,10 @@ describe('SG1 open Savers items', () => {
 
   it('D06/D07: one line per price, and the lines add up to the sites’ total', async () => {
     await t.prisma.orgModule.createMany({ data: (['MFC', 'CONNECT', 'SELL_MORE'] as const).map((module) => ({ organisationId: orgId, module, enabled: true })), skipDuplicates: true });
+    // Make Food Count and Connect come with the plan.
+    const plan = await t.prisma.subscriptionPlan.upsert({ where: { name: ENTERPRISE_PLAN_NAME }, create: { name: ENTERPRISE_PLAN_NAME, displayName: 'Enterprise', module: 'COMPLETE', scope: 'MULTI' }, update: { module: 'COMPLETE' } });
+    await t.prisma.orgSubscription.create({ data: { organisationId: orgId, planId: plan.id, status: 'ACTIVE' } });
+    await t.prisma.modulePrice.create({ data: { organisationId: orgId, priceKey: 'MFC_CONNECT', amountMinor: 14700, effectiveFrom: new Date('2026-01-01T00:00:00Z'), reason: 'contract' } });
     const view = (await get(`/admin/organisations/${orgId}/modules`, admin).expect(200)).body;
     expect(view.feeLines).toEqual([expect.objectContaining({ priceKey: 'MFC_CONNECT', sites: 2 })]);
     expect(view.sitesTotalMinor).toBe(view.feeLines[0].amountMinor * 2);

@@ -182,21 +182,22 @@ export class SellMoreAdminSettingsService {
     ]);
     const orgIds = [...new Set([...fees, ...terms].map((r) => r.organisationId))];
     const orgs = await this.prisma.organisation.findMany({ where: { id: { in: orgIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-    const rows = [];
-    for (const org of orgs) {
+    const view = async (org: { id: number; name: string }) => {
       const dates = [...fees, ...terms].filter((r) => r.organisationId === org.id).map((r) => r.effectiveFrom.getTime());
       const nextChange = dates.filter((d) => d > now.getTime()).sort((a, b) => a - b)[0];
       const resolved = await this.settings.terms(org.id, await this.settings.marketCodeFor(org.id), now);
       const latest = [...fees, ...terms].filter((r) => r.organisationId === org.id).at(-1);
-      rows.push({
+      return {
         organisationId: org.id,
         name: org.name,
         terms: resolved?.terms ?? null,
         since: dates.filter((d) => d <= now.getTime()).length ? new Date(Math.max(...dates.filter((d) => d <= now.getTime()))).toISOString() : null,
         nextChangeAt: nextChange === undefined ? null : new Date(nextChange).toISOString(),
         reason: latest?.reason ?? null,
-      });
-    }
+      };
+    };
+    const rows: Awaited<ReturnType<typeof view>>[] = [];
+    for (const org of orgs) rows.push(await view(org));
     return { rows };
   }
 

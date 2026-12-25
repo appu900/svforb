@@ -86,7 +86,8 @@ describe('SM10 notifications and live updates', () => {
     const order = await buy(listing.id);
     await sell.post(`/sell-more/orders/${order.id}/confirm`, { version: order.version }).expect(200);
     await sendNotices(t);
-    expect(sent.push.map((p) => p.type)).toEqual(['SELL_MORE_ORDER_REQUESTED']);
+    // The seller also hears that the whole lot needs a new price; the buyer switched “Orders confirmed” off.
+    expect(sent.push.map((p) => p.type)).toEqual(['SELL_MORE_ORDER_REQUESTED', 'SELL_MORE_WHOLE_LOT_PRICE_NEEDED']);
     // A colleague without any Sell More permission sees only the Savers types.
     const other = await colleague(buyer);
     expect((await api(t, other.token).get('/savers/notification-preferences').expect(200)).body.sellMore).toBeUndefined();

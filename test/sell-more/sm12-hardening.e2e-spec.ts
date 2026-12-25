@@ -41,7 +41,15 @@ describe('SM12 hardening', () => {
     const [method, pattern] = route.split(' ');
     const path = pattern.replace(/:(\w+)/g, (_, key: string) => ids[key] ?? (key === 'code' ? 'AU' : key === 'id' ? 'nothing-here' : '999999'));
     // Lists that need a side or a site get one, so the answer is about permission and not about a missing field.
-    const url = method === 'GET' ? `${path}?role=SELLER&siteId=${buyer.site.id}` : path;
+    const list = pattern.replace('/sell-more/', '');
+    const query = ['orders', 'offers', 'threads'].includes(list)
+      ? `?role=SELLER&siteId=${buyer.site.id}`
+      : list === 'recalls'
+        ? '?role=SELLER'
+        : /^(home|market(\/:id)?|inventory|lots|listings|reports\/.+)$/.test(list)
+          ? `?siteId=${buyer.site.id}`
+          : '';
+    const url = method === 'GET' ? path + query : path;
     const m = method.toLowerCase() as Method;
     return m === 'get' || m === 'delete' ? who[m](url) : who[m](path, {});
   };

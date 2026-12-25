@@ -352,7 +352,7 @@ export class AdminOrdersService {
   private withOrder(tx: Prisma.TransactionClient, id: number) {
     return tx.supportIssue.findUniqueOrThrow({
       where: { id },
-      include: { order: { select: { publicId: true, reference: true, currency: true, lines: { select: { name: true, quantity: true }, orderBy: { id: 'asc' } } } } },
+      include: { order: { select: { publicId: true, reference: true, currency: true, grossMinor: true, lines: { select: { name: true, quantity: true }, orderBy: { id: 'asc' } } } } },
     });
   }
 

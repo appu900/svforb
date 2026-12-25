@@ -136,6 +136,7 @@ describe('SM11 reports and admin', () => {
     // Published and sold out, as the seller would.
     await t.prisma.sellMoreListing.update({ where: { publicId: again.id }, data: { status: 'SOLD_OUT', publishedAt: NOW, soldUnits: 480 } });
     expect((await t.prisma.sellMoreListing.findUniqueOrThrow({ where: { publicId: again.id } })).rootListingId).toBe(l.id);
+    setNow(t, new Date(new Date(NOW).getTime() + 60_000)); // published before “now”
     expect((await sell.get(`/sell-more/reports/overview?${DECEMBER}`)).body.sellThroughPercent).toBe(100);
   });
 
@@ -197,7 +198,7 @@ describe('SM11 reports and admin', () => {
     const detail = (await admin.get(`/admin/sell-more/orders/${disputed.id}`).expect(200)).body;
     expect(detail).toMatchObject({ sellerName: 'Fresh Valley Dairy', buyerName: cafe.org.name, delivery: { reason: 'DAMAGED' }, actions: [] });
     expect(detail.timeline.map((e: { title: string }) => e.title)).toEqual(expect.arrayContaining(['Order placed', 'Seller confirmed', 'Delivery confirmed']));
-    expect(detail.charges).toHaveLength(1);
+    expect(detail.charges.map((c: { kind: string }) => c.kind)).toEqual(detail.id === first.orderId ? ['COMMISSION', 'CREDIT'] : ['COMMISSION']);
 
     await confirmedOrder(t, seller, buyer, listing.id);
     setNow(t, '2027-01-05T00:00:00Z');
@@ -212,7 +213,7 @@ describe('SM11 reports and admin', () => {
     expect(removed).toMatchObject({ status: 'REMOVED', actions: [] });
     await admin.post(`/admin/sell-more/listings/${listing.id}/remove`, { reason: 'Again' }).expect(409);
     expect((await shop.get(`/sell-more/orders/${order.id}`)).body.status).toBe('DECLINED');
-    await shop.get(`/sell-more/market/${listing.id}?siteId=${buyer.site.id}`).expect(404);
+    expect((await shop.get(`/sell-more/market/${listing.id}?siteId=${buyer.site.id}`).expect(409)).body.code).toBe('SELL_MORE_NOT_AVAILABLE');
     expect((await t.prisma.sellMoreListing.findUniqueOrThrow({ where: { publicId: listing.id } })).heldUnits).toBe(0);
     expect(await t.prisma.sellMoreNotice.count({ where: { type: 'SELL_MORE_LISTING_ENDED', organisationId: seller.org.id } })).toBe(1);
     expect((await admin.get('/admin/sell-more/listings?q=yoghurt').expect(200)).body.rows).toHaveLength(1);

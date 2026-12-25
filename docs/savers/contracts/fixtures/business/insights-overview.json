@@ -15,6 +15,9 @@
     "uniqueBuyers": 60,
     "repeatPct": 40,
     "netEarningsMinor": 36800,
-    "donatedKg": 14
+    "donatedKg": 14,
+    "collectedPct": 94,
+    "noShowOrders": 4,
+    "cancelledOrders": 1
   }
 }

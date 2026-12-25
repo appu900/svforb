@@ -15,8 +15,8 @@ import { SellMoreMarket, SellMoreSettingsService } from '../settings/sell-more-s
 import { SellMoreException, sellMoreError } from '../sell-more.errors';
 import { SellMoreMemberDto, SellMoreSetupDto, SellMoreSubmitDto } from './setup.dto';
 
-type StepKey = 'BUSINESS_DETAILS' | 'BUSINESS_TYPE' | 'FOOD_REGISTRATION' | 'PAYMENT_CARD' | 'TERMS';
-interface Step {
+export type StepKey = 'BUSINESS_DETAILS' | 'BUSINESS_TYPE' | 'FOOD_REGISTRATION' | 'PAYMENT_CARD' | 'TERMS';
+export interface Step {
   key: StepKey;
   state: 'DONE' | 'TO_DO' | 'NOT_NEEDED';
   message: string | null;

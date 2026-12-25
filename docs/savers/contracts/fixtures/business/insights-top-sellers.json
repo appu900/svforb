@@ -4,6 +4,7 @@
       {
         "rank": 1,
         "name": "Daily Fresh Bag",
+        "kind": "BAG",
         "sold": 24,
         "salesMinor": 19200,
         "soldPct": 96
@@ -11,6 +12,7 @@
       {
         "rank": 2,
         "name": "Bakery Bag",
+        "kind": "BAG",
         "sold": 16,
         "salesMinor": 12800,
         "soldPct": 80

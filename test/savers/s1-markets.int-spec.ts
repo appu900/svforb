@@ -60,7 +60,7 @@ describe('S1 markets, settings, fees, verification (local test DB)', () => {
       await seedSavers(prisma);
       expect(await prisma.market.count()).toBe(3);
       expect(await prisma.marketSettingVersion.count()).toBe(1);
-      expect(await prisma.feeSchedule.count()).toBe(3);
+      expect(await prisma.feeSchedule.count()).toBe(4);
     });
 
     it('AU LIVE with SPEC §3 values; NZ DRAFT; UK NOT_SET_UP', async () => {
@@ -88,7 +88,7 @@ describe('S1 markets, settings, fees, verification (local test DB)', () => {
       expect(savers).toMatchObject({ feeType: FeeType.COMMISSION, calc: FeeCalc.FLAT_BPS, rateBps: 2000 });
       expect(savers?.effectiveFrom).toEqual(SAVERS_SEED_EFFECTIVE_FROM);
       const sellMore = rows.filter((r) => r.module === ModuleKey.SELL_MORE);
-      expect(sellMore).toHaveLength(2);
+      expect(sellMore).toHaveLength(3);
       expect(sellMore.every((r) => r.effectiveFrom === null)).toBe(true);
     });
 

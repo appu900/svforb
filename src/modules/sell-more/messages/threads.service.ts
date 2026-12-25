@@ -52,12 +52,13 @@ export class SellMoreThreadsService {
     const p = pageOf(q);
     const [total, rows] = await Promise.all([this.prisma.sellMoreThread.count({ where }), this.prisma.sellMoreThread.findMany({ where, include: INCLUDE, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: p.skip, take: p.take })]);
     const names = await this.parties.load(rows.map((t) => (seller ? t.buyerOrganisationId : t.sellerOrganisationId)));
-    const views = [];
-    for (const t of rows) {
+    const view = async (t: ThreadRow) => {
       const [last] = await this.prisma.sellMoreMessage.findMany({ where: { threadId: t.id }, orderBy: { id: 'desc' }, take: 1 });
       const other = await this.other(t, q.role, names.get(seller ? t.buyerOrganisationId : t.sellerOrganisationId));
-      views.push({ ...(await this.head(caller, t, q.role, other)), lastMessage: last ? (await this.messages(caller, t, q.role, other, [last]))[0] : null, messages: [] });
-    }
+      return { ...(await this.head(caller, t, q.role, other)), lastMessage: last ? (await this.messages(caller, t, q.role, other, [last]))[0] : null, messages: [] };
+    };
+    const views: Awaited<ReturnType<typeof view>>[] = [];
+    for (const t of rows) views.push(await view(t));
     return paged(views, total, p);
   }
 

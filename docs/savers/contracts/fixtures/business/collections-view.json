@@ -8,24 +8,28 @@
         "windowEnd": "2026-11-30T06:00:00.000Z",
         "orders": [
           {
-            "orderId": "cmxmj2cjb0002ntrftz5avsg3",
-            "shortRef": "#SSAT",
+            "orderId": "cmy2sxmqw00027euq3kqmmkg9",
+            "shortRef": "#E0N3",
             "lines": [
               {
                 "name": "Bakery Bag",
-                "quantity": 2
+                "quantity": 2,
+                "kind": "BAG",
+                "imageUrl": null
               }
             ],
             "paymentStatus": "PAID",
             "giftOrNominee": false
           },
           {
-            "orderId": "cmxmj2ckj0004ntrfvvvl48a6",
-            "shortRef": "#SCQ8",
+            "orderId": "cmy2sxmsv00047euq17lylcvq",
+            "shortRef": "#2Q58",
             "lines": [
               {
                 "name": "Bakery Bag",
-                "quantity": 1
+                "quantity": 1,
+                "kind": "BAG",
+                "imageUrl": null
               }
             ],
             "paymentStatus": "PAID",
@@ -38,12 +42,14 @@
         "windowEnd": "2026-11-30T07:00:00.000Z",
         "orders": [
           {
-            "orderId": "cmxmj2cla0006ntrfhiyt06k6",
-            "shortRef": "#8A6B",
+            "orderId": "cmy2sxmtv00067euq4bymjenr",
+            "shortRef": "#VP5V",
             "lines": [
               {
                 "name": "Bread Bag",
-                "quantity": 3
+                "quantity": 3,
+                "kind": "BAG",
+                "imageUrl": null
               }
             ],
             "paymentStatus": "PAID",

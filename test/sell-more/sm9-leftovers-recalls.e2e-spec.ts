@@ -205,7 +205,7 @@ describe('SM9 leftovers and recalls', () => {
     await approve(t, stranger);
     const body = { productId: product.publicId, batchNumber: 'L2391', reason: 'Glass', instructions: 'Do not use it.', contact: CONTACT, legalConfirmed: true };
     await api(t, stranger.token).post('/sell-more/recalls', body).expect(404);
-    await sell.post('/sell-more/recalls/preview', { ...body, batchNumber: 'X1' }).expect(404);
+    await sell.post('/sell-more/recalls/preview', { productId: product.publicId, batchNumber: 'X1' }).expect(404);
     const recall = (await sell.post('/sell-more/recalls', body).expect(201)).body;
     await shop.get(`/sell-more/recalls/${recall.id}`).expect(404);
     await shop.post(`/sell-more/recalls/${recall.id}/acknowledge`).expect(404);

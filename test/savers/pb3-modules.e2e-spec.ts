@@ -154,7 +154,7 @@ describe('PB3 modules & prices over HTTP (local test DB)', () => {
         .send({ org: { SELL_MORE: true } })
         .expect(200);
       expect(res.body.monthlyFeeMinor).toBe(98100);
-      expect(res.body.sellMore).toEqual({ enabled: true, monthlyFeeMinor: 9900 });
+      expect(res.body.sellMore).toMatchObject({ enabled: true, monthlyFeeMinor: 9900 });
 
       const audit = await t.prisma.auditLog.findFirstOrThrow({ where: { organisationId: orgId, area: AuditArea.MODULES } });
       expect(audit).toMatchObject({

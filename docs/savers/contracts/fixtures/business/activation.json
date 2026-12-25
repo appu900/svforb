@@ -11,7 +11,12 @@
     },
     "example": {
       "saleMinor": 1000,
-      "businessGetsMinor": 760
+      "feeMinor": 50,
+      "netMinor": 950,
+      "businessGetsMinor": 760,
+      "savefulShareMinor": 190,
+      "donationMinor": 19,
+      "savefulKeepsMinor": 171
     },
     "steps": {
       "businessDetails": {
@@ -47,7 +52,12 @@
     },
     "example": {
       "saleMinor": 1000,
-      "businessGetsMinor": 760
+      "feeMinor": 50,
+      "netMinor": 950,
+      "businessGetsMinor": 760,
+      "savefulShareMinor": 190,
+      "donationMinor": 19,
+      "savefulKeepsMinor": 171
     },
     "steps": {
       "businessDetails": {

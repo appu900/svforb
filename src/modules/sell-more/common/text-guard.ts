@@ -19,6 +19,7 @@ export function hasContactDetails(text: string): boolean {
 
 /** Trimmed text, or null when empty. Refuses contact details unless `allowContact` (after an order is confirmed). */
 export function cleanText(value: string | null | undefined, options: { allowContact?: boolean } = {}): string | null {
+  // eslint-disable-next-line no-control-regex -- control characters are what this removes
   const text = (value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
   if (!text) return null;
   if (!options.allowContact && hasContactDetails(text)) throw sellMoreError('CONTACT_IN_TEXT');

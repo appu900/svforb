@@ -12,10 +12,11 @@
     "donationRecipientName": "Thankful for Farmers",
     "rows": [
       {
-        "orderId": "cmxmj2mm100bzntrf9l32z9iq",
+        "orderId": "cmy2swtmk00bzrtuqtdksxtvg",
         "shortRef": "#0208",
         "reference": "SV-000208",
         "siteName": "Melbourne",
+        "siteTimezone": "Australia/Melbourne",
         "date": "2026-11-20T04:30:00.000Z",
         "lines": [
           {
@@ -26,16 +27,18 @@
         "grossMinor": 1200,
         "feeMinor": 0,
         "commissionMinor": 0,
+        "commissionBps": 2000,
         "adjustmentsMinor": -1200,
         "netMinor": 0,
         "status": "ADJUSTED",
         "payoutRef": null
       },
       {
-        "orderId": "cmxmj2mlv00bxntrfrzxtys76",
+        "orderId": "cmy2swtma00bxrtuqc8o2q1ur",
         "shortRef": "#0207",
         "reference": "SV-000207",
         "siteName": "Melbourne",
+        "siteTimezone": "Australia/Melbourne",
         "date": "2026-11-20T04:30:00.000Z",
         "lines": [
           {
@@ -46,16 +49,18 @@
         "grossMinor": 1200,
         "feeMinor": 50,
         "commissionMinor": 0,
+        "commissionBps": 2000,
         "adjustmentsMinor": -1200,
         "netMinor": -50,
         "status": "REFUNDED",
         "payoutRef": null
       },
       {
-        "orderId": "cmxmj2mlr00bvntrfbidqmjq5",
+        "orderId": "cmy2swtm600bvrtuqy9wu8k3w",
         "shortRef": "#0206",
         "reference": "SV-000206",
         "siteName": "Melbourne",
+        "siteTimezone": "Australia/Melbourne",
         "date": "2026-11-20T04:30:00.000Z",
         "lines": [
           {
@@ -66,16 +71,18 @@
         "grossMinor": 1200,
         "feeMinor": 50,
         "commissionMinor": 110,
+        "commissionBps": 2000,
         "adjustmentsMinor": -600,
         "netMinor": 440,
         "status": "PARTIALLY_REFUNDED",
         "payoutRef": null
       },
       {
-        "orderId": "cmxmj2mlo00btntrf4acosju6",
+        "orderId": "cmy2swtm200btrtuqv6t2x78a",
         "shortRef": "#0205",
         "reference": "SV-000205",
         "siteName": "Melbourne",
+        "siteTimezone": "Australia/Melbourne",
         "date": "2026-11-20T04:30:00.000Z",
         "lines": [
           {
@@ -86,16 +93,18 @@
         "grossMinor": 1200,
         "feeMinor": 50,
         "commissionMinor": 230,
+        "commissionBps": 2000,
         "adjustmentsMinor": 0,
         "netMinor": 920,
         "status": "FAILED",
         "payoutRef": null
       },
       {
-        "orderId": "cmxmj2mll00brntrfxjgf39ba",
+        "orderId": "cmy2swtly00brrtuqjyly5wgi",
         "shortRef": "#0204",
         "reference": "SV-000204",
         "siteName": "Melbourne",
+        "siteTimezone": "Australia/Melbourne",
         "date": "2026-11-20T04:30:00.000Z",
         "lines": [
           {
@@ -106,16 +115,18 @@
         "grossMinor": 1200,
         "feeMinor": 50,
         "commissionMinor": 230,
+        "commissionBps": 2000,
         "adjustmentsMinor": 0,
         "netMinor": 920,
         "status": "PAID",
         "payoutRef": "po_1"
       },
       {
-        "orderId": "cmxmj2mlg00bpntrf2oxxbtrk",
+        "orderId": "cmy2swtlr00bprtuql44h3mkv",
         "shortRef": "#0203",
         "reference": "SV-000203",
         "siteName": "Melbourne",
+        "siteTimezone": "Australia/Melbourne",
         "date": "2026-11-20T04:30:00.000Z",
         "lines": [
           {
@@ -126,6 +137,7 @@
         "grossMinor": 1200,
         "feeMinor": 50,
         "commissionMinor": 230,
+        "commissionBps": 2000,
         "adjustmentsMinor": 0,
         "netMinor": 920,
         "status": "PROCESSING",
