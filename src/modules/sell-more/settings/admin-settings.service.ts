@@ -63,6 +63,9 @@ const ruleData = (r: FeeRule) => ({
   ...(r.tiers ? { tiers: r.tiers as unknown as Prisma.InputJsonValue } : {}),
 });
 
+/** The first values came with the installation, with a note for developers instead of a person's reason. */
+const shownReason = (reason: string): string => (reason.startsWith('seed:') ? 'Launch values' : reason);
+
 /**
  * D09 fees and settings. Every change is a new dated row, from tomorrow (market time) at the earliest, with a reason;
  * nothing is updated, so existing orders keep their terms (R-SM-FEE-13).
@@ -151,7 +154,7 @@ export class SellMoreAdminSettingsService {
         effectiveFrom: v.effectiveFrom.toISOString(),
         changedAt: v.createdAt.toISOString(),
         changedBy: v.changedByUserId === null ? null : { userId: v.changedByUserId, name: names.get(v.changedByUserId) ?? `User ${v.changedByUserId}` },
-        reason: v.reason,
+        reason: shownReason(v.reason),
         changes,
       };
     });
@@ -193,7 +196,7 @@ export class SellMoreAdminSettingsService {
         terms: resolved?.terms ?? null,
         since: dates.filter((d) => d <= now.getTime()).length ? new Date(Math.max(...dates.filter((d) => d <= now.getTime()))).toISOString() : null,
         nextChangeAt: nextChange === undefined ? null : new Date(nextChange).toISOString(),
-        reason: latest?.reason ?? null,
+        reason: latest ? shownReason(latest.reason) : null,
       };
     };
     const rows: Awaited<ReturnType<typeof view>>[] = [];
