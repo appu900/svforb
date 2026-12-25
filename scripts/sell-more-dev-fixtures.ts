@@ -6,7 +6,7 @@
  * Dates count from today: run it again when the listings have ended. Pushes and emails are only recorded, never sent.
  */
 import '../test/setup-env';
-import { ModuleKey, OrgRole, OrgType, SellMoreBusinessType, SiteRole } from '@prisma/client';
+import { BillingCycle, BillingModule, ModuleKey, OrgRole, OrgType, PlanScope, SellMoreBusinessType, SiteRole, SubscriptionStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { SaversTestApp } from '../test/savers/utils/savers-app';
 import { TERMS, TestBusiness, adminToken, api, approve, buyBody, confirmedOrder, createSellMoreApp, finishedOrder, offerBody, publishedListing, resetSellMore, runJob, sendNotices, setNow, tokenFor, yoghurt } from '../test/sell-more/utils/sell-more-app';
@@ -14,6 +14,8 @@ import { createSite, createUser, truncateTables } from '../test/utils/db';
 
 const PASSWORD = 'SellMore!2026';
 const DOMAIN = 'sellmore.test';
+/** The account of `prisma/dev-fixtures.ts`, with its usual password: approved to sell and to buy, on an active plan. */
+const DEV = { email: 'au@dev.local', password: 'Test1234!' };
 const TZ = 'Australia/Melbourne';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -26,6 +28,7 @@ const BUSINESSES = {
   grower: { name: 'Goulburn Orchards', type: OrgType.FARMER_PRODUCER, site: 'Shepparton', address: '1 Orchard Lane, Shepparton VIC 3630', postcode: '3630', lat: -36.3805, lng: 145.3987 },
   pending: { name: 'Bayside Bakers', type: OrgType.BUSINESS_SINGLE, site: 'Brighton', address: '9 Church Street, Brighton VIC 3186', postcode: '3186', lat: -37.9134, lng: 144.9947 },
   suspended: { name: 'Closed Gate Foods', type: OrgType.BUSINESS_SINGLE, site: 'Altona', address: '3 Port Road, Altona VIC 3018', postcode: '3018', lat: -37.8676, lng: 144.8306 },
+  cafe: { name: 'AU Test Cafe', type: OrgType.BUSINESS_SINGLE, site: 'South Melbourne', address: '35 Market Street, South Melbourne VIC 3205', postcode: '3205', lat: -37.8315, lng: 144.9603 },
 } as const;
 type Key = keyof typeof BUSINESSES;
 
@@ -61,6 +64,10 @@ async function createBusiness(t: SaversTestApp, key: Key, passwordHash: string):
   };
   const user = await person('owner');
   await person('staff');
+  if (key === 'cafe') {
+    user.email = DEV.email;
+    await t.prisma.user.update({ where: { id: user.id }, data: { firstName: 'Dev', lastName: 'User', email: DEV.email, passwordHash: await bcrypt.hash(DEV.password, 10) } });
+  }
   return { org, site, user, token: tokenFor(t, user, org, site) };
 }
 
@@ -81,6 +88,10 @@ async function seed(t: SaversTestApp): Promise<void> {
   await approve(t, b.northside, { seller: false, type: SellMoreBusinessType.DISTRIBUTOR });
   await approve(t, b.grower, { type: SellMoreBusinessType.GROWER });
   await approve(t, b.suspended);
+  await approve(t, b.cafe, { type: SellMoreBusinessType.FOOD_SERVICE });
+  const plan = { displayName: 'Complete Solution', module: BillingModule.COMPLETE, scope: PlanScope.SINGLE };
+  const { id: planId } = await t.prisma.subscriptionPlan.upsert({ where: { name: 'COMPLETE_SINGLE' }, create: { name: 'COMPLETE_SINGLE', ...plan }, update: {} });
+  await t.prisma.orgSubscription.create({ data: { organisationId: b.cafe.org.id, planId, status: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.ANNUAL, currentPeriodStart: at(-30), currentPeriodEnd: at(335), quantity: 1 } });
   const approvedAt = at(-70);
   await t.prisma.sellMoreProfile.updateMany({ data: { termsAcceptedAt: approvedAt, submittedAt: approvedAt, reviewedAt: approvedAt } });
   await t.prisma.sellMoreProfile.updateMany({ where: { sellerApprovedAt: { not: null } }, data: { sellerApprovedAt: approvedAt } });
@@ -88,7 +99,7 @@ async function seed(t: SaversTestApp): Promise<void> {
   // Nothing may be edited by staff until somebody lets them; at the dairy Alex can sell.
   await t.prisma.orgMemeberShip.updateMany({ where: { organisationId: b.dairy.org.id, orgRole: OrgRole.ORG_MEMBER }, data: { canSell: true } });
 
-  const { dairy, greenleaf, harbour, northside, grower } = b;
+  const { dairy, greenleaf, harbour, northside, grower, cafe } = b;
   const greek = await yoghurt(t, dairy);
   const natural = await yoghurt(t, dairy, { name: 'Natural Yoghurt 500 g', description: 'Natural yoghurt.', sku: 'FVD-NY500', netWeightKg: '0.500' });
   const cream = await yoghurt(t, dairy, { name: 'Thickened Cream 600 ml', description: 'Thickened cream.', sku: 'FVD-TC600', netWeightKg: '0.600' });
@@ -152,6 +163,21 @@ async function seed(t: SaversTestApp): Promise<void> {
   await api(t, dairy.token).post('/sell-more/listings', { lotId: lot.id, quantity: { format: 'PALLET', amount: 3 } }).expect(201);
   await api(t, dairy.token).post('/sell-more/lots', { ...spare, productId: cream.publicId, batchNumber: 'L2411' }).expect(201);
 
+  // ─── au@dev.local: something to do as a seller and as a buyer ────────────
+  setNow(t, at(-2));
+  const coffee = await yoghurt(t, cafe, { name: 'Cold Brew Coffee 1 L', description: 'Ready to drink cold brew.', categoryKey: 'DRINKS', allergens: [], sku: 'ATC-CB1000' });
+  const bread = await yoghurt(t, cafe, { name: 'Banana Bread 900 g', description: 'Whole loaves, individually wrapped.', categoryKey: 'BAKERY', storage: 'AMBIENT', storageNotes: null, allergens: ['GLUTEN', 'EGG', 'MILK'], sku: 'ATC-BB900', netWeightKg: '0.900' });
+  const brew = (await publishedListing(t, cafe, { availableFrom: date(-2), availableUntil: date(25), hideSellerName: false }, { batchNumber: 'CB-101', ...stillGood }, coffee)).listing;
+  // Bought from the dairy and collected: waits for "Confirm delivery".
+  const bought = await confirmedOrder(t, dairy, cafe, l2391.id);
+  await api(t, dairy.token).post(`/sell-more/orders/${bought.id}/collected`, { version: bought.version }).expect(200);
+  setNow(t, at(0, -5));
+  await api(t, greenleaf.token).post(`/sell-more/market/${brew.id}/buy`, buyBody(greenleaf)).expect(201);
+  await api(t, northside.token).post(`/sell-more/market/${brew.id}/question`, { siteId: northside.site.id, text: 'Is the coffee kept chilled the whole time?' }).expect(201);
+  await api(t, harbour.token).post(`/sell-more/market/${brew.id}/offers`, offerBody(harbour, { format: 'PALLET', quantity: 5, priceMinor: 38000 })).expect(201);
+  // In stock and not listed yet: to try "List Stock".
+  await api(t, cafe.token).post('/sell-more/lots', { ...spare, siteId: cafe.site.id, productId: bread.publicId, batchNumber: 'BB-207' }).expect(201);
+
   // ─── Businesses for the admin's queue ────────────────────────────────────
   const baker = api(t, b.pending.token);
   await baker.put('/sell-more/setup', { roles: { seller: true, buyer: true }, businessType: 'MANUFACTURER', contactName: 'Sam Nguyen', contactPhone: '03 9555 0142', contactEmail: `pending@${DOMAIN}`, abn: '51 824 753 556', foodRegistrations: [{ state: 'VIC', number: 'BAY-204' }] }).expect(200);
@@ -173,6 +199,7 @@ async function main(): Promise<void> {
     await t.close();
   }
   console.log(`sell-more:dev-fixtures: ready. Log in as <key>-owner@${DOMAIN} or <key>-staff@${DOMAIN}, or admin@${DOMAIN}; password ${PASSWORD}`);
+  console.log(`Or as ${DEV.email} (AU Test Cafe, sells and buys) with the password of prisma/dev-fixtures.ts`);
   console.log(`Keys: ${Object.keys(BUSINESSES).join(', ')}`);
 }
 
