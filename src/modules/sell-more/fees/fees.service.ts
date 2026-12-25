@@ -176,10 +176,12 @@ export class SellMoreFeesService {
     const c = await this.claim(publicId, (x) => x.kind !== K.CREDIT && x.providerInvoiceId !== null && x.status !== C.WAIVED, 'Only an invoiced fee can be credited.');
     try {
       const left = c.amountMinor - c.creditedMinor;
-      const amountMinor = dto.amountMinor ?? left;
-      if (left < 1 || amountMinor > left) throw sellMoreError('INVALID_PRICE', 'You can’t credit more than was charged.', { leftMinor: left });
+      const asked = dto.amountMinor ?? left;
+      if (left < 1 || asked > left) throw sellMoreError('INVALID_PRICE', 'You can’t credit more than was charged.', { leftMinor: left });
       const key = `credit:${c.id}:${c.creditedMinor}`;
-      const note = await this.provider.creditServiceInvoice({ invoiceId: c.providerInvoiceId ?? '', amountMinor, tax: await this.charges.tax(c), description: `Credit: ${c.description}`, idempotencyKey: `sell-more:${key}:${amountMinor}` });
+      const note = await this.provider.creditServiceInvoice({ invoiceId: c.providerInvoiceId ?? '', amountMinor: asked, tax: await this.charges.tax(c), description: `Credit: ${c.description}`, idempotencyKey: `sell-more:${key}` });
+      // Normally what was asked. If an earlier try reached Stripe but not our database, that one is recorded now.
+      const { amountMinor } = note;
       const now = this.clock.now();
       await this.tx.run(async (tx) => {
         await tx.sellMoreCharge.create({
@@ -209,6 +211,7 @@ export class SellMoreFeesService {
       });
       // Credited in full before it was paid: Stripe closes the invoice.
       if (c.status !== C.PAID && c.providerInvoiceId) await this.charges.syncInvoice(c.providerInvoiceId);
+      if (amountMinor !== asked) throw sellMoreError('WRONG_STATUS', 'An earlier credit for this fee had already gone through and is now shown here. Check the amount before you give another one.', { creditedMinor: amountMinor });
     } finally {
       await this.unlock(c.id);
     }

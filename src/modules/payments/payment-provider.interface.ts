@@ -265,8 +265,11 @@ export interface PaymentProvider {
   getServiceInvoice(invoiceId: string): Promise<ServiceInvoiceInfo>;
   /** Cancels an invoice that has not been paid. */
   voidServiceInvoice(invoiceId: string): Promise<void>;
-  /** Credit note for part of an invoice, tax on top; a paid invoice is refunded. Returns the tax that was credited. */
-  creditServiceInvoice(input: { invoiceId: string; amountMinor: number; tax: ServiceInvoiceInput['tax']; description: string; idempotencyKey: string }): Promise<{ id: string; taxMinor: number }>;
+  /**
+   * Credit note for part of an invoice, tax on top; a paid invoice is refunded. One note per `idempotencyKey`, however long
+   * ago: returns what was really credited, which is the earlier amount when that note already exists.
+   */
+  creditServiceInvoice(input: { invoiceId: string; amountMinor: number; tax: ServiceInvoiceInput['tax']; description: string; idempotencyKey: string }): Promise<{ id: string; amountMinor: number; taxMinor: number }>;
   /** S9c: the platform's balance transactions created in [from, to), oldest first. */
   listBalanceTransactions(from: Date, to: Date): Promise<BalanceTxnInfo[]>;
 }

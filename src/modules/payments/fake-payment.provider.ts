@@ -56,7 +56,7 @@ export class FakePaymentProvider implements PaymentProvider {
   private readonly savedMethodChargesByKey = new Map<string, string>();
   savedMethodOutcome: 'succeeded' | 'processing' | 'declined' = 'succeeded';
   /** Sell More fee invoices; `serviceInvoiceOutcome` decides the next payment. */
-  readonly serviceInvoices = new Map<string, ServiceInvoiceInfo & { input: ServiceInvoiceInput; payments: number; creditedMinor: number }>();
+  readonly serviceInvoices = new Map<string, ServiceInvoiceInfo & { input: ServiceInvoiceInput; payments: number; creditedMinor: number; notes: Map<string, { id: string; amountMinor: number; taxMinor: number }> }>();
   private readonly serviceInvoiceKeys = new Set<string>();
   serviceInvoiceOutcome: 'succeeded' | 'processing' | 'declined' = 'succeeded';
   failInvoices = false;
@@ -280,7 +280,7 @@ export class FakePaymentProvider implements PaymentProvider {
     const id = `in_fake_${++this.seq}`;
     const amountMinor = input.lines.reduce((n, l) => n + l.amountMinor, 0);
     const taxMinor = input.lines.reduce((n, l) => n + Math.round((l.amountMinor * input.tax.rateBps) / 10_000), 0);
-    this.serviceInvoices.set(id, { id, status: 'OPEN', failureReason: null, amountMinor, taxMinor, totalMinor: amountMinor + taxMinor, url: `https://invoice.fake.test/${id}`, input, payments: 0, creditedMinor: 0 });
+    this.serviceInvoices.set(id, { id, status: 'OPEN', failureReason: null, amountMinor, taxMinor, totalMinor: amountMinor + taxMinor, url: `https://invoice.fake.test/${id}`, input, payments: 0, creditedMinor: 0, notes: new Map() });
     return this.getServiceInvoice(id);
   }
 
@@ -302,7 +302,7 @@ export class FakePaymentProvider implements PaymentProvider {
   getServiceInvoice(invoiceId: string): Promise<ServiceInvoiceInfo> {
     const i = this.serviceInvoices.get(invoiceId);
     if (!i) return Promise.reject(new NotFoundException(`No such invoice: ${invoiceId}`));
-    const { input: _input, payments: _payments, creditedMinor: _credited, ...info } = i;
+    const { input: _input, payments: _payments, creditedMinor: _credited, notes: _notes, ...info } = i;
     return Promise.resolve(info);
   }
 
@@ -312,15 +312,16 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve();
   }
 
-  creditServiceInvoice(input: { invoiceId: string; amountMinor: number; tax: ServiceInvoiceInput['tax']; idempotencyKey: string }): Promise<{ id: string; taxMinor: number }> {
+  creditServiceInvoice(input: { invoiceId: string; amountMinor: number; tax: ServiceInvoiceInput['tax']; idempotencyKey: string }): Promise<{ id: string; amountMinor: number; taxMinor: number }> {
     const i = this.serviceInvoices.get(input.invoiceId);
     if (!i) return Promise.reject(new NotFoundException(`No such invoice: ${input.invoiceId}`));
-    const taxMinor = Math.round((input.amountMinor * input.tax.rateBps) / 10_000);
-    if (!this.serviceInvoiceKeys.has(input.idempotencyKey)) {
-      this.serviceInvoiceKeys.add(input.idempotencyKey);
-      i.creditedMinor += input.amountMinor + taxMinor;
+    let note = i.notes.get(input.idempotencyKey);
+    if (!note) {
+      note = { id: `cn_fake_${input.idempotencyKey}`, amountMinor: input.amountMinor, taxMinor: Math.round((input.amountMinor * input.tax.rateBps) / 10_000) };
+      i.notes.set(input.idempotencyKey, note);
+      i.creditedMinor += note.amountMinor + note.taxMinor;
     }
-    return Promise.resolve({ id: `cn_fake_${input.idempotencyKey}`, taxMinor });
+    return Promise.resolve({ ...note });
   }
 
   getDispute(disputeId: string): Promise<DisputeInfo> {

@@ -138,6 +138,8 @@ any except DRAFT / ENDED → REMOVED (recall or Saveful admin)
   confirmed. Before that no response, push, email, message, link, file name or error may contain the seller's name, id,
   site name, address, map position, contact, SKU, batch number or document. Documents show only their type, with
   "Available after the order is confirmed".
+  The suburb is left out when the address could show more than a suburb. While hidden, the product photo must be in
+  Saveful's own storage.
 - **R-SM-MKT-05** After confirmation only that buyer sees the name, for that order. The listing stays hidden to others.
 - **R-SM-MKT-06** Saved searches: up to 20 per user, with an optional alert at most once a day per search.
 - **R-SM-MKT-07** "This saving looks wrong?": one flag per buyer organisation and listing. It goes to a Saveful admin,
@@ -148,7 +150,8 @@ any except DRAFT / ENDED → REMOVED (recall or Saveful admin)
 - **R-SM-BUY-01** Buy Now creates an order in `REQUESTED` and holds the stock. The seller has 24 hours (setting), or
   until the listing ends if sooner. No answer → `EXPIRED`, stock freed, both told.
 - **R-SM-BUY-02** The server works out the price from the listing. The buyer sends the total it saw; if different →
-  409 `SELL_MORE_PRICE_CHANGED` with the new numbers, nothing created.
+  409 `SELL_MORE_PRICE_CHANGED` with the new numbers, nothing created. For a whole lot it also sends the size it saw
+  (`expectedUnits`), for an offer too; another size now → the same code with `details.lot`.
 - **R-SM-BUY-03** An offer is a price per format unit (or for the whole lot). It holds the stock and expires after 24
   hours or at the listing's end, whichever is first.
 - **R-SM-BUY-04** Turns: the buyer opens (buyer round 1); each side may send at most 3 prices. After a side has used its
@@ -226,6 +229,8 @@ any except DRAFT / ENDED → REMOVED (recall or Saveful admin)
 - **R-SM-FEE-05** Month-end top-up = max(0, monthly fee − commission on orders completed that month). Month = the seller's
   calendar month in its time zone. Commission counts even if its charge failed, so nobody pays twice.
   One $600 sale: $60 + $39. No sales: $99. $2,400: $240, no top-up.
+  A month in which the module was off (or the business suspended) from start to end has no fee. It is closed at $0, so
+  switching on again later never bills it.
 - **R-SM-FEE-06** **[default Q3]** The monthly fee starts on the 1st after seller approval, plus any free months. It stops
   after the month in which the module is switched off. No part months. Buyers never pay.
 - **R-SM-FEE-07** One charge per order and one top-up per seller and month, guaranteed by unique database keys **and**
@@ -269,7 +274,7 @@ any except DRAFT / ENDED → REMOVED (recall or Saveful admin)
   recall. The seller sees both results.
 - **R-SM-REC-04** The alert names the seller even if its name was hidden: safety comes first. Only affected buyers see it.
 - **R-SM-REC-05** The buyer acknowledges with "I've isolated the stock". The seller and Saveful see who has not. One
-  reminder after 24 hours.
+  reminder after 24 hours. Someone limited to some sites sees the recall, but only the purchases from their sites.
 - **R-SM-REC-06** Delivered but unconfirmed orders: automatic confirmation stops and the buyer decides. Completed orders
   stay final and commission is not refunded (PDF scenario 5).
 - **R-SM-REC-07** A sent recall can't be deleted. A correction is a new message on the same recall.

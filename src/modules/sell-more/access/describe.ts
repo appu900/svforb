@@ -58,8 +58,16 @@ export function businessTypeLabel(type: SellMoreBusinessType | null): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** "12 Dairy Drive, Dandenong South VIC 3175" → "Dandenong South". Null when the address doesn't end that way. */
+const ADDRESS_END = /^(.*?),?\s+(?:ACT|NSW|NT|QLD|SA|TAS|VIC|WA)(?:,?\s+\d{4})?(?:,?\s+Australia)?$/i;
+const NOT_A_SUBURB =
+  /\d|\b(?:road|rd|street|drive|dr|avenue|ave|lane|ln|court|ct|crescent|cres|highway|hwy|parade|pde|place|pl|way|close|boulevard|blvd|terrace|tce|circuit|cct|lot|unit|shop|suite|level|floor|warehouse|factory|building|po box|pty|ltd|limited)\b|\S\s+st\b/i;
+
+/**
+ * "12 Dairy Drive, Dandenong South VIC 3175" → "Dandenong South". Buyers see this while a seller is hidden, so it is null
+ * whenever the part before the state could be more than a suburb ("Lot 5 Old Farm Road Shepparton VIC 3630").
+ */
 export function suburbOf(address: string | null | undefined): string | null {
-  const m = /(?:^|,)\s*([^,\d][^,]*?),?\s+(?:ACT|NSW|NT|QLD|SA|TAS|VIC|WA)\b/i.exec((address ?? '').trim());
-  return m ? m[1].trim() : null;
+  const m = ADDRESS_END.exec((address ?? '').trim());
+  const last = m?.[1].split(',').at(-1)?.trim();
+  return last && !NOT_A_SUBURB.test(last) ? last : null;
 }

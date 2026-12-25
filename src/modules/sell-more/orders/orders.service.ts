@@ -1,5 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { ModuleKey, OutcomePathway, Prisma, SellMoreDisposal, SellMoreDocumentPurpose, SellMoreFormatKey, SellMoreListingStatus, SellMoreOrder, SellMoreOrderStatus, SellMoreSide, Pathway } from '@prisma/client';
+import { ModuleKey, OutcomePathway, Prisma, SellMoreDisposal, SellMoreDocumentPurpose, SellMoreFormatKey, SellMoreListingStatus, SellMoreOrder, SellMoreOrderStatus, SellMoreSide, SellMoreVerificationStatus, Pathway } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { localDateAt } from '../../connections/connection.schedule';
 import { OutcomeService } from '../../marketplace-core/outcomes/outcome.service';
@@ -187,6 +187,8 @@ export class SellMoreOrdersService implements OnModuleInit {
   async confirm(caller: SellMoreCaller, publicId: string, dto: ConfirmOrderDto, req: SellMoreRequest) {
     return this.act(caller, publicId, SellMoreSide.SELLER, 'CONFIRM', 'ORDER', dto, req, async (tx, after, o) => {
       await this.access.requireSeller(o.sellerOrganisationId, tx);
+      const buyer = await tx.organisationVerification.findUnique({ where: { organisationId: o.buyerOrganisationId }, select: { sellMoreStatus: true } });
+      if (buyer?.sellMoreStatus === SellMoreVerificationStatus.SUSPENDED) throw sellMoreError('NOT_AVAILABLE', 'Saveful has paused this buyer, so the order can’t be confirmed. Decline it to put the stock back on sale.');
       const agreedFor = dto.agreedFor ? this.agreedDay(dto.agreedFor, o.sellerTimezone) : null;
       if ((dto.agreedFrom || dto.agreedTo) && !(agreedFor && dto.agreedFrom && dto.agreedTo && dto.agreedFrom < dto.agreedTo)) throw sellMoreError('INVALID_DATES', 'Check the day and times.');
       const row = await this.lifecycle.move(tx, after, o, S.CONFIRMED, {

@@ -211,13 +211,14 @@ export class ModuleSwitchService {
             continue;
           }
         }
+        const before = existing?.enabled ?? null;
+        // Unchanged: the row stays as it is, because its date says since when the module is on or off.
+        if (before === enabled) continue;
         await tx.orgModule.upsert({
           where: { organisationId_module: { organisationId, module } },
           create: { organisationId, module, enabled, updatedByUserId: actor.userId },
           update: { enabled, updatedByUserId: actor.userId },
         });
-        const before = existing?.enabled ?? null;
-        if (before === enabled) continue;
         applied.push({ level: 'ORG', siteId: null, module, before, after: enabled });
         await this.audit(tx, organisationId, actor, {
           action: MODULE_AUDIT_ACTION.ORG_SWITCHED,
@@ -240,13 +241,13 @@ export class ModuleSwitchService {
         const existing = await tx.siteModule.findUnique({
           where: { siteId_module: { siteId: c.siteId, module: c.module } },
         });
+        const before = existing?.enabled ?? null;
+        if (before === c.enabled) continue;
         await tx.siteModule.upsert({
           where: { siteId_module: { siteId: c.siteId, module: c.module } },
           create: { siteId: c.siteId, module: c.module, enabled: c.enabled, updatedByUserId: actor.userId },
           update: { enabled: c.enabled, updatedByUserId: actor.userId },
         });
-        const before = existing?.enabled ?? null;
-        if (before === c.enabled) continue;
         const site = siteById.get(c.siteId);
         const label = site?.name ?? site?.organisationName ?? null;
         applied.push({ level: 'SITE', siteId: c.siteId, module: c.module, before, after: c.enabled });

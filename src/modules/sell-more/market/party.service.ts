@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, SellMoreBusinessType, SellMoreVerificationStatus } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { businessTypeLabel, suburbOf } from '../access/describe';
+import { mentionsName } from '../common/text-guard';
 
 /** The `Party` of CONTRACT §A: how one business sees another. */
 export interface Party {
@@ -16,6 +17,8 @@ export interface Party {
 
 export interface BusinessInfo {
   name: string;
+  /** The registered name, when a brand name is shown. */
+  legalName?: string;
   businessType: SellMoreBusinessType | null;
   verified: boolean;
 }
@@ -39,7 +42,7 @@ export class SellMoreParties {
     return new Map(
       rows.map((o) => [
         o.id,
-        { name: o.brandName?.trim() || o.name, businessType: o.sellMoreProfile?.businessType ?? null, verified: o.verification?.sellMoreStatus === SellMoreVerificationStatus.APPROVED },
+        { name: o.brandName?.trim() || o.name, legalName: o.name, businessType: o.sellMoreProfile?.businessType ?? null, verified: o.verification?.sellMoreStatus === SellMoreVerificationStatus.APPROVED },
       ]),
     );
   }
@@ -51,12 +54,14 @@ export class SellMoreParties {
 
 /** R-SM-MKT-04: while `hidden`, only a general description, the suburb and the state. */
 export function party(info: BusinessInfo | undefined, site: SiteInfo | null, hide: { hidden: boolean; description: string | null } = { hidden: false, description: null }): Party {
+  const suburb = suburbOf(site?.address);
   return {
     hidden: hide.hidden,
     name: hide.hidden ? null : (info?.name ?? null),
     description: hide.hidden ? (hide.description ?? 'Verified food business') : businessTypeLabel(info?.businessType ?? null),
     businessType: info?.businessType ?? null,
-    suburb: suburbOf(site?.address),
+    // An address typed as "Riverside Dairy, VIC" would name the business.
+    suburb: hide.hidden && mentionsName(suburb, [info?.name, info?.legalName]) ? null : suburb,
     state: site?.state ?? null,
     verified: info?.verified ?? false,
   };

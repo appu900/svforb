@@ -12,6 +12,7 @@ class PurchaseDto {
   @ApiProperty({ description: 'Where the stock goes' }) @IsInt() @Min(1) siteId!: number;
   @ApiProperty({ enum: SellMoreFormatKey }) @IsEnum(SellMoreFormatKey) format!: SellMoreFormatKey;
   @ApiProperty({ description: 'In that format; ignored for the whole lot' }) @IsInt() @Min(1) @Max(MAX_UNITS) quantity!: number;
+  @ApiPropertyOptional({ description: 'Whole lot: the single products the buyer saw (`units` of the quote). Refused when the lot has another size now' }) @IsOptional() @IsInt() @Min(1) expectedUnits?: number;
   @ApiProperty({ enum: SellMoreDeliveryMethod }) @IsEnum(SellMoreDeliveryMethod) deliveryMethod!: SellMoreDeliveryMethod;
   @ApiProperty({ enum: SellMoreResaleLimit, isArray: true }) @IsArray() @ArrayUnique() @IsEnum(SellMoreResaleLimit, { each: true }) acceptedResaleLimits!: SellMoreResaleLimit[];
   @ApiPropertyOptional({ nullable: true, type: String }) @IsOptional() @IsString() @MaxLength(500) note?: string | null;

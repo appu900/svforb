@@ -50,6 +50,17 @@ export async function lockStock(tx: Tx, stock: StockService, listingId: number):
   return lockListing(tx, listingId);
 }
 
+/** All stock of one batch (R-SM-REC-02): the balances by site, then the lots by id. */
+export async function lockBatch(tx: Tx, stock: StockService, b: { organisationId: number; productId: number; batchKey: string; siteIds: number[] | null }): Promise<void> {
+  const lots = await tx.stockLot.findMany({
+    where: { organisationId: b.organisationId, productId: b.productId, batchKey: b.batchKey, ...(b.siteIds === null ? {} : { siteId: { in: b.siteIds } }) },
+    select: { id: true, siteId: true },
+    orderBy: { id: 'asc' },
+  });
+  for (const siteId of [...new Set(lots.map((l) => l.siteId))].sort((x, y) => x - y)) await stock.lock(b.productId, siteId, tx);
+  for (const { id } of lots) await lockLot(tx, id);
+}
+
 export async function lockListing(tx: Tx, id: number): Promise<ListingRow> {
   await tx.$queryRaw`SELECT "id" FROM "sell_more_listings" WHERE "id" = ${id} FOR UPDATE`;
   const row = await tx.sellMoreListing.findUnique({ where: { id }, include: LISTING_INCLUDE });

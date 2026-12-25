@@ -14,6 +14,15 @@ describe('suburb', () => {
     ['12 Dairy Drive, Dandenong South VIC 3175', 'Dandenong South'],
     ['80 Bay Street, Port Melbourne, VIC 3207, Australia', 'Port Melbourne'],
     ['12 Dairy Drive', null],
+    ['7 Fitzroy Street, St Kilda VIC 3182', 'St Kilda'],
+    ['Riverside Dairy WA Pty Ltd, 5 Main St, Perth WA 6000', 'Perth'],
+    // More than a suburb: rather nothing than the street or the business.
+    ['Lot 5 Old Farm Road Shepparton VIC 3630', null],
+    ['Unit 3, 12 Dairy Drive Dandenong South VIC 3175', null],
+    ['Old Farm Road, VIC 3630', null],
+    ['12 Bay St Port Melbourne VIC 3207', null],
+    ['Riverside Dairy Pty Ltd VIC 3000', null],
+    ['WA Produce, somewhere', null],
     ['', null],
     [null, null],
   ])('%s', (address, suburb) => expect(suburbOf(address)).toBe(suburb));

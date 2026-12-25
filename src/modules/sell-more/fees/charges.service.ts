@@ -139,10 +139,12 @@ export class SellMoreChargesService implements OnModuleInit {
   }
 
   private async closeMonth(p: SellMoreProfile, b: SellerBilling, month: string): Promise<void> {
-    if (!(await this.feeDue(p, b, month))) return;
+    const first = await this.firstMonth(p, b);
+    if (first === null || month < first) return;
     const done = await this.prisma.sellMoreMonthClose.findUnique({ where: { organisationId_month: { organisationId: p.organisationId, month } }, select: { id: true } });
     if (done) return;
-    const monthlyFeeMinor = await this.monthlyFee(p.organisationId, b, month);
+    // A month without a fee is closed too, at zero: switching the module on again later must not bill it after all.
+    const monthlyFeeMinor = (await this.feeDue(p, b, month)) ? await this.monthlyFee(p.organisationId, b, month) : 0;
     if (monthlyFeeMinor === null) return;
     const { salesMinor, commissionMinor } = await this.monthTotals(p.organisationId, b, month);
     const topUpMinor = topUp(monthlyFeeMinor, commissionMinor);
@@ -153,11 +155,17 @@ export class SellMoreChargesService implements OnModuleInit {
     });
   }
 
+  /** The first month with a monthly fee; null before approval as a seller. */
+  private async firstMonth(p: SellMoreProfile, b: SellerBilling): Promise<string | null> {
+    if (!p.sellerApprovedAt) return null;
+    const { settings } = await this.settings.market(b.market.code, p.sellerApprovedAt).catch(() => b.market);
+    return firstFeeMonth(p.sellerApprovedAt, b.timezone, settings.freeMonths);
+  }
+
   /** Is there a monthly fee for this month? Not before the 1st after approval, and not once the module was off all month. */
   async feeDue(p: SellMoreProfile, b: SellerBilling, month: string): Promise<boolean> {
-    if (!p.sellerApprovedAt) return false;
-    const { settings } = await this.settings.market(b.market.code, p.sellerApprovedAt).catch(() => b.market);
-    if (month < firstFeeMonth(p.sellerApprovedAt, b.timezone, settings.freeMonths)) return false;
+    const first = await this.firstMonth(p, b);
+    if (first === null || month < first) return false;
     const start = monthStart(month, b.timezone);
     const module = await this.prisma.orgModule.findUnique({ where: { organisationId_module: { organisationId: p.organisationId, module: ModuleKey.SELL_MORE } } });
     if (!module || (!module.enabled && module.updatedAt < start)) return false;
@@ -200,13 +208,19 @@ export class SellMoreChargesService implements OnModuleInit {
   private async statement(organisationId: number, currentMonth: string): Promise<void> {
     const open = await this.prisma.sellMoreCharge.findMany({ where: { organisationId, status: C.INVOICED, providerInvoiceId: null, month: { lt: currentMonth }, kind: { not: K.CREDIT } }, orderBy: { id: 'asc' } });
     for (const key of new Set(open.map((c) => c.statementKey ?? ''))) {
-      const rows = open.filter((c) => (c.statementKey ?? '') === key);
-      const [first] = rows;
       const p = await this.prisma.sellMoreProfile.findUniqueOrThrow({ where: { organisationId }, select: { contactEmail: true } });
       if (!p.contactEmail) {
         this.alert('SELL_MORE_STATEMENT_NO_EMAIL', { organisationId });
         return;
       }
+      // The same lock as waiving a fee, so nothing on the invoice can be waived while it is being made. If Stripe doesn't
+      // answer the lock stays: the invoice may exist, and the next run finds it again.
+      const now = this.clock.now();
+      const wanted = open.filter((c) => (c.statementKey ?? '') === key).map((c) => c.id);
+      const locked = await this.prisma.sellMoreCharge.updateManyAndReturn({ where: { id: { in: wanted }, status: C.INVOICED, providerInvoiceId: null, OR: this.unlocked(now) }, data: { lockedAt: now } });
+      const rows = locked.sort((x, y) => x.id - y.id);
+      if (!rows.length) continue;
+      const [first] = rows;
       const lines =
         rows.length <= STATEMENT_MAX_LINES
           ? rows.map((c) => ({ description: c.description, amountMinor: c.amountMinor }))
@@ -224,17 +238,22 @@ export class SellMoreChargesService implements OnModuleInit {
       });
       await this.prisma.sellMoreCharge.updateMany({
         where: { id: { in: rows.map((c) => c.id) }, providerInvoiceId: null },
-        data: { providerInvoiceId: invoice.id, invoiceUrl: invoice.url, nextTryAt: new Date(this.clock.now().getTime() + STATEMENT_DUE_DAYS * DAY_MS) },
+        data: { providerInvoiceId: invoice.id, invoiceUrl: invoice.url, nextTryAt: new Date(now.getTime() + STATEMENT_DUE_DAYS * DAY_MS), lockedAt: null },
       });
     }
   }
 
   // ─── Collecting (R-SM-FEE-07, R-SM-FEE-08) ───────────────────────────────
 
+  /** Free, or held by a worker that stopped half way. */
+  private unlocked(now: Date): Prisma.SellMoreChargeWhereInput[] {
+    return [{ lockedAt: null }, { lockedAt: { lt: new Date(now.getTime() - LOCK_MS) } }];
+  }
+
   async collectDue(): Promise<void> {
     const now = this.clock.now();
     const due = await this.prisma.sellMoreCharge.findMany({
-      where: { status: { in: [C.SCHEDULED, C.RETRYING, C.INVOICED] }, nextTryAt: { lte: now }, OR: [{ lockedAt: null }, { lockedAt: { lt: new Date(now.getTime() - LOCK_MS) } }] },
+      where: { status: { in: [C.SCHEDULED, C.RETRYING, C.INVOICED] }, nextTryAt: { lte: now }, OR: this.unlocked(now) },
       select: { id: true },
       orderBy: [{ nextTryAt: 'asc' }, { id: 'asc' }],
       take: 100,
@@ -246,9 +265,10 @@ export class SellMoreChargesService implements OnModuleInit {
   async collect(id: number, manual = false): Promise<void> {
     const now = this.clock.now();
     const claimed = await this.prisma.sellMoreCharge.updateMany({
-      where: { id, status: { in: [...UNPAID, C.INVOICED] }, kind: { not: K.CREDIT }, OR: [{ lockedAt: null }, { lockedAt: { lt: new Date(now.getTime() - LOCK_MS) } }] },
+      where: { id, status: { in: [...UNPAID, C.INVOICED] }, kind: { not: K.CREDIT }, OR: this.unlocked(now), ...(manual ? {} : { nextTryAt: { lte: now } }) },
       data: { lockedAt: now },
     });
+    // Also when a fee on the same monthly invoice was tried a moment ago: that attempt counted for all of them.
     if (!claimed.count) return;
     try {
       const c = await this.prisma.sellMoreCharge.findUniqueOrThrow({ where: { id } });

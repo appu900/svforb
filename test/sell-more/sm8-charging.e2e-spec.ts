@@ -77,6 +77,21 @@ describe('SM8 charging', () => {
     setNow(t, FEBRUARY);
     await monthEnd();
     expect(await charges()).toHaveLength(0);
+    // Back on in February: January stays free, February is billed.
+    await t.prisma.orgModule.updateMany({ where: { organisationId: seller.org.id }, data: { enabled: true, updatedAt: new Date(FEBRUARY) } });
+    await monthEnd();
+    expect(await charges()).toHaveLength(0);
+    setNow(t, '2027-03-02T00:00:00Z');
+    await monthEnd();
+    expect(await charges()).toMatchObject([{ kind: 'TOP_UP', month: '2027-02', amountMinor: 9900 }]);
+  });
+
+  it('switching off what is already off doesn’t start a new month', async () => {
+    const admin = api(t, (await adminToken(t)).token);
+    const since = new Date('2026-12-20T00:00:00Z');
+    await t.prisma.orgModule.updateMany({ where: { organisationId: seller.org.id }, data: { enabled: false, updatedAt: since } });
+    await admin.put(`/admin/organisations/${seller.org.id}/modules`, { org: { SELL_MORE: false }, reason: 'Again' }).expect(200);
+    expect(await t.prisma.orgModule.findFirst({ where: { organisationId: seller.org.id, module: 'SELL_MORE' } })).toMatchObject({ enabled: false, updatedAt: since });
   });
 
   it('R-SM-FEE-08: refused after 1, 3 and 7 days → listings paused, orders carry on; paying brings them back', async () => {
@@ -127,6 +142,44 @@ describe('SM8 charging', () => {
     invoices()[0].status = 'PAID';
     await t.app.get(PaymentEventsHub).dispatchServiceInvoice(invoices()[0].id);
     expect((await charges()).map((c) => c.status)).toEqual(['PAID', 'PAID']);
+  });
+
+  it('an unpaid monthly invoice counts as one missed payment, whatever is on it', async () => {
+    await t.prisma.sellMoreOrgTerm.create({ data: { organisationId: seller.org.id, invoicedMonthly: true, effectiveFrom: new Date('2026-01-01'), reason: 'Contract' } });
+    await sale(50);
+    setNow(t, FEBRUARY);
+    await monthEnd();
+    const due = (await t.prisma.sellMoreCharge.findFirstOrThrow({ where: { nextTryAt: { not: null } } })).nextTryAt as Date;
+    setNow(t, new Date(due.getTime() + 60_000));
+    await collect();
+    expect((await charges()).map((c) => [c.status, c.attempts])).toEqual([['RETRYING', 1], ['RETRYING', 1]]);
+    expect(await t.prisma.sellMoreChargeAttempt.count()).toBe(2);
+  });
+
+  it('a fee that is being waived stays off the monthly invoice', async () => {
+    await t.prisma.sellMoreOrgTerm.create({ data: { organisationId: seller.org.id, invoicedMonthly: true, effectiveFrom: new Date('2026-01-01'), reason: 'Contract' } });
+    await sale(50);
+    const [commission] = await charges();
+    setNow(t, FEBRUARY);
+    await t.prisma.sellMoreCharge.update({ where: { id: commission.id }, data: { lockedAt: new Date(FEBRUARY) } });
+    await monthEnd();
+    expect(invoices()).toMatchObject([{ amountMinor: 3900 }]);
+    expect(await t.prisma.sellMoreCharge.findUnique({ where: { id: commission.id } })).toMatchObject({ status: 'INVOICED', providerInvoiceId: null });
+    expect(await t.prisma.sellMoreCharge.count({ where: { lockedAt: { not: null } } })).toBe(1);
+  });
+
+  it('a credit that reached Stripe but not the database is recorded, not given twice', async () => {
+    const admin = api(t, (await adminToken(t)).token);
+    await sale(40);
+    await collect();
+    const [c] = await charges();
+    const pay = t.app.get<FakePaymentProvider>(PAYMENT_PROVIDER);
+    const tax = { marketCode: 'AU', name: 'GST', rateBps: 1000 };
+    await pay.creditServiceInvoice({ invoiceId: c.providerInvoiceId ?? '', amountMinor: 1000, tax, idempotencyKey: `sell-more:credit:${c.id}:0` });
+    const again = await admin.post(`/admin/sell-more/charges/${c.publicId}/credit`, { reason: 'Goodwill', amountMinor: 2000 }).expect(409);
+    expect(again.body.code).toBe('SELL_MORE_WRONG_STATUS');
+    expect(await charges()).toMatchObject([{ creditedMinor: 1000, lockedAt: null }, { kind: 'CREDIT', amountMinor: -1000 }]);
+    expect(invoices()[0].creditedMinor).toBe(1100);
   });
 
   it('Saveful can waive what is open and credit what is paid, with a reason and never too much', async () => {

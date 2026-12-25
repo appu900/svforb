@@ -293,7 +293,11 @@ export class StripeConnectProvider implements PaymentProvider {
     else if (invoice.status === 'open' || invoice.status === 'uncollectible') await this.stripe.invoices.voidInvoice(invoiceId);
   }
 
-  async creditServiceInvoice(input: { invoiceId: string; amountMinor: number; tax: ServiceInvoiceInput['tax']; description: string; idempotencyKey: string }): Promise<{ id: string; taxMinor: number }> {
+  async creditServiceInvoice(input: { invoiceId: string; amountMinor: number; tax: ServiceInvoiceInput['tax']; description: string; idempotencyKey: string }): Promise<{ id: string; amountMinor: number; taxMinor: number }> {
+    // Stripe forgets idempotency keys after a day, so an earlier note is looked up first.
+    for await (const n of this.stripe.creditNotes.list({ invoice: input.invoiceId, limit: 100 })) {
+      if (n.metadata?.key === input.idempotencyKey && n.status !== 'void') return { id: n.id, amountMinor: n.subtotal, taxMinor: n.total - n.subtotal };
+    }
     const body = {
       invoice: input.invoiceId,
       lines: [{ type: 'custom_line_item' as const, description: input.description, quantity: 1, unit_amount: input.amountMinor, tax_rates: [await this.serviceTaxRate(input.tax)] }],
@@ -302,10 +306,10 @@ export class StripeConnectProvider implements PaymentProvider {
     // Stripe works out the tax; a paid invoice must be told where the money goes: back to the card.
     const preview = invoice.status === 'PAID' ? await this.stripe.creditNotes.preview({ ...body, refund_amount: input.amountMinor + taxOf(input.amountMinor, input.tax.rateBps) }) : null;
     const note = await this.stripe.creditNotes.create(
-      { ...body, ...(preview ? { refund_amount: preview.total } : {}), metadata: { source: SELL_MORE_INVOICE_SOURCE } },
+      { ...body, ...(preview ? { refund_amount: preview.total } : {}), metadata: { source: SELL_MORE_INVOICE_SOURCE, key: input.idempotencyKey } },
       { idempotencyKey: input.idempotencyKey },
     );
-    return { id: note.id, taxMinor: note.total - input.amountMinor };
+    return { id: note.id, amountMinor: input.amountMinor, taxMinor: note.total - input.amountMinor };
   }
 
   private async findServiceInvoice(input: ServiceInvoiceInput): Promise<Stripe.Invoice | null> {

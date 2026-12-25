@@ -102,7 +102,7 @@ export function buyerDetail(l: BuyerListing, seller: BusinessInfo | undefined, x
     savingFormat: s.shown ? l.comparisonFormat : null,
     minimumOrderMinor: l.minimumOrderMinor,
     resaleLimits: l.resaleLimits,
-    pickup: { suburb: party(seller, l.site).suburb, times: pickupLabel(l.pickupDays, l.pickupFrom, l.pickupTo) },
+    pickup: { suburb: party(seller, l.site, { hidden: l.hideSellerName, description: null }).suburb, times: pickupLabel(l.pickupDays, l.pickupFrom, l.pickupTo) },
     deliveryMethods: l.deliveryMethods,
     freightPaidBy: l.freightPaidBy,
     freightText: freightText(l.deliveryMethods, l.freightPaidBy),

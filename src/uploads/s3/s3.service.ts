@@ -24,6 +24,11 @@ export class S3Service {
       this.configService.get<string>('AWS_S3_BUCKET') ?? 'default-bucket-name';
   }
 
+  /** Is this the address of a file in our own storage (uploaded photos and Saveful's standard pictures)? */
+  isOwn(url: string): boolean {
+    return url.startsWith(`https://${this.bucket}.s3.${this.configService.get('AWS_REGION')}.amazonaws.com/`);
+  }
+
   async uploadFile(file: Express.Multer.File, folder: string): Promise<string> {
     const fileExt = file.originalname.split('.').pop();
     const key = `${folder}/${randomUUID()}.${fileExt}`;

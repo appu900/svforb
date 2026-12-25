@@ -107,7 +107,7 @@ Products use the existing `/savers/products` routes. From SM0 these work when **
 - `GET|POST /sell-more/saved-searches` · `PATCH|DELETE /sell-more/saved-searches/:id` `{ name, filters, alert }`
 
 ### B.5 Buying (M09, M13)  [SM6]
-- `POST /sell-more/market/:id/buy` 🔑 `{ siteId, format, quantity, expectedGoodsMinor, deliveryMethod,
+- `POST /sell-more/market/:id/buy` 🔑 `{ siteId, format, quantity, expectedGoodsMinor, expectedUnits?, deliveryMethod,
   acceptedResaleLimits[], note? }` → 201 Order (`REQUESTED`)
 - `POST /sell-more/market/:id/offers` 🔑 `{ siteId, format, quantity, priceMinor, deliveryMethod, acceptedResaleLimits[],
   note? }` → 201 Offer

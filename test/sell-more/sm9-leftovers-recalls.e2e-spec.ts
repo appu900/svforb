@@ -1,11 +1,11 @@
-import { BillingModule, ModuleKey, OutcomePathway, PlanScope, SaversActivationStatus, SubscriptionStatus } from '@prisma/client';
+import { BillingModule, ModuleKey, OrgRole, OutcomePathway, PlanScope, SaversActivationStatus, SiteRole, SubscriptionStatus } from '@prisma/client';
 import { ENTERPRISE_PLAN_NAME } from '../../src/modules/enterprise/enterprise.constants';
 import { DonationOutcomeService } from '../../src/modules/marketplace-core/outcomes/donation-outcome.service';
 import { MarketSettingsService } from '../../src/modules/marketplace-core/markets/market-settings.service';
 import { SAVERS_TERMS_VERSION } from '../../src/modules/savers/activation/activation.constants';
-import { truncateTables } from '../utils/db';
+import { createSite, createUser, truncateTables } from '../utils/db';
 import { SaversTestApp } from '../savers/utils/savers-app';
-import { NOW, TestBusiness, adminToken, api, approve, business, buyBody, confirmedOrder, createSellMoreApp, expectStockAddsUp, finishedOrder, offerBody, publishedListing, resetSellMore, runJob, setNow } from './utils/sell-more-app';
+import { EXAMPLE_TERMS, NOW, TERMS, TestBusiness, adminToken, api, approve, business, buyBody, confirmedOrder, createSellMoreApp, expectStockAddsUp, finishedOrder, lotBody, offerBody, publishedListing, resetSellMore, runJob, setNow, tokenFor, yoghurt } from './utils/sell-more-app';
 
 const CONTACT = { name: 'Sam Nguyen', phone: '03 9555 0142', email: 'recalls@freshvalley.example' };
 const LAST_DAY = '2027-01-11T00:00:00Z';
@@ -220,6 +220,37 @@ describe('SM9 leftovers and recalls', () => {
     expect((await admin.post('/admin/sell-more/recalls', body).expect(201)).body).toMatchObject({ initiatedBy: 'ADMIN', organisationId: seller.org.id, acknowledged: { done: 0, total: 1 } });
     expect((await admin.get('/admin/sell-more/recalls?q=L2391').expect(200)).body.pagination.total).toBe(1);
     await sell.post('/admin/sell-more/recalls', body).expect(403);
+  });
+
+  it('a listing published at the same moment as the recall never stays on sale', async () => {
+    for (let round = 0; round < 6; round++) {
+      const batchNumber = `R${round}`;
+      const product = await yoghurt(t, seller);
+      const lot = (await sell.post('/sell-more/lots', lotBody(product, seller, { batchNumber })).expect(201)).body;
+      const draft = (await sell.post('/sell-more/listings', { lotId: lot.id, quantity: { format: 'WHOLE_LOT', amount: 1 } }).expect(201)).body;
+      const saved = (await sell.patch(`/sell-more/listings/${draft.id}`, { version: draft.version, ...EXAMPLE_TERMS }).expect(200)).body;
+      const [published, recalled] = await Promise.all([
+        sell.post(`/sell-more/listings/${draft.id}/publish`, { version: saved.version, declarationAccepted: true, termsVersion: TERMS }),
+        sell.post('/sell-more/recalls', { productId: product.publicId, batchNumber, reason: 'Glass', instructions: 'Do not use it.', contact: CONTACT, legalConfirmed: true }),
+      ]);
+      expect(recalled.status).toBe(201);
+      expect([200, 409]).toContain(published.status);
+      expect(['DRAFT', 'REMOVED']).toContain((await t.prisma.sellMoreListing.findUniqueOrThrow({ where: { publicId: draft.id } })).status);
+    }
+  });
+
+  it('someone at one site sees the recall, but not the buyers of the other sites', async () => {
+    const { listing, product } = await publishedListing(t, seller);
+    await finishedOrder(t, seller, buyer, listing.id);
+    const recall = (await sell.post('/sell-more/recalls', { productId: product.publicId, batchNumber: 'L2391', reason: 'Glass', instructions: 'Do not use it.', contact: CONTACT, legalConfirmed: true }).expect(201)).body;
+    const site = await createSite(t.prisma, seller.org.id, { name: 'Second site', marketCode: 'AU', timezone: 'Australia/Melbourne', state: 'VIC' });
+    const user = await createUser(t.prisma);
+    await t.prisma.orgMemeberShip.create({ data: { userId: user.id, organisationId: seller.org.id, orgRole: OrgRole.ORG_MEMBER, canSell: true } });
+    await t.prisma.siteAccess.create({ data: { userId: user.id, siteId: site.id, siteRole: SiteRole.SITE_ADMIN, organisationId: seller.org.id, grantedBy: seller.user.id } });
+    const seen = (await api(t, tokenFor(t, user, seller.org, site)).get(`/sell-more/recalls/${recall.id}`).expect(200)).body;
+    expect(seen).toMatchObject({ purchases: [], acknowledged: { done: 0, total: 0 } });
+    expect(JSON.stringify(seen)).not.toContain('Green Leaf');
+    expect((await sell.get(`/sell-more/recalls/${recall.id}`)).body.purchases).toHaveLength(1);
   });
 
   it('stock past its date can be recorded but not sold again', async () => {

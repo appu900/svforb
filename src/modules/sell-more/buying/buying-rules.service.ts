@@ -4,6 +4,7 @@ import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { SaversClock } from '../../savers/savers-clock';
 import { SellMoreAccessService, SellMoreCaller } from '../access/sell-more-access.service';
 import { ListingRow, listingTerms, lockListing } from '../common/locks';
+import { quantity } from '../common/packaging';
 import { Tx } from '../common/sell-more-tx';
 import { cleanText, mentionsName } from '../common/text-guard';
 import { Problem, checkQuantity } from '../listings/listing-rules';
@@ -16,6 +17,7 @@ interface Purchase {
   siteId: number;
   format: ListingRow['formats'][number]['format'];
   quantity: number;
+  expectedUnits?: number;
   deliveryMethod: SellMoreDeliveryMethod;
   acceptedResaleLimits: SellMoreResaleLimit[];
 }
@@ -51,6 +53,9 @@ export class SellMoreBuyingRules {
     this.assertTerms(shopper);
     const whole = p.format === 'WHOLE_LOT';
     const quote = checkQuantity(listingTerms(listing), p.format, p.quantity, listing.currency, offerPriceMinor);
+    if (whole && p.expectedUnits !== undefined && quote.units > 0 && quote.units !== p.expectedUnits) {
+      throw sellMoreError('PRICE_CHANGED', 'The size of the whole lot has changed. Check it before you continue.', { units: quote.units, lot: quantity(quote.units, listingTerms(listing)).label });
+    }
     if (!listing.deliveryMethods.includes(p.deliveryMethod)) throw sellMoreError('NOT_AVAILABLE', 'The seller doesn’t offer this kind of delivery any more.');
     const missing = listing.resaleLimits.filter((r) => !p.acceptedResaleLimits.includes(r));
     if (missing.length) throw sellMoreError('RESALE_LIMIT_REQUIRED', null, { missing });

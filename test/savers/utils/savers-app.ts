@@ -122,6 +122,9 @@ export class FakeS3Service {
       url: `https://test-bucket.s3.test.amazonaws.com/${key}`,
     });
   }
+  isOwn(url: string): boolean {
+    return url.startsWith('https://test-bucket.s3.test.amazonaws.com/');
+  }
   /** Sell More private files: `objects` stands in for the bucket; specs put the bytes there. */
   objects = new Map<string, Buffer>();
   createPrivatePut(key: string): Promise<string> {

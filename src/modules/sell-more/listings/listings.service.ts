@@ -7,6 +7,7 @@ import { instantForLocalTime, localDateAt } from '../../connections/connection.s
 import { EnterpriseScopeService } from '../../enterprise/services/enterprise-scope.service';
 import { siteState } from '../../savers/activation/au-state';
 import { FeeRule } from '../../marketplace-core/fees/compute-fee';
+import { S3Service } from '../../../uploads/s3/s3.service';
 import { SaversClock } from '../../savers/savers-clock';
 import { StockService } from '../../savers/stock/stock.service';
 import { STATE_NAME, hiddenDescription } from '../access/describe';
@@ -69,6 +70,7 @@ export class SellMoreListingsService {
     private readonly lifecycle: SellMoreListingLifecycle,
     private readonly stock: StockService,
     private readonly enterprise: EnterpriseScopeService,
+    private readonly s3: S3Service,
     private readonly tx: SellMoreTx,
     private readonly clock: SaversClock,
   ) {}
@@ -529,6 +531,8 @@ export class SellMoreListingsService {
     const d = shownDetails(l);
     if (mentionsName(d.title, names)) return 'The product name shows your business name. Change it, or show your name on the listing.';
     if ([l.loadingNotes, d.conditionNote, d.storageNotes].some((t) => mentionsName(t, [...names, l.site.name]))) return 'Your notes show your business name. Change them, or show your name on the listing.';
+    // A link to another website can name the seller, in its address or in the picture's own page.
+    if (d.imageUrl && !this.s3.isOwn(d.imageUrl)) return 'The product photo comes from another website and could show who you are. Upload the photo to Saveful, or show your name on the listing.';
     return null;
   }
 

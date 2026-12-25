@@ -114,6 +114,7 @@ describe('SM6 buying', () => {
     const url = `/sell-more/market/${l.id}`;
     const code = async (path: string, body: object, who = shop) => (await who.post(`${url}/${path}`, body)).body.code;
     expect(await code('buy', buyBody(buyer, { expectedGoodsMinor: 40000 }))).toBe('SELL_MORE_PRICE_CHANGED');
+    expect(await code('buy', buyBody(buyer, { format: 'WHOLE_LOT', quantity: 1, expectedGoodsMinor: 800000, expectedUnits: 480 }))).toBe('SELL_MORE_PRICE_CHANGED');
     expect(await code('buy', buyBody(buyer, { acceptedResaleLimits: [] }))).toBe('SELL_MORE_RESALE_LIMIT_REQUIRED');
     expect(await code('buy', buyBody(buyer, { quantity: 12, expectedGoodsMinor: 14400 }))).toBe('SELL_MORE_INVALID_QUANTITY');
     expect(await code('buy', buyBody(buyer, { note: 'Call me on 0412 345 678' }))).toBe('SELL_MORE_CONTACT_IN_TEXT');
@@ -136,6 +137,15 @@ describe('SM6 buying', () => {
     const current = (await sell.get(`/sell-more/listings/${l.id}`)).body;
     await sell.post(`/sell-more/listings/${l.id}/end`, { version: current.version }).expect(200);
     expect((await shop.get(`/sell-more/orders/${order.id}`)).body).toMatchObject({ status: 'DECLINED', closeReason: 'The seller ended the listing.' });
+  });
+
+  it('a request from a buyer Saveful has paused can’t be confirmed', async () => {
+    const { listing: l } = await publishedListing(t, seller);
+    const { body: order } = await shop.post(`/sell-more/market/${l.id}/buy`, buyBody(buyer)).expect(201);
+    await t.prisma.organisationVerification.update({ where: { organisationId: buyer.org.id }, data: { sellMoreStatus: 'SUSPENDED' } });
+    const res = await sell.post(`/sell-more/orders/${order.id}/confirm`, { version: order.version }).expect(409);
+    expect(res.body.code).toBe('SELL_MORE_NOT_AVAILABLE');
+    await sell.post(`/sell-more/orders/${order.id}/decline`, { version: order.version }).expect(200);
   });
 
   it('messages: no contact details, no hidden name, unread counts, and nobody else can read them', async () => {

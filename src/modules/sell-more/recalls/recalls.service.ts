@@ -5,9 +5,10 @@ import { ModuleSwitchActor } from '../../marketplace-core/modules/module-switch.
 import { adminAudit } from '../../savers/admin/admin-write';
 import { RecallService } from '../../savers/recalls/recall.service';
 import { SaversClock } from '../../savers/savers-clock';
+import { StockService } from '../../savers/stock/stock.service';
 import { SellMoreAccessService, SellMoreCaller } from '../access/sell-more-access.service';
 import { SellMoreLive } from '../common/live';
-import { lockListing, lockOrder } from '../common/locks';
+import { lockBatch, lockListing, lockOrder } from '../common/locks';
 import { batchKey, orderedQuantity } from '../common/packaging';
 import { pageOf, paged } from '../common/paging';
 import { SellMoreRequest } from '../common/sell-more-request';
@@ -72,6 +73,7 @@ export class SellMoreRecallsService implements OnModuleInit {
     private readonly saversRecalls: RecallService,
     private readonly live: SellMoreLive,
     private readonly jobs: SellMoreJobRegistry,
+    private readonly stock: StockService,
     private readonly tx: SellMoreTx,
     private readonly clock: SaversClock,
   ) {}
@@ -124,6 +126,8 @@ export class SellMoreRecallsService implements OnModuleInit {
     if (!dto.legalConfirmed) throw sellMoreError('DECLARATION_REQUIRED', 'Confirm that you are running this recall under your legal obligations.');
     const publicId = await this.tx.once(req, s.organisationId, 'recall.send', { by: s.by, ...dto }, async (tx, after) => {
       const b = await this.batch(tx, s, dto);
+      // The stock before its listings: a listing being published right now is either seen here, or refused as recalled.
+      await lockBatch(tx, this.stock, { organisationId: b.organisationId, productId: b.product.id, batchKey: b.key, siteIds: b.sites });
       const now = this.clock.now();
       const recall = await tx.sellMoreRecall.create({
         data: {
@@ -245,7 +249,8 @@ export class SellMoreRecallsService implements OnModuleInit {
 
   private async view(r: RecallRow, role: SellMoreSide, caller: SellMoreCaller | null) {
     const seller = role === SellMoreSide.SELLER;
-    const rows = seller || !caller ? r.recipients : r.recipients.filter((x) => x.buyerOrganisationId === caller.organisationId && this.access.inReach(caller, x.buyerSiteId));
+    // Each side sees the purchases of its own sites; Saveful sees them all.
+    const rows = !caller ? r.recipients : r.recipients.filter((x) => (seller ? this.access.inReach(caller, x.order.sellerSiteId) : x.buyerOrganisationId === caller.organisationId && this.access.inReach(caller, x.buyerSiteId)));
     const names = await this.parties.load([r.organisationId, ...(seller ? rows.map((x) => x.buyerOrganisationId) : [])]);
     const sites = new Map((await this.prisma.site.findMany({ where: { id: { in: rows.map((x) => x.buyerSiteId) } }, select: { id: true, name: true, organisationName: true } })).map((s) => [s.id, s.name ?? s.organisationName]));
     const threads = new Map((await this.prisma.sellMoreThread.findMany({ where: { orderId: { in: rows.map((x) => x.orderId) } }, select: { orderId: true, publicId: true } })).map((t) => [t.orderId, t.publicId]));

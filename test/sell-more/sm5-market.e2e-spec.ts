@@ -77,6 +77,12 @@ describe('SM5 marketplace', () => {
     expect((await search('&q=yoghurt')).rows).toHaveLength(1);
   });
 
+  it('a hidden seller’s photo must be in our own storage', async () => {
+    await expect(publishedListing(t, seller, {}, {}, await yoghurt(t, seller, { imageUrl: 'https://freshvalley.example/yoghurt.jpg' }))).rejects.toThrow();
+    await publishedListing(t, seller, { hideSellerName: false }, {}, await yoghurt(t, seller, { imageUrl: 'https://freshvalley.example/yoghurt.jpg' }));
+    await publishedListing(t, seller, {}, {}, await yoghurt(t, seller, { imageUrl: 'https://test-bucket.s3.test.amazonaws.com/savers/products/a.jpg' }));
+  });
+
   it('a shown name can be searched', async () => {
     await publishedListing(t, seller, { hideSellerName: false });
     const { rows } = await search('&q=fresh%20valley');
