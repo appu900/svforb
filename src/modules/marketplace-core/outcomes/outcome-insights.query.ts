@@ -6,6 +6,8 @@ import { PrismaService } from '../../../infra/prisma/prisma.service';
 export interface OutcomeFilter {
   organisationId: number;
   siteIds: number[] | null;
+  /** Whose food; Savers when left out. The group, cluster and territory filters below only work for Savers listings. */
+  module?: 'SAVERS' | 'SELL_MORE';
   /** Snapshot ids of the outcome's root listing (taken when it was created), so history stays where it happened. */
   groupId?: number;
   clusterId?: number;
@@ -36,7 +38,7 @@ export class OutcomeInsightsQuery {
     if (filter.siteIds !== null && filter.siteIds.length === 0) return [];
     const conditions: Prisma.Sql[] = [
       Prisma.sql`o."organisationId" = ${filter.organisationId}`,
-      Prisma.sql`o."module" = 'SAVERS'::"ModuleKey"`,
+      Prisma.sql`o."module" = ${filter.module ?? 'SAVERS'}::"ModuleKey"`,
       Prisma.sql`o."occurredAt" >= ${filter.from}`,
       Prisma.sql`o."occurredAt" <= ${filter.to}`,
     ];

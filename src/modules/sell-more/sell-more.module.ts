@@ -1,7 +1,9 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { EnterpriseScopeService } from '../enterprise/services/enterprise-scope.service';
+import { FoodListingModule } from '../foodlisting/foodlisting.module';
 import { MarketplaceCoreModule } from '../marketplace-core/marketplace-core.module';
+import { OutcomesModule } from '../marketplace-core/outcomes/outcomes.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { SaversModule } from '../savers/savers.module';
 import { SellMoreBusinessHooks } from './access/business-hooks';
@@ -21,6 +23,8 @@ import { SellMoreLotsService } from './inventory/lots.service';
 import { SellMoreJobRegistry } from './jobs/job-registry';
 import { SELL_MORE_QUEUE, SellMoreQueue } from './jobs/sell-more.queue';
 import { SellMoreWorker } from './jobs/sell-more.worker';
+import { SellMoreLeftoversController } from './leftovers/leftovers.controller';
+import { SellMoreLeftoversService } from './leftovers/leftovers.service';
 import { SellMoreListingLifecycle } from './listings/listing-lifecycle.service';
 import { SellMoreListingsController } from './listings/listings.controller';
 import { SellMoreListingsService } from './listings/listings.service';
@@ -36,6 +40,8 @@ import { SellMoreOffersService } from './offers/offers.service';
 import { SellMoreOrderLifecycle } from './orders/order-lifecycle.service';
 import { SellMoreOrdersController } from './orders/orders.controller';
 import { SellMoreOrdersService } from './orders/orders.service';
+import { SellMoreAdminRecallsController, SellMoreRecallsController } from './recalls/recalls.controller';
+import { SellMoreRecallsService } from './recalls/recalls.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
 import { SellMoreAdminSettingsService } from './settings/admin-settings.service';
 import { SellMoreSettingsService } from './settings/sell-more-settings.service';
@@ -48,7 +54,7 @@ import { SellMoreSetupService } from './setup/setup.service';
  * `marketplace-core` and `savers` never import from here; they expose hooks that this module registers with.
  */
 @Module({
-  imports: [BullModule.registerQueue({ name: SELL_MORE_QUEUE }), MarketplaceCoreModule, SaversModule, PaymentsModule],
+  imports: [BullModule.registerQueue({ name: SELL_MORE_QUEUE }), MarketplaceCoreModule, SaversModule, PaymentsModule, OutcomesModule, FoodListingModule],
   controllers: [
     // SM1: fees and settings (D09)
     SellMoreAdminSettingsController,
@@ -69,6 +75,10 @@ import { SellMoreSetupService } from './setup/setup.service';
     // SM8: Saveful's fees
     SellMoreFeesController,
     SellMoreAdminChargesController,
+    // SM9: leftovers and recalls
+    SellMoreLeftoversController,
+    SellMoreRecallsController,
+    SellMoreAdminRecallsController,
   ],
   providers: [
     SellMoreTx,
@@ -101,6 +111,8 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreOffersService,
     SellMoreChargesService,
     SellMoreFeesService,
+    SellMoreLeftoversService,
+    SellMoreRecallsService,
   ],
 })
 export class SellMoreModule {}

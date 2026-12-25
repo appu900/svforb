@@ -201,6 +201,12 @@ export class SaversCreateListingDto extends SaversListingFieldsDto {
   productId?: string;
 
   @ApiProperty({ enum: ProductKind }) @IsEnum(ProductKind) kind!: ProductKind;
+
+  @ApiPropertyOptional({ description: 'From Sell More leftovers: links the draft to the stock it uses' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  prefillToken?: string;
 }
 
 /**

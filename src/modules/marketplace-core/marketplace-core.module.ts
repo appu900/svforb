@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { FeeRuleService } from './fees/fee-rule.service';
 import { FeeService } from './fees/fee.service';
 import { SellMoreTermsRegistry } from './fees/sell-more-terms.registry';
+import { LeftoverHandoffRegistry } from './handoff/leftover-handoff.registry';
 import { MarketSettingsService } from './markets/market-settings.service';
 import { ABN_LOOKUP_PROVIDER, NoAbnLookupProvider } from './verification/abn-lookup.provider';
 import { VerificationService } from './verification/verification.service';
@@ -22,6 +23,7 @@ import { SaversClock } from '../savers/savers-clock';
     FeeService,
     FeeRuleService,
     SellMoreTermsRegistry,
+    LeftoverHandoffRegistry,
     VerificationService,
     { provide: ABN_LOOKUP_PROVIDER, useClass: NoAbnLookupProvider },
     ModuleAccessService,
@@ -36,6 +38,7 @@ import { SaversClock } from '../savers/savers-clock';
     FeeService,
     FeeRuleService,
     SellMoreTermsRegistry,
+    LeftoverHandoffRegistry,
     VerificationService,
     ModuleAccessService,
     ModuleSwitchService,

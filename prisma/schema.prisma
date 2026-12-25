@@ -5557,6 +5557,8 @@ model SellMoreLeftover {
   newListingId    Int?
   saversListingId Int?                   @unique
   foodListingId   Int?                   @unique
+  /// Savers: single products in one listed item (1, or a carton)
+  unitsEach       Int                    @default(1)
   /// Savers: the form is opened with this token (R-SM-LEFT-03)
   prefillToken    String?                @unique
   createdByUserId Int
@@ -5582,12 +5584,15 @@ model SellMoreRecall {
   contactEmail     String
   /// BUSINESS or ADMIN (Saveful)
   initiatedBy      String
+  /// Sites the recall covers (a site admin's own); empty = every site
+  siteIds          Int[]    @default([])
   createdByUserId  Int
   legalConfirmedAt DateTime @db.Timestamptz(3)
   removedListings  Int      @default(0)
   closedRequests   Int      @default(0)
   cancelledOrders  Int      @default(0)
-  /// The Savers recall of the same batch, when there was one (R-SM-REC-03)
+  /// The Savers recall of the same batch, when there was one (R-SM-REC-03). Null time: still to do.
+  saversCheckedAt  DateTime? @db.Timestamptz(3)
   saversRecallId   String?
   saversError      String?
   createdAt        DateTime @default(now()) @db.Timestamptz(3)

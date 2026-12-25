@@ -10,6 +10,7 @@ import {
 } from './mfc-outcomes';
 import { sumKg } from './mfc-totals';
 import { OutcomeInsightsQuery } from '../../marketplace-core/outcomes/outcome-insights.query';
+import { sellMoreEnabled } from '../../marketplace-core/feature-switches';
 import { emptySaversBlock, MfcSaversBlock, saversBlock } from './mfc-savers';
 
 /**
@@ -111,7 +112,8 @@ export class MfcInsightsService {
     const where = await this.recordWhere(caller, query);
     // Savers S11b (R-MFC-03): Savers outcomes beside the MFC figures, overview only (not on a source drill-down).
     const savers = source ? undefined : await this.savers(caller, query);
-    const withSavers = <T extends object>(payload: T) => (savers === undefined ? payload : { ...payload, savers });
+    const sellMore = source ? undefined : await this.sellMore(caller, query);
+    const withSavers = <T extends object>(payload: T) => ({ ...payload, ...(savers === undefined ? {} : { savers }), ...(sellMore ? { sellMore } : {}) });
 
     // An out-of-reach filter narrows to nothing rather than erroring, so a
     // filter cannot be used to probe for sites the caller cannot see.
@@ -241,6 +243,30 @@ export class MfcInsightsService {
       from: new Date(query.from),
       to: new Date(query.to),
     });
+    return saversBlock(rows, await this.siteNames([...new Set(rows.map((r) => r.siteId))]));
+  }
+
+  /** The same block for surplus stock sold, donated or recorded through Sell More. Left out for everyone else. */
+  private async sellMore(caller: Jwtpayload, query: MfcInsightsQueryDto): Promise<MfcSaversBlock | null> {
+    if (!sellMoreEnabled()) return null;
+    const profile = await this.prisma.sellMoreProfile.findUnique({ where: { organisationId: caller.orgId }, select: { sellerApprovedAt: true } });
+    if (!profile?.sellerApprovedAt) return null;
+    let siteIds = await this.access.resolveSiteFilter(caller, query.siteId ? [query.siteId] : undefined);
+    if (query.groupId !== undefined || query.clusterId !== undefined || query.territoryId !== undefined) {
+      const sites = await this.prisma.site.findMany({
+        where: {
+          organisationId: caller.orgId!,
+          ...(siteIds === null ? {} : { id: { in: siteIds } }),
+          ...(query.groupId !== undefined ? { groupSite: { groupId: query.groupId } } : {}),
+          ...(query.clusterId !== undefined ? { clusterSite: { clusterId: query.clusterId } } : {}),
+          ...(query.territoryId !== undefined ? { territorySite: { territoryId: query.territoryId } } : {}),
+        },
+        select: { id: true },
+      });
+      siteIds = sites.map((s) => s.id);
+    }
+    if (siteIds !== null && siteIds.length === 0) return emptySaversBlock();
+    const rows = await this.outcomes.totals({ organisationId: caller.orgId!, siteIds, module: 'SELL_MORE', from: new Date(query.from), to: new Date(query.to) });
     return saversBlock(rows, await this.siteNames([...new Set(rows.map((r) => r.siteId))]));
   }
 

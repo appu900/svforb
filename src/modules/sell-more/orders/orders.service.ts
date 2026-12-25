@@ -541,7 +541,7 @@ export class SellMoreOrdersService implements OnModuleInit {
     const days = new Map<string, number>();
     for (const code of new Set(rows.map((o) => o.listing.marketCode))) days.set(code, (await this.settings.market(code, now)).settings.confirmBusinessDays);
     const mayAct = seller ? caller.maySell : caller.mayBuy;
-    return rows.map((o) => orderView(o, { side, mayAct, other: others.get(seller ? o.buyerOrganisationId : o.sellerOrganisationId), contact, lotDocuments, now, confirmBusinessDays: days.get(o.listing.marketCode) ?? 5, invoicedMonthly }));
+    return rows.map((o) => orderView(o, { side, mayAct, mayRecall: caller.mayRecall, other: others.get(seller ? o.buyerOrganisationId : o.sellerOrganisationId), contact, lotDocuments, now, confirmBusinessDays: days.get(o.listing.marketCode) ?? 5, invoicedMonthly }));
   }
 }
 

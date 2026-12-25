@@ -23,6 +23,8 @@ export interface RecallRequest {
   batchNumber: string;
   /** Product public id; narrows the recall to that product's listings and lines. */
   productId?: string;
+  /** Only these listings and their orders (a Sell More recall names exactly the ones made from its batch). */
+  listingIds?: number[];
   reason: string;
   instructions: string;
 }
@@ -84,6 +86,7 @@ export class RecallService {
       });
       if (!product) throw new NotFoundException('Product not found');
     }
+    const only = req.listingIds;
     const siteFilter = by.reach === null ? {} : { siteId: { in: by.reach.length ? by.reach : [0] } };
 
     // 1. Stop selling it.
@@ -92,6 +95,7 @@ export class RecallService {
         organisationId: organisation.id,
         batchNumber,
         ...(product ? { productId: product.id } : {}),
+        ...(only ? { id: { in: only } } : {}),
         ...siteFilter,
         status: { not: SaversListingStatus.REMOVED },
       },
@@ -116,7 +120,7 @@ export class RecallService {
         organisationId: organisation.id,
         ...siteFilter,
         status: { in: [...AFFECTED] },
-        lines: { some: { batchNumber, ...(product ? { productId: product.id } : {}) } },
+        lines: { some: { batchNumber, ...(product ? { productId: product.id } : {}), ...(only ? { listingId: { in: only } } : {}) } },
       },
       include: {
         authorisations: true,

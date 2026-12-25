@@ -19,7 +19,7 @@ describe('order machine', () => {
   it('final statuses never change and every status is in one tab', () => {
     for (const s of CLOSED_ORDERS) expect(NEXT[s]).toEqual([]);
     expect([...ACTIVE_ORDERS, ...CLOSED_ORDERS].sort()).toEqual(Object.values(S).sort());
-    expect(canMove(S.DISPATCHED, S.CANCELLED)).toBe(false);
+    expect(canMove(S.DELIVERED, S.CANCELLED)).toBe(false);
     expect(canMove(S.DELIVERED, S.COMPLETED)).toBe(true);
   });
 

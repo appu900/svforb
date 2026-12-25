@@ -22,6 +22,7 @@ import { SellMoreLotsService, DEFAULT_TIMEZONE, availableUnits } from '../invent
 import { buyerDetail, shownDetails } from '../market/buyer-view';
 import { SellMoreParties } from '../market/party.service';
 import { SellMoreErrorKey, SellMoreException, errorCodeOf, sellMoreError } from '../sell-more.errors';
+import { isRecalled } from '../recalls/recalled';
 import { FeeTerms, commissionLabel, commissionRule } from '../settings/fee-terms';
 import { SellMoreMarket, SellMoreSettingsService } from '../settings/sell-more-settings.service';
 import { SellMoreSetupService } from '../setup/setup.service';
@@ -417,7 +418,7 @@ export class SellMoreListingsService {
       progress: open && needed ? { ...progress(terms), label: `${quantity(unsold(terms), terms).label} · whole-lot price withdrawn after a part sale` } : progress(terms),
       badges: badges ?? { orders: 0, offers: 0, questions: 0 },
       endsAt: l.endedAt?.toISOString() ?? lastMoment(l.endsAt),
-      leftover: l.status === S.ENDED && left > 0 ? quantity(left, terms) : null,
+      leftover: (l.status === S.ENDED || l.status === S.REMOVED) && left > 0 ? quantity(left, terms) : null,
       siteId: l.siteId,
       siteName: l.site.name ?? l.site.organisationName,
       siteTimezone: l.site.timezone ?? DEFAULT_TIMEZONE,
@@ -428,14 +429,14 @@ export class SellMoreListingsService {
   private actions(caller: SellMoreCaller, l: ListingRow): string[] {
     if (!caller.maySell) return [];
     if (l.status === S.DRAFT) return ['EDIT', 'DELETE', 'PUBLISH'];
-    if (l.status === S.ENDED) return [...(available(l) > 0 ? ['LEFTOVER'] : []), 'RECALL'];
-    if (l.status === S.REMOVED) return [];
+    const recall = caller.mayRecall ? ['RECALL'] : [];
+    if (l.status === S.ENDED || l.status === S.REMOVED) return [...(available(l) > 0 ? ['LEFTOVER'] : []), ...recall];
     return [
       'EDIT',
       ...(l.status !== S.PAUSED ? ['PAUSE'] : l.pauseReason === SellMorePauseReason.SELLER ? ['RESUME'] : []),
       ...(priceNeeded(l) ? ['WHOLE_LOT_PRICE'] : []),
       'END',
-      'RECALL',
+      ...recall,
     ];
   }
 
@@ -491,6 +492,7 @@ export class SellMoreListingsService {
   }
 
   private async quantityCheck(db: PrismaService | Tx, l: ListingRow): Promise<Check> {
+    if (await isRecalled(db, l)) return fail('QUANTITY', 'NOT_AVAILABLE', 'This batch has been recalled, so it can’t be sold.');
     const left = availableUnits(l.lot);
     if (l.product.archivedAt) return fail('QUANTITY', 'NOT_AVAILABLE', 'This product has been archived.');
     if (l.totalUnits > left) return fail('QUANTITY', 'INSUFFICIENT_STOCK', left > 0 ? `Only ${quantity(left, l.lot).label} of this stock lot can still be listed.` : 'All of this stock lot is already listed.');
@@ -611,7 +613,8 @@ export class SellMoreListingsService {
     }
   }
 
-  private instants(site: Site, from: Date | null, until: Date | null) {
+  /** Public for Sell Again (SM9). */
+  instants(site: Site, from: Date | null, until: Date | null) {
     const tz = site.timezone ?? DEFAULT_TIMEZONE;
     return {
       startsAt: from ? instantForLocalTime(tz, from, 0) : null,
@@ -620,7 +623,7 @@ export class SellMoreListingsService {
   }
 
   /** What a buyer is shown is copied at publishing, so later product edits never change a public listing. */
-  private copies(lot: StockLot & { product: ListingRow['product'] }) {
+  copies(lot: StockLot & { product: ListingRow['product'] }) {
     const p = lot.product;
     return {
       title: p.name,

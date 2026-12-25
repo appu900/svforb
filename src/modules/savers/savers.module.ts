@@ -259,6 +259,7 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     RecallService,
     SiteAdminScope,
     EnterpriseScopeService,
+    ActivationService,
   ],
 })
 export class SaversModule {}

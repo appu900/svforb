@@ -261,7 +261,7 @@ export class SellMoreLotsService {
         ...(write ? ['EDIT'] : []),
         ...(write && !listed && available === l.totalUnits ? ['DELETE'] : []),
         ...(write && available > 0 ? ['CREATE_LISTING'] : []),
-        ...(listed && caller.maySell ? ['RECALL'] : []),
+        ...((listed || l.soldUnits > 0) && caller.mayRecall ? ['RECALL'] : []),
       ],
     };
   }

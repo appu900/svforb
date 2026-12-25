@@ -35,7 +35,11 @@ export class DonationOutcomeService {
   /** Collected claims on Savers donations that have no outcome yet. Returns how many were recorded. */
   async sweep(limit = DONATION_OUTCOME_SWEEP_BATCH): Promise<number> {
     const rows = await this.prisma.$queryRaw<{ id: number }[]>`
-      SELECT c."id" FROM "savers_connect_links" l
+      SELECT c."id" FROM (
+        SELECT "foodListingId" FROM "savers_connect_links"
+        UNION ALL
+        SELECT "foodListingId" FROM "sell_more_leftovers" WHERE "foodListingId" IS NOT NULL
+      ) l
       JOIN "food_claims" c ON c."listingId" = l."foodListingId"
       WHERE c."status" = 'COLLECTED'::"ClaimStatus"
         AND NOT EXISTS (
@@ -66,7 +70,7 @@ export class DonationOutcomeService {
       where: { foodListingId: claim.listingId },
       select: { id: true },
     });
-    if (!exists) return false;
+    if (!exists) return this.recordSellMore(claim);
 
     return this.prisma.$transaction(async (tx) => {
       // Serialises the claims of one donation, so their cumulative unit shares never overlap.
@@ -102,6 +106,45 @@ export class DonationOutcomeService {
         organisationId: link.saversListing.organisationId,
         source: { type: OUTCOME_SOURCE.CONNECT_CLAIM, id: String(claim.id) },
         listingId: link.saversListing.id,
+        units: Math.max(0, units),
+        weightKg: new Prisma.Decimal(thisKg.toFixed(3)),
+        weightBasis: WeightBasis.MEASURED,
+        recipientOrganisationId: claim.claimantOrgId,
+        occurredAt: claim.collectedAt ?? new Date(),
+      });
+    });
+  }
+
+  /** The same for Sell More leftovers donated through Connect (R-SM-LEFT-04/06): one outcome per collected claim. */
+  private async recordSellMore(claim: { id: number; listingId: number; claimantOrgId: number; collectedAt: Date | null }): Promise<boolean> {
+    const link = await this.prisma.sellMoreLeftover.findUnique({
+      where: { foodListingId: claim.listingId },
+      include: { listing: { select: { siteId: true, organisationId: true } } },
+    });
+    if (!link || !link.weightKg) return false;
+    const weight = Number(link.weightKg);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "sell_more_leftovers" WHERE "id" = ${link.id} FOR UPDATE`;
+      const claims = await tx.foodClaim.findMany({
+        where: { listingId: claim.listingId, status: ClaimStatus.COLLECTED },
+        select: { id: true, claimItems: { select: { qtyKg: true } } },
+      });
+      const done = await tx.foodOutcome.findMany({
+        where: { sourceType: OUTCOME_SOURCE.CONNECT_CLAIM, sourceId: { in: claims.map((c) => String(c.id)) }, pathway: OutcomePathway.DONATED },
+        select: { sourceId: true, units: true },
+      });
+      if (done.some((o) => o.sourceId === String(claim.id))) return false;
+      const kgOf = (c?: (typeof claims)[number]) => (c?.claimItems ?? []).reduce((sum, i) => sum + i.qtyKg, 0);
+      const thisKg = kgOf(claims.find((c) => c.id === claim.id));
+      const kgSoFar = claims.filter((c) => done.some((o) => o.sourceId === String(c.id))).reduce((sum, c) => sum + kgOf(c), 0);
+      const units = unitShare(link.units, weight, kgSoFar + thisKg) - done.reduce((sum, o) => sum + o.units, 0);
+      return this.outcomes.record(tx, {
+        module: ModuleKey.SELL_MORE,
+        pathway: OutcomePathway.DONATED,
+        siteId: link.listing.siteId,
+        organisationId: link.listing.organisationId,
+        source: { type: OUTCOME_SOURCE.CONNECT_CLAIM, id: String(claim.id) },
+        listingId: null,
         units: Math.max(0, units),
         weightKg: new Prisma.Decimal(thisKg.toFixed(3)),
         weightBasis: WeightBasis.MEASURED,

@@ -12,6 +12,14 @@ export type After = (effect: () => void | Promise<void>) => void;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TRIES = 3;
 
+/** The Idempotency-Key header, for the one write that spans two systems (a donation) and so can't use `once`. */
+export function idempotencyKeyOf(req: SellMoreRequest): string {
+  const header = req.headers['idempotency-key'];
+  const key = typeof header === 'string' ? header.trim().toLowerCase() : '';
+  if (!UUID.test(key)) throw sellMoreError('IDEMPOTENCY_KEY_REQUIRED');
+  return key;
+}
+
 /** Same fields in any order give the same text, so a retried request always has the same hash. */
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
@@ -64,9 +72,7 @@ export class SellMoreTx {
    * same time: the second waits for the first on the unique index.
    */
   async once(req: SellMoreRequest, organisationId: number, scope: string, body: unknown, fn: (tx: Tx, after: After) => Promise<string>): Promise<string> {
-    const header = req.headers['idempotency-key'];
-    const key = typeof header === 'string' ? header.trim().toLowerCase() : '';
-    if (!UUID.test(key)) throw sellMoreError('IDEMPOTENCY_KEY_REQUIRED');
+    const key = idempotencyKeyOf(req);
     const bodyHash = createHash('sha256').update(`${scope}\n${stable(body)}`).digest('hex');
     return this.run(async (tx, after) => {
       const made = await tx.sellMoreIdempotencyKey.createMany({ data: [{ organisationId, key, scope, bodyHash }], skipDuplicates: true });

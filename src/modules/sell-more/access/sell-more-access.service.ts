@@ -15,6 +15,8 @@ export interface SellMoreCaller extends ProductCaller {
   /** Head office, or `canSell` on their membership */
   maySell: boolean;
   mayBuy: boolean;
+  /** Recalls: head office, or a site admin for their own sites (SPEC §2) */
+  mayRecall: boolean;
 }
 
 /** The business: whether it may trade at all. */
@@ -54,10 +56,12 @@ export class SellMoreAccessService {
       select: { canSell: true, canBuy: true, organisation: { select: { organizationType: true } } },
     });
     if (!member || !ALLOWED_ORG_TYPES.includes(member.organisation.organizationType)) throw sellMoreError('NOT_FOUND');
+    const managed = base.isHeadOffice || base.viewOnly ? null : await this.siteAdmins.managedSites(base);
     return {
       ...base,
       maySell: base.isHeadOffice || (!base.viewOnly && member.canSell),
       mayBuy: base.isHeadOffice || (!base.viewOnly && member.canBuy),
+      mayRecall: !base.viewOnly && (managed === null || managed.length > 0),
     };
   }
 

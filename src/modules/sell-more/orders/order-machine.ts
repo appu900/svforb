@@ -7,7 +7,8 @@ export const NEXT: Record<SellMoreOrderStatus, readonly SellMoreOrderStatus[]> =
   REQUESTED: [S.CONFIRMED, S.DECLINED, S.EXPIRED, S.CANCELLED],
   CONFIRMED: [S.INVOICED, S.DISPATCHED, S.DELIVERED, S.CANCELLED],
   INVOICED: [S.DISPATCHED, S.DELIVERED, S.CANCELLED],
-  DISPATCHED: [S.DELIVERED],
+  // Cancelled only by a recall (R-SM-REC-02); nobody gets a button for it.
+  DISPATCHED: [S.DELIVERED, S.CANCELLED],
   DELIVERED: [S.COMPLETED, S.REJECTED],
   COMPLETED: [],
   REJECTED: [],

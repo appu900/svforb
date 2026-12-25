@@ -31,6 +31,8 @@ export interface OrderContext {
   side: SellMoreSide;
   /** The person may act for this side (not view-only, has the permission) */
   mayAct: boolean;
+  /** Head office or a site admin (SPEC §2) */
+  mayRecall: boolean;
   other: BusinessInfo | undefined;
   /** Shared once the order is confirmed */
   contact?: Contact | null;
@@ -139,7 +141,7 @@ export function orderView(o: OrderRow, x: OrderContext) {
   const recall = o.recallRecipients[0];
   const accepted = o.acceptedUnits ?? null;
   const actions = x.mayAct
-    ? orderActions({ status: o.status, deliveryMethod: o.deliveryMethod, notAcceptedUnits: o.notAcceptedUnits, returnsRecordedAt: o.returnsRecordedAt, confirmedAt: o.confirmedAt, expiresAt: o.expiresAt, recallOpen: Boolean(recall && !recall.acknowledgedAt) }, x.side, x.now)
+    ? orderActions({ status: o.status, deliveryMethod: o.deliveryMethod, notAcceptedUnits: o.notAcceptedUnits, returnsRecordedAt: o.returnsRecordedAt, confirmedAt: o.confirmedAt, expiresAt: o.expiresAt, recallOpen: Boolean(recall && !recall.acknowledgedAt) }, x.side, x.now).filter((a) => a !== 'RECALL' || x.mayRecall)
     : [];
   return {
     id: o.publicId,

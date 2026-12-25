@@ -22,6 +22,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { EnterpriseScopeService } from '../../enterprise/services/enterprise-scope.service';
+import { LeftoverHandoffRegistry } from '../../marketplace-core/handoff/leftover-handoff.registry';
 import { FeeService } from '../../marketplace-core/fees/fee.service';
 import { MarketSettingsService } from '../../marketplace-core/markets/market-settings.service';
 import { MarketSettings } from '../../marketplace-core/markets/market.types';
@@ -260,6 +261,7 @@ export class ListingsService {
     private readonly queue: ListingsQueue,
     @Inject(SAVERS_REALTIME) private readonly realtime: SaversRealtime,
     private readonly clock: SaversClock,
+    private readonly leftovers: LeftoverHandoffRegistry,
   ) {}
 
   // ─── Reads ──────────────────────────────────────────────────────────────────
@@ -417,6 +419,9 @@ export class ListingsService {
         where: { id: row.id },
         data: { rootListingId: row.id },
       });
+      if (dto.prefillToken) {
+        await this.leftovers.linkDraft(tx, { token: dto.prefillToken, organisationId: caller.organisationId, siteId: dto.siteId, saversListingId: row.id });
+      }
       if (recurring) {
         const linked = await tx.recurringListingOccurrence.updateMany({
           where: { id: recurring.occurrenceId, status: 'PENDING', listingId: null },
@@ -542,6 +547,8 @@ export class ListingsService {
       const locked = await this.lock(tx, listing.id);
       if (locked.status !== SaversListingStatus.DRAFT)
         throw new ConflictException('Only a draft can be published.');
+      // Before the allocation: units that come from a Sell More lot are freed there first.
+      await this.leftovers.publishing(tx, { saversListingId: locked.id, productId, siteId: locked.siteId, quantity: locked.quantityTotal, userId: actorUserId });
       if (productId !== null) {
         await this.stock.allocate(
           {
