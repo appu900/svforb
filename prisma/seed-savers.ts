@@ -73,6 +73,23 @@ export const AU_LAUNCH_SETTINGS = {
   dateRules: { noTimeUseByMeans: '23:59' },
 } as const;
 
+/** Sell More AU launch values (client PDF p36); the migration 20270106100000_sell_more_core inserts the same row. */
+export const AU_SELL_MORE_SETTINGS = {
+  minimumOrderMinor: 25_000,
+  savingLimitPercent: 70,
+  freeMonths: 0,
+  answerHours: 24,
+  maxRounds: 3,
+  confirmBusinessDays: 5,
+  holidays: [
+    '2026-12-25', '2026-12-28', '2027-01-01', '2027-01-26', '2027-03-26', '2027-03-29', '2027-12-27', '2027-12-28',
+    '2028-01-03', '2028-01-26', '2028-04-14', '2028-04-17', '2028-04-25', '2028-12-25', '2028-12-26',
+  ],
+  openRequestLimit: 20,
+  notHumanEnabled: false,
+  termsVersion: 'DRAFT-2026-12',
+};
+
 interface SeedFeeSchedule {
   module: ModuleKey;
   feeType: FeeType;
@@ -115,6 +132,15 @@ const AU_FEE_SCHEDULES: SeedFeeSchedule[] = [
     effectiveFrom: null,
     reason: 'seed: Sell More AU monthly $99 credited against commission (inactive until launch)',
   },
+  {
+    module: ModuleKey.SELL_MORE,
+    feeType: FeeType.ONBOARDING,
+    basis: FeeBasis.ONE_OFF,
+    calc: FeeCalc.FIXED,
+    amountMinor: 0,
+    effectiveFrom: null,
+    reason: 'seed: Sell More AU onboarding $0 (inactive until launch)',
+  },
 ];
 
 /** R-MOD-01 registry; the S2 migration inserts the same rows. */
@@ -145,6 +171,12 @@ export async function seedSavers(prisma: PrismaClient): Promise<void> {
       effectiveFrom: SAVERS_SEED_EFFECTIVE_FROM,
       reason: 'seed: AU launch values (SPEC §3)',
     },
+    update: {},
+  });
+
+  await prisma.sellMoreMarketSetting.upsert({
+    where: { marketId_effectiveFrom: { marketId: au.id, effectiveFrom: SAVERS_SEED_EFFECTIVE_FROM } },
+    create: { ...AU_SELL_MORE_SETTINGS, marketId: au.id, effectiveFrom: SAVERS_SEED_EFFECTIVE_FROM, reason: 'seed: AU launch values (PDF p36)' },
     update: {},
   });
 

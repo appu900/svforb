@@ -13,6 +13,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -65,11 +66,28 @@ export class PriceItemDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) @Max(MAX_PRICE_MINOR) amountMinor!: number;
 }
 
+export class SellMoreAgreementTierDto {
+  @ApiProperty({ nullable: true, type: Number, description: 'Upper edge of the bracket; null on the last one' })
+  @ValidateIf((o: SellMoreAgreementTierDto) => o.upToMinor !== null)
+  @IsInt()
+  @Min(1)
+  @Max(2_000_000_000)
+  upToMinor!: number | null;
+  @ApiProperty() @IsInt() @Min(0) @Max(10_000) rateBps!: number;
+}
+
 export class SellMoreAgreementDto {
   @ApiProperty() @IsInt() @Min(0) @Max(MAX_PRICE_MINOR) monthlyFeeMinor!: number;
   @ApiProperty() @IsBoolean() creditAgainstCommission!: boolean;
   @ApiProperty() @IsInt() @Min(0) @Max(10_000) commissionBps!: number;
   @ApiProperty() @IsInt() @Min(0) @Max(MAX_PRICE_MINOR) onboardingFeeMinor!: number;
+  @ApiPropertyOptional({ type: [SellMoreAgreementTierDto], description: 'Tiered commission; replaces commissionBps when sent' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => SellMoreAgreementTierDto)
+  tiers?: SellMoreAgreementTierDto[];
 }
 
 /** POST /admin/organisations/:orgId/prices (CONTRACT §E). Append-only. */

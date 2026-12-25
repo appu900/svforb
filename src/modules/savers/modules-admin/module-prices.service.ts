@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditArea, FeeCalc, FeeType, ModuleKey, ModulePriceKey, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { parseTiers } from '../../marketplace-core/fees/compute-fee';
 import { MarketSettingsService } from '../../marketplace-core/markets/market-settings.service';
 import {
   DEFAULT_MODULE_PRICES,
@@ -104,6 +105,8 @@ export class ModulePricesService {
       throw invalidPrice('Nothing to change: send items, saversCommissionBpsOverride or sellMoreAgreement.');
     }
 
+    const tiers = dto.sellMoreAgreement?.tiers?.length ? this.tiers(dto.sellMoreAgreement.tiers) : null;
+
     const org = await this.prisma.organisation.findUnique({ where: { id: organisationId }, select: { id: true } });
     if (!org) throw new NotFoundException('Organisation not found');
 
@@ -164,8 +167,20 @@ export class ModulePricesService {
         });
       }
       if (dto.sellMoreAgreement) {
+        const { tiers: _tiers, ...agreement } = dto.sellMoreAgreement;
         await tx.sellMoreAgreement.create({
-          data: { organisationId: org.id, ...dto.sellMoreAgreement, effectiveFrom, reason, createdByUserId: actor.userId },
+          data: { organisationId: org.id, ...agreement, effectiveFrom, reason, createdByUserId: actor.userId },
+        });
+        // SM1: Sell More charges from OrgFeeOverride only; the agreement row is the record of what was agreed.
+        const row = { organisationId: org.id, module: ModuleKey.SELL_MORE, effectiveFrom, reason, createdByUserId: actor.userId };
+        await tx.orgFeeOverride.createMany({
+          data: [
+            tiers
+              ? { ...row, feeType: FeeType.COMMISSION, calc: FeeCalc.TIERED_MARGINAL, tiers: tiers as unknown as Prisma.InputJsonValue }
+              : { ...row, feeType: FeeType.COMMISSION, calc: FeeCalc.FLAT_BPS, rateBps: agreement.commissionBps },
+            { ...row, feeType: FeeType.MONTHLY, calc: FeeCalc.FIXED, amountMinor: agreement.monthlyFeeMinor },
+            { ...row, feeType: FeeType.ONBOARDING, calc: FeeCalc.FIXED, amountMinor: agreement.onboardingFeeMinor },
+          ],
         });
       }
 
@@ -188,7 +203,7 @@ export class ModulePricesService {
             ...(dto.saversCommissionBpsOverride !== undefined
               ? { saversCommissionBps: dto.saversCommissionBpsOverride }
               : {}),
-            ...(dto.sellMoreAgreement ? { sellMoreAgreement: { ...dto.sellMoreAgreement } } : {}),
+            ...(dto.sellMoreAgreement ? { sellMoreAgreement: JSON.parse(JSON.stringify(dto.sellMoreAgreement)) as Prisma.InputJsonObject } : {}),
             reason,
           },
           summary: `Prices from ${date} set (${reason})`,
@@ -199,6 +214,14 @@ export class ModulePricesService {
     });
 
     return this.list(org.id);
+  }
+
+  private tiers(value: unknown) {
+    try {
+      return parseTiers(value);
+    } catch (err) {
+      throw invalidPrice(`Check the Sell More commission: ${(err as Error).message}.`);
+    }
   }
 
   /** `YYYY-MM-DD`, day 01, no earlier than the 1st of next month in the org timezone → local midnight (UTC). */

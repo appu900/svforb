@@ -363,7 +363,7 @@ model PlanFeature {
 }
 
 model Organisation {
-  id                 Int        @id @default(autoincrement())
+  id                 Int          @id @default(autoincrement())
   /// S16: PLAN = billed by its plan (everyone today); MODULES = opted in to per-site module billing.
   billingModel       BillingModel @default(PLAN)
   name               String
@@ -434,6 +434,16 @@ model Organisation {
   businessPaymentMethod BusinessPaymentMethod?
   saversListings        SaversListing[]
   saversOrders          SaversOrder[]
+
+  // Sell More
+  sellMoreProfile        SellMoreProfile?
+  stockLots              StockLot[]
+  sellMoreListings       SellMoreListing[]
+  sellMoreOffersMade     SellMoreOffer[]   @relation("SellMoreOfferBuyer")
+  sellMoreOffersReceived SellMoreOffer[]   @relation("SellMoreOfferSeller")
+  sellMoreSales          SellMoreOrder[]   @relation("SellMoreOrderSeller")
+  sellMorePurchases      SellMoreOrder[]   @relation("SellMoreOrderBuyer")
+  sellMoreCharges        SellMoreCharge[]
 
   @@index([region])
   @@index([organizationType])
@@ -579,7 +589,7 @@ model Site {
   /// The Enterprise's own internal site code, unique within the Enterprise
   siteCode         String?
   /// S16: Saveful-set code printed on this site's module invoice lines (free text, ≤ 40).
-  billingCode      String?  @db.VarChar(40)
+  billingCode      String?                                @db.VarChar(40)
   address          String
   postcode         String?
   contactName      String
@@ -653,6 +663,13 @@ model Site {
   recurringListingRules RecurringListingRule[]
   /// S14b: Savers defaults (never Connect's collection* columns above)
   saversDefaults        SiteSaversDefaults?
+
+  // Sell More
+  stockLots         StockLot[]
+  sellMoreListings  SellMoreListing[]
+  sellMoreOffers    SellMoreOffer[]
+  sellMoreSales     SellMoreOrder[]   @relation("SellMoreOrderSellerSite")
+  sellMorePurchases SellMoreOrder[]   @relation("SellMoreOrderBuyerSite")
 
   @@unique([organisationId, siteCode])
   @@index([organisationId])
@@ -2779,6 +2796,9 @@ model Market {
   feeSchedules FeeSchedule[]
   sites        Site[]
 
+  // Sell More
+  sellMoreSettings SellMoreMarketSetting[]
+
   @@map("markets")
 }
 
@@ -2875,6 +2895,7 @@ enum SellMoreVerificationStatus {
   PENDING
   APPROVED
   REJECTED
+  SUSPENDED
 }
 
 /// Business verification, stored once per organisation (R-ACT-03) and reused by Sell More.
@@ -3107,6 +3128,10 @@ model Product {
   saversListings        SaversListing[]
   /// S14a
   recurringListingRules RecurringListingRule[]
+
+  // Sell More
+  stockLots        StockLot[]
+  sellMoreListings SellMoreListing[]
 
   @@index([organisationId, kind, archivedAt])
   @@index([siteId, archivedAt])
@@ -4635,4 +4660,1003 @@ model BillingPaymentNotice {
   @@unique([stripeInvoiceId, kind, attempt])
   @@index([organisationId, createdAt])
   @@map("billing_payment_notices")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// Sell More: business-to-business surplus stock (docs/savers/sell-more/SPEC.md). Own tables only.
+// Quantities are always single products (units); money is minor units without tax unless the name says so.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+enum SellMoreBusinessType {
+  GROWER
+  MANUFACTURER
+  WHOLESALER
+  DISTRIBUTOR
+  RETAILER
+  FOOD_SERVICE
+  BIOENERGY
+  FOOD_RECOVERY
+  OTHER
+}
+
+enum StockLotCondition {
+  GOOD
+  DAMAGED_PACKAGING
+  OTHER
+}
+
+enum StockLotSurplusReason {
+  PRODUCTION_OVERRUN
+  SHORT_DATED
+  CANCELLED_ORDER
+  PACKAGING_CHANGE
+  COSMETIC
+  SEASONAL
+  OTHER
+}
+
+enum SellMoreDocumentPurpose {
+  LOT
+  INVOICE
+  DELIVERY_PHOTO
+}
+
+enum SellMoreDocumentKind {
+  SPEC_SHEET
+  FOOD_SAFETY
+  LAB_TEST
+  PHOTO
+  INVOICE
+  OTHER
+}
+
+enum SellMoreDocumentStatus {
+  /// Upload link given, file not checked yet
+  PENDING
+  READY
+}
+
+enum SellMoreListingStatus {
+  DRAFT
+  SCHEDULED
+  LIVE
+  PAUSED
+  SOLD_OUT
+  ENDED
+  REMOVED
+}
+
+enum SellMorePauseReason {
+  SELLER
+  MODULE_OFF
+  SUSPENDED
+  FEES_OVERDUE
+}
+
+enum SellMoreFoodUse {
+  HUMAN
+  NOT_HUMAN
+}
+
+enum SellMoreFormatKey {
+  UNIT
+  CARTON
+  PALLET
+  WHOLE_LOT
+}
+
+enum SellMoreFormatStatus {
+  ACTIVE
+  /// Whole lot only: part of it sold, so the seller must confirm a new price (R-SM-LST-05)
+  PRICE_NEEDED
+}
+
+enum SellMoreBuyerAction {
+  BUY_NOW
+  OFFER
+  QUESTION
+}
+
+enum SellMoreDeliveryMethod {
+  BUYER_COLLECTS
+  THIRD_PARTY_FREIGHT
+  SELLER_DELIVERS
+}
+
+enum SellMoreFreightPayer {
+  BUYER
+  SELLER
+  AGREE_PER_ORDER
+}
+
+enum SellMoreResaleLimit {
+  NOT_FOR_RETAIL
+  FOOD_SERVICE_ONLY
+}
+
+enum SellMoreComparisonType {
+  NORMAL_WHOLESALE
+  LAST_INVOICE
+  LIST_PRICE
+}
+
+enum SellMoreSide {
+  SELLER
+  BUYER
+}
+
+enum SellMoreHoldStatus {
+  ACTIVE
+  RELEASED
+  SOLD
+}
+
+enum SellMoreOfferStatus {
+  OPEN
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  WITHDRAWN
+}
+
+enum SellMoreOrderStatus {
+  REQUESTED
+  CONFIRMED
+  INVOICED
+  DISPATCHED
+  DELIVERED
+  COMPLETED
+  REJECTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+}
+
+enum SellMoreDeliveryReason {
+  SHORT
+  DAMAGED
+  QUALITY
+  WRONG_PRODUCT
+}
+
+enum SellMoreThreadKind {
+  LISTING
+  ORDER
+}
+
+enum SellMoreFlagStatus {
+  OPEN
+  HIDDEN
+  KEPT
+}
+
+enum SellMoreChargeKind {
+  COMMISSION
+  TOP_UP
+  ONBOARDING
+  CREDIT
+}
+
+enum SellMoreChargeStatus {
+  SCHEDULED
+  PAID
+  RETRYING
+  FAILED
+  WAIVED
+  /// On the monthly enterprise invoice (R-SM-FEE-09)
+  INVOICED
+}
+
+enum SellMoreLeftoverKey {
+  SELL_AGAIN
+  SAVERS
+  CONNECT
+  RECORD
+}
+
+enum SellMoreLeftoverStatus {
+  PENDING
+  DONE
+  CANCELLED
+}
+
+enum SellMoreDisposal {
+  ANIMAL_FEED
+  COMPOST
+  LANDFILL
+  OTHER
+}
+
+enum SellMoreNoticeStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Dated like MarketSettingVersion: the row with the greatest effectiveFrom ≤ now applies. Fees are in fee_schedules.
+model SellMoreMarketSetting {
+  id                    Int                    @id @default(autoincrement())
+  marketId              Int
+  market                Market                 @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  effectiveFrom         DateTime               @db.Timestamptz(3)
+  reason                String
+  changedByUserId       Int?
+  createdAt             DateTime               @default(now()) @db.Timestamptz(3)
+  minimumOrderMinor     Int
+  savingLimitPercent    Int
+  freeMonths            Int                    @default(0)
+  answerHours           Int
+  maxRounds             Int
+  confirmBusinessDays   Int
+  /// National holidays, "YYYY-MM-DD"
+  holidays              String[]               @default([])
+  openRequestLimit      Int
+  /// R-SM-LST-16: food not for human consumption stays off until legal confirms
+  notHumanEnabled       Boolean                @default(false)
+  notHumanStates        String[]               @default([])
+  notHumanBusinessTypes SellMoreBusinessType[] @default([])
+  termsVersion          String
+  termsUrl              String?
+
+  @@unique([marketId, effectiveFrom])
+  @@map("sell_more_market_settings")
+}
+
+/// Deals that are not a fee rate (rates are OrgFeeOverride). Append-only, dated.
+model SellMoreOrgTerm {
+  id              Int      @id @default(autoincrement())
+  organisationId  Int
+  /// R-SM-FEE-09: one monthly invoice instead of charging the card
+  invoicedMonthly Boolean
+  effectiveFrom   DateTime @db.Timestamptz(3)
+  reason          String
+  createdByUserId Int?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([organisationId, effectiveFrom])
+  @@map("sell_more_org_terms")
+}
+
+/// Set-up and approval (R-SM-VER). The state itself is OrganisationVerification.sellMoreStatus.
+model SellMoreProfile {
+  id                    Int                   @id @default(autoincrement())
+  organisationId        Int                   @unique
+  organisation          Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  isSeller              Boolean               @default(false)
+  isBuyer               Boolean               @default(false)
+  businessType          SellMoreBusinessType?
+  contactName           String?
+  contactPhone          String?
+  contactEmail          String?
+  termsVersion          String?
+  termsAcceptedAt       DateTime?             @db.Timestamptz(3)
+  termsAcceptedByUserId Int?
+  submittedAt           DateTime?             @db.Timestamptz(3)
+  submittedByUserId     Int?
+  reviewedAt            DateTime?             @db.Timestamptz(3)
+  reviewedByUserId      Int?
+  /// Why it was rejected or suspended; the business sees it
+  reason                String?
+  /// First approval as a seller: the monthly fee starts on the 1st after it (R-SM-FEE-06)
+  sellerApprovedAt      DateTime?             @db.Timestamptz(3)
+  /// R-SM-FEE-08: set when a charge ran out of retries, cleared when everything is paid
+  feesBlockedAt         DateTime?             @db.Timestamptz(3)
+  createdAt             DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@map("sell_more_profiles")
+}
+
+/// One batch of one product at one site (R-SM-INV). CHECK: listed + sold + movedOut + pendingReturn ≤ total.
+model StockLot {
+  id                 Int                   @id @default(autoincrement())
+  publicId           String                @unique @default(cuid())
+  organisationId     Int
+  organisation       Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId             Int
+  site               Site                  @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId          Int
+  product            Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+  batchNumber        String
+  /// Upper case without spaces: "l 2391" = "L2391" (R-SM-INV-05)
+  batchKey           String
+  foodDateType       FoodDateType
+  foodDate           DateTime?             @db.Date
+  condition          StockLotCondition
+  conditionNote      String?
+  surplusReason      StockLotSurplusReason
+  locationNote       String?
+  /// Copied from the product, so later product edits never change a lot (R-SM-INV-01)
+  unitsPerCarton     Int?
+  cartonsPerPallet   Int?
+  netWeightKg        Decimal?              @db.Decimal(10, 3)
+  totalUnits         Int
+  listedUnits        Int                   @default(0)
+  soldUnits          Int                   @default(0)
+  movedOutUnits      Int                   @default(0)
+  /// Refused by a buyer; the seller has not said yet what came back (R-SM-ORD-13)
+  pendingReturnUnits Int                   @default(0)
+  version            Int                   @default(0)
+  createdByUserId    Int
+  createdAt          DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime              @updatedAt @db.Timestamptz(3)
+
+  documents SellMoreDocument[]
+  listings  SellMoreListing[]
+
+  @@unique([productId, siteId, batchKey])
+  @@index([organisationId, batchKey])
+  @@index([siteId, createdAt])
+  @@map("stock_lots")
+}
+
+/// Private file. Opened only through a short link after an access check (R-SM-INV-09).
+model SellMoreDocument {
+  id              Int                     @id @default(autoincrement())
+  publicId        String                  @unique @default(cuid())
+  organisationId  Int
+  purpose         SellMoreDocumentPurpose
+  kind            SellMoreDocumentKind    @default(OTHER)
+  status          SellMoreDocumentStatus  @default(PENDING)
+  s3Key           String                  @unique
+  contentType     String
+  sizeBytes       Int
+  lotId           Int?
+  lot             StockLot?               @relation(fields: [lotId], references: [id], onDelete: SetNull)
+  orderId         Int?
+  order           SellMoreOrder?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdByUserId Int
+  createdAt       DateTime                @default(now()) @db.Timestamptz(3)
+
+  @@index([lotId])
+  @@index([orderId])
+  @@index([organisationId])
+  /// Clean-up of uploads never used
+  @@index([createdAt])
+  @@map("sell_more_documents")
+}
+
+/// CHECK: held + sold + withdrawn ≤ total (R-SM-LST-03).
+model SellMoreListing {
+  id                   Int                                    @id @default(autoincrement())
+  publicId             String                                 @unique @default(cuid())
+  organisationId       Int
+  organisation         Organisation                           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siteId               Int
+  site                 Site                                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId            Int
+  product              Product                                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  lotId                Int
+  lot                  StockLot                               @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  /// Sell Again (R-SM-LEFT-02): the listing the stock was left over from, and the first of the chain
+  sourceListingId      Int?
+  rootListingId        Int?
+  snapshotGroupId      Int?
+  snapshotClusterId    Int?
+  snapshotTerritoryId  Int?
+  marketCode           String
+  currency             String
+  status               SellMoreListingStatus                  @default(DRAFT)
+  pauseReason          SellMorePauseReason?
+  /// Draft: how far the seller got (1–4)
+  step                 Int                                    @default(1)
+  /// Copied from the product and lot at publish; a draft shows the live values
+  title                String
+  imageUrl             String?
+  categoryKey          String
+  storage              StorageKind
+  storageNotes         String?
+  allergens            String[]                               @default([])
+  sku                  String?
+  netWeightKg          Decimal?                               @db.Decimal(10, 3)
+  batchNumber          String
+  foodDateType         FoodDateType
+  foodDate             DateTime?                              @db.Date
+  conditionNote        String?
+  unitsPerCarton       Int?
+  cartonsPerPallet     Int?
+  state                String?
+  foodUse              SellMoreFoodUse                        @default(HUMAN)
+  totalUnits           Int
+  heldUnits            Int                                    @default(0)
+  soldUnits            Int                                    @default(0)
+  withdrawnUnits       Int                                    @default(0)
+  buyersCan            SellMoreBuyerAction[]                  @default([])
+  minimumOrderMinor    Int
+  comparisonType       SellMoreComparisonType?
+  comparisonFormat     SellMoreFormatKey?
+  comparisonPriceMinor Int?
+  genuineConfirmed     Boolean                                @default(false)
+  /// R-SM-MKT-07: hidden by a Saveful admin
+  savingHiddenAt       DateTime?                              @db.Timestamptz(3)
+  availableFrom        DateTime?                              @db.Date
+  availableUntil       DateTime?                              @db.Date
+  /// The same dates as instants in the site's time zone (endsAt = midnight after availableUntil)
+  startsAt             DateTime?                              @db.Timestamptz(3)
+  endsAt               DateTime?                              @db.Timestamptz(3)
+  /// ISO weekdays 1–7
+  pickupDays           Int[]                                  @default([])
+  pickupFrom           String?
+  pickupTo             String?
+  deliveryMethods      SellMoreDeliveryMethod[]               @default([])
+  freightPaidBy        SellMoreFreightPayer?
+  loadingNotes         String?
+  /// Empty = everywhere in the market
+  buyerStates          String[]                               @default([])
+  hideSellerName       Boolean                                @default(false)
+  hiddenDescription    String?
+  resaleLimits         SellMoreResaleLimit[]                  @default([])
+  /// Lowest price per kg across the formats on sale, for sorting
+  pricePerKgMinor      Int?
+  location             Unsupported("geography(Point, 4326)")?
+  publishedAt          DateTime?                              @db.Timestamptz(3)
+  endedAt              DateTime?                              @db.Timestamptz(3)
+  createdByUserId      Int
+  version              Int                                    @default(0)
+  createdAt            DateTime                               @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                               @updatedAt @db.Timestamptz(3)
+
+  formats      SellMoreListingFormat[]
+  declarations SellMoreDeclaration[]
+  events       SellMoreListingEvent[]
+  holds        SellMoreStockHold[]
+  offers       SellMoreOffer[]
+  orders       SellMoreOrder[]
+  threads      SellMoreThread[]
+  flags        SellMoreSavingFlag[]
+  leftovers    SellMoreLeftover[]
+
+  @@index([organisationId, status])
+  @@index([siteId, status])
+  @@index([status, startsAt])
+  @@index([status, endsAt])
+  @@index([lotId])
+  @@index([productId, batchNumber])
+  @@index([sourceListingId])
+  @@index([location], map: "sell_more_listings_location_gist_idx", type: Gist)
+  @@index([marketCode, publishedAt], map: "sell_more_listings_live_idx", where: raw("(status = 'LIVE'::\"SellMoreListingStatus\")"))
+  @@map("sell_more_listings")
+}
+
+model SellMoreListingFormat {
+  id          Int                  @id @default(autoincrement())
+  listingId   Int
+  listing     SellMoreListing      @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  format      SellMoreFormatKey
+  enabled     Boolean              @default(true)
+  /// Price of one unit / carton / pallet, or of the whole lot
+  priceMinor  Int
+  minQuantity Int                  @default(1)
+  multipleOf  Int?
+  status      SellMoreFormatStatus @default(ACTIVE)
+  /// Whole lot: the units this price was set for
+  pricedUnits Int?
+
+  @@unique([listingId, format])
+  @@map("sell_more_listing_formats")
+}
+
+model SellMoreDeclaration {
+  id             Int             @id @default(autoincrement())
+  listingId      Int
+  listing        SellMoreListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  userId         Int
+  termsVersion   String
+  text           String
+  /// The commission text the seller saw (R-SM-LST-13)
+  commissionText String
+  acceptedAt     DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([listingId])
+  @@map("sell_more_declarations")
+}
+
+model SellMoreListingEvent {
+  id          Int             @id @default(autoincrement())
+  listingId   Int
+  listing     SellMoreListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  type        String
+  actorUserId Int?
+  data        Json?
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([listingId, createdAt])
+  @@map("sell_more_listing_events")
+}
+
+/// Units set aside for one open request, offer or order. Accepting moves the hold, never releases and retakes it.
+model SellMoreStockHold {
+  id        Int                @id @default(autoincrement())
+  listingId Int
+  listing   SellMoreListing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  units     Int
+  status    SellMoreHoldStatus @default(ACTIVE)
+  /// The seller has agreed (order confirmed): counts as a sale for the whole-lot price (R-SM-LST-05)
+  committed Boolean            @default(false)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(3)
+
+  offer SellMoreOffer?
+  order SellMoreOrder?
+
+  @@index([listingId, status])
+  @@map("sell_more_stock_holds")
+}
+
+/// Partial unique index: one OPEN offer per buyer organisation and listing (R-SM-BUY-07).
+model SellMoreOffer {
+  id                   Int                    @id @default(autoincrement())
+  publicId             String                 @unique @default(cuid())
+  listingId            Int
+  listing              SellMoreListing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  sellerOrganisationId Int
+  sellerOrganisation   Organisation           @relation("SellMoreOfferSeller", fields: [sellerOrganisationId], references: [id], onDelete: Cascade)
+  sellerSiteId         Int
+  buyerOrganisationId  Int
+  buyerOrganisation    Organisation           @relation("SellMoreOfferBuyer", fields: [buyerOrganisationId], references: [id], onDelete: Cascade)
+  buyerSiteId          Int
+  buyerSite            Site                   @relation(fields: [buyerSiteId], references: [id], onDelete: Cascade)
+  buyerUserId          Int
+  holdId               Int                    @unique
+  hold                 SellMoreStockHold      @relation(fields: [holdId], references: [id], onDelete: Restrict)
+  format               SellMoreFormatKey
+  quantity             Int
+  units                Int
+  currency             String
+  /// Price per format unit (whole lot: for everything)
+  askingMinor          Int
+  currentMinor         Int
+  status               SellMoreOfferStatus    @default(OPEN)
+  turn                 SellMoreSide
+  buyerRounds          Int                    @default(1)
+  sellerRounds         Int                    @default(0)
+  maxRounds            Int
+  deliveryMethod       SellMoreDeliveryMethod
+  resaleLimits         SellMoreResaleLimit[]  @default([])
+  expiresAt            DateTime               @db.Timestamptz(3)
+  remindedAt           DateTime?              @db.Timestamptz(3)
+  closedAt             DateTime?              @db.Timestamptz(3)
+  closeReason          String?
+  version              Int                    @default(0)
+  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
+
+  rounds SellMoreOfferRound[]
+  order  SellMoreOrder?
+
+  @@unique([listingId, buyerOrganisationId], map: "sell_more_offers_one_open_idx", where: raw("(status = 'OPEN'::\"SellMoreOfferStatus\")"))
+  @@index([sellerOrganisationId, status, expiresAt])
+  @@index([buyerOrganisationId, status, expiresAt])
+  @@index([listingId, status])
+  @@index([status, expiresAt])
+  @@map("sell_more_offers")
+}
+
+model SellMoreOfferRound {
+  id          Int           @id @default(autoincrement())
+  offerId     Int
+  offer       SellMoreOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  side        SellMoreSide
+  round       Int
+  priceMinor  Int
+  totalMinor  Int
+  note        String?
+  actorUserId Int
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@unique([offerId, side, round])
+  @@map("sell_more_offer_rounds")
+}
+
+/// Everything agreed is copied here and never changes (R-SM-ORD-03).
+model SellMoreOrder {
+  id                   Int                     @id @default(autoincrement())
+  publicId             String                  @unique @default(cuid())
+  /// "SM-1042", from the sequence sell_more_order_reference_seq. Never proof of access.
+  reference            String                  @unique
+  listingId            Int
+  listing              SellMoreListing         @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  offerId              Int?                    @unique
+  offer                SellMoreOffer?          @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  holdId               Int                     @unique
+  hold                 SellMoreStockHold       @relation(fields: [holdId], references: [id], onDelete: Restrict)
+  sellerOrganisationId Int
+  sellerOrganisation   Organisation            @relation("SellMoreOrderSeller", fields: [sellerOrganisationId], references: [id], onDelete: Restrict)
+  sellerSiteId         Int
+  sellerSite           Site                    @relation("SellMoreOrderSellerSite", fields: [sellerSiteId], references: [id], onDelete: Restrict)
+  buyerOrganisationId  Int
+  buyerOrganisation    Organisation            @relation("SellMoreOrderBuyer", fields: [buyerOrganisationId], references: [id], onDelete: Restrict)
+  buyerSiteId          Int
+  buyerSite            Site                    @relation("SellMoreOrderBuyerSite", fields: [buyerSiteId], references: [id], onDelete: Restrict)
+  buyerUserId          Int
+  snapshotGroupId      Int?
+  snapshotClusterId    Int?
+  snapshotTerritoryId  Int?
+  status               SellMoreOrderStatus
+  title                String
+  imageUrl             String?
+  categoryKey          String
+  productId            Int
+  lotId                Int
+  batchNumber          String
+  batchKey             String
+  foodDateType         FoodDateType
+  foodDate             DateTime?               @db.Date
+  unitsPerCarton       Int?
+  cartonsPerPallet     Int?
+  netWeightKg          Decimal?                @db.Decimal(10, 3)
+  format               SellMoreFormatKey
+  quantity             Int
+  units                Int
+  unitPriceMinor       Int
+  goodsMinor           Int
+  taxRateBps           Int
+  taxMinor             Int
+  currency             String
+  /// Comparison value of the same goods, when a saving was shown (R-SM-RPT-05)
+  comparisonGoodsMinor Int?
+  commissionRule       Json
+  sellerNameHidden     Boolean                 @default(false)
+  sellerDescription    String?
+  deliveryMethod       SellMoreDeliveryMethod
+  freightPaidBy        SellMoreFreightPayer
+  resaleLimits         SellMoreResaleLimit[]   @default([])
+  resaleAcceptedAt     DateTime?               @db.Timestamptz(3)
+  note                 String?
+  sellerTimezone       String
+  buyerTimezone        String
+  /// REQUESTED: the seller must answer by then
+  expiresAt            DateTime?               @db.Timestamptz(3)
+  agreedFor            DateTime?               @db.Date
+  confirmedAt          DateTime?               @db.Timestamptz(3)
+  invoicedAt           DateTime?               @db.Timestamptz(3)
+  invoiceNumber        String?
+  invoiceTerms         String?
+  invoiceDocumentId    Int?
+  dispatchedAt         DateTime?               @db.Timestamptz(3)
+  carrier              String?
+  tracking             String?
+  deliveredAt          DateTime?               @db.Timestamptz(3)
+  autoConfirmAt        DateTime?               @db.Timestamptz(3)
+  /// A recall stops the automatic confirmation (R-SM-REC-06)
+  autoConfirmStoppedAt DateTime?               @db.Timestamptz(3)
+  autoConfirmed        Boolean                 @default(false)
+  completedAt          DateTime?               @db.Timestamptz(3)
+  closedAt             DateTime?               @db.Timestamptz(3)
+  closeReason          String?
+  closedBySide         SellMoreSide?
+  receivedByUserId     Int?
+  acceptedUnits        Int?
+  acceptedMinor        Int?
+  notAcceptedUnits     Int?
+  deliveryReason       SellMoreDeliveryReason?
+  deliveryDetails      String?
+  commissionMinor      Int?
+  returnedUnits        Int?
+  /// [{ units, reason }]
+  notReturned          Json?
+  returnsRecordedAt    DateTime?               @db.Timestamptz(3)
+  /// Reminder steps already sent, e.g. ["answer:4h", "confirm:1"]
+  remindersSent        String[]                @default([])
+  version              Int                     @default(0)
+  createdAt            DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                @updatedAt @db.Timestamptz(3)
+
+  events           SellMoreOrderEvent[]
+  documents        SellMoreDocument[]
+  thread           SellMoreThread?
+  charges          SellMoreCharge[]
+  recallRecipients SellMoreRecallRecipient[]
+
+  @@index([sellerOrganisationId, status, createdAt])
+  @@index([buyerOrganisationId, status, createdAt])
+  @@index([sellerSiteId, status])
+  @@index([buyerSiteId, status])
+  @@index([listingId])
+  @@index([status, expiresAt])
+  @@index([status, autoConfirmAt])
+  @@index([sellerOrganisationId, completedAt])
+  @@index([buyerOrganisationId, completedAt])
+  @@index([completedAt])
+  @@index([sellerOrganisationId, productId, batchKey])
+  @@map("sell_more_orders")
+}
+
+model SellMoreOrderEvent {
+  id          Int                  @id @default(autoincrement())
+  orderId     Int
+  order       SellMoreOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type        String
+  fromStatus  SellMoreOrderStatus?
+  toStatus    SellMoreOrderStatus?
+  /// null = the system
+  side        SellMoreSide?
+  actorUserId Int?
+  data        Json?
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+  @@map("sell_more_order_events")
+}
+
+/// LISTING: one per buyer organisation and listing. ORDER: one per order.
+model SellMoreThread {
+  id                   Int                @id @default(autoincrement())
+  publicId             String             @unique @default(cuid())
+  kind                 SellMoreThreadKind
+  listingId            Int
+  listing              SellMoreListing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  orderId              Int?               @unique
+  order                SellMoreOrder?     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sellerOrganisationId Int
+  sellerSiteId         Int
+  buyerOrganisationId  Int
+  buyerSiteId          Int
+  lastMessageAt        DateTime?          @db.Timestamptz(3)
+  lastMessageSide      SellMoreSide?
+  sellerReadAt         DateTime?          @db.Timestamptz(3)
+  buyerReadAt          DateTime?          @db.Timestamptz(3)
+  createdAt            DateTime           @default(now()) @db.Timestamptz(3)
+
+  messages SellMoreMessage[]
+
+  @@index([sellerOrganisationId, lastMessageAt])
+  @@index([buyerOrganisationId, lastMessageAt])
+  @@index([listingId])
+  @@map("sell_more_threads")
+}
+
+model SellMoreMessage {
+  id        Int            @id @default(autoincrement())
+  publicId  String         @unique @default(cuid())
+  threadId  Int
+  thread    SellMoreThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  side      SellMoreSide
+  userId    Int
+  text      String
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([threadId, id])
+  @@map("sell_more_messages")
+}
+
+model SellMoreSavedSearch {
+  id             Int       @id @default(autoincrement())
+  publicId       String    @unique @default(cuid())
+  organisationId Int
+  userId         Int
+  siteId         Int
+  name           String
+  filters        Json
+  alert          Boolean   @default(false)
+  lastAlertAt    DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, organisationId])
+  @@index([alert, lastAlertAt])
+  @@map("sell_more_saved_searches")
+}
+
+model SellMoreSavingFlag {
+  id                  Int                @id @default(autoincrement())
+  publicId            String             @unique @default(cuid())
+  listingId           Int
+  listing             SellMoreListing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyerOrganisationId Int
+  userId              Int
+  note                String?
+  status              SellMoreFlagStatus @default(OPEN)
+  resolvedByUserId    Int?
+  resolvedAt          DateTime?          @db.Timestamptz(3)
+  resolveReason       String?
+  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@unique([listingId, buyerOrganisationId])
+  @@index([status, createdAt])
+  @@map("sell_more_saving_flags")
+}
+
+/// What a seller owes Saveful. Never BusinessCharge: that one is taken out of Savers payouts (R-SM-FEE-11).
+model SellMoreCharge {
+  id                Int                  @id @default(autoincrement())
+  publicId          String               @unique @default(cuid())
+  /// "commission:<orderId>", "topup:<orgId>:<YYYY-MM>", "onboarding:<orgId>", "credit:<chargeId>:<n>": one charge each
+  dedupeKey         String               @unique
+  organisationId    Int
+  organisation      Organisation         @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  kind              SellMoreChargeKind
+  status            SellMoreChargeStatus @default(SCHEDULED)
+  orderId           Int?
+  order             SellMoreOrder?       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  /// CREDIT: the charge it gives back
+  creditOfId        Int?
+  /// Seller's calendar month, "YYYY-MM"
+  month             String
+  description       String
+  /// Without tax. CREDIT rows are negative.
+  amountMinor       Int
+  taxRateBps        Int
+  taxMinor          Int
+  totalMinor        Int
+  creditedMinor     Int                  @default(0)
+  currency          String
+  marketCode        String
+  attempts          Int                  @default(0)
+  nextTryAt         DateTime?            @db.Timestamptz(3)
+  /// A worker is talking to Stripe; a stale lock is taken over after a few minutes
+  lockedAt          DateTime?            @db.Timestamptz(3)
+  providerInvoiceId String?
+  invoiceUrl        String?
+  /// Enterprise monthly invoice this charge is on
+  statementKey      String?
+  paidAt            DateTime?            @db.Timestamptz(3)
+  failedAt          DateTime?            @db.Timestamptz(3)
+  failureReason     String?
+  note              String?
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+
+  attemptRows SellMoreChargeAttempt[]
+
+  @@index([organisationId, month])
+  @@index([organisationId, status])
+  @@index([status, nextTryAt])
+  @@index([providerInvoiceId])
+  @@index([statementKey])
+  @@map("sell_more_charges")
+}
+
+model SellMoreChargeAttempt {
+  id            Int            @id @default(autoincrement())
+  chargeId      Int
+  charge        SellMoreCharge @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  attempt       Int
+  outcome       String
+  failureReason String?
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([chargeId, attempt])
+  @@map("sell_more_charge_attempts")
+}
+
+/// One row per seller and month once it is closed (R-SM-FEE-05): the top-up is worked out exactly once.
+model SellMoreMonthClose {
+  id              Int      @id @default(autoincrement())
+  organisationId  Int
+  month           String
+  salesMinor      Int
+  commissionMinor Int
+  monthlyFeeMinor Int
+  topUpMinor      Int
+  currency        String
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([organisationId, month])
+  @@map("sell_more_month_closes")
+}
+
+model SellMoreLeftover {
+  id              Int                    @id @default(autoincrement())
+  publicId        String                 @unique @default(cuid())
+  listingId       Int
+  listing         SellMoreListing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  key             SellMoreLeftoverKey
+  status          SellMoreLeftoverStatus @default(PENDING)
+  units           Int
+  weightKg        Decimal?               @db.Decimal(12, 3)
+  disposal        SellMoreDisposal?
+  note            String?
+  /// Sell Again: the new listing · Savers: the Savers listing · Donate: the Connect listing (their number ids)
+  newListingId    Int?
+  saversListingId Int?                   @unique
+  foodListingId   Int?                   @unique
+  /// Savers: the form is opened with this token (R-SM-LEFT-03)
+  prefillToken    String?                @unique
+  createdByUserId Int
+  createdAt       DateTime               @default(now()) @db.Timestamptz(3)
+  doneAt          DateTime?              @db.Timestamptz(3)
+
+  @@index([listingId])
+  @@map("sell_more_leftovers")
+}
+
+model SellMoreRecall {
+  id               Int      @id @default(autoincrement())
+  publicId         String   @unique @default(cuid())
+  organisationId   Int
+  productId        Int
+  productName      String
+  batchNumber      String
+  batchKey         String
+  reason           String
+  instructions     String
+  contactName      String
+  contactPhone     String
+  contactEmail     String
+  /// BUSINESS or ADMIN (Saveful)
+  initiatedBy      String
+  createdByUserId  Int
+  legalConfirmedAt DateTime @db.Timestamptz(3)
+  removedListings  Int      @default(0)
+  closedRequests   Int      @default(0)
+  cancelledOrders  Int      @default(0)
+  /// The Savers recall of the same batch, when there was one (R-SM-REC-03)
+  saversRecallId   String?
+  saversError      String?
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  recipients SellMoreRecallRecipient[]
+  updates    SellMoreRecallUpdate[]
+
+  @@index([organisationId, createdAt])
+  @@map("sell_more_recalls")
+}
+
+model SellMoreRecallRecipient {
+  id                   Int            @id @default(autoincrement())
+  recallId             Int
+  recall               SellMoreRecall @relation(fields: [recallId], references: [id], onDelete: Cascade)
+  orderId              Int
+  order                SellMoreOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  buyerOrganisationId  Int
+  buyerSiteId          Int
+  acknowledgedAt       DateTime?      @db.Timestamptz(3)
+  acknowledgedByUserId Int?
+  remindedAt           DateTime?      @db.Timestamptz(3)
+
+  @@unique([recallId, orderId])
+  @@index([buyerOrganisationId])
+  @@map("sell_more_recall_recipients")
+}
+
+model SellMoreRecallUpdate {
+  id              Int            @id @default(autoincrement())
+  recallId        Int
+  recall          SellMoreRecall @relation(fields: [recallId], references: [id], onDelete: Cascade)
+  text            String
+  createdByUserId Int
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([recallId])
+  @@map("sell_more_recall_updates")
+}
+
+/// Push and email to send, written in the same transaction as the change; one row per event and business.
+model SellMoreNotice {
+  id             Int                  @id @default(autoincrement())
+  dedupeKey      String               @unique
+  type           String
+  organisationId Int
+  siteId         Int?
+  /// Texts, target and link
+  payload        Json
+  status         SellMoreNoticeStatus @default(PENDING)
+  attempts       Int                  @default(0)
+  pushedAt       DateTime?            @db.Timestamptz(3)
+  /// Addresses already emailed, so a retry never sends twice
+  emailedTo      String[]             @default([])
+  nextTryAt      DateTime             @default(now()) @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  sentAt         DateTime?            @db.Timestamptz(3)
+
+  @@index([status, nextTryAt])
+  @@index([organisationId, createdAt])
+  @@map("sell_more_notices")
+}
+
+/// Same key and body → same result; other body → 409 (CONTRACT §A).
+model SellMoreIdempotencyKey {
+  id             Int      @id @default(autoincrement())
+  organisationId Int
+  key            String
+  scope          String
+  bodyHash       String
+  /// Public id (or small object) of what was created; the reply is built from its current state
+  result         Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([organisationId, key])
+  @@index([createdAt])
+  @@map("sell_more_idempotency_keys")
 }

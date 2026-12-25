@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { BillingModel, ModuleKey, ModulePriceKey, OrgType } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { SellMoreTermsRegistry } from '../../marketplace-core/fees/sell-more-terms.registry';
 import { MarketSettingsService } from '../../marketplace-core/markets/market-settings.service';
 import {
   firstDayOfNextMonth,
@@ -69,6 +70,7 @@ export class ModulesViewService {
     private readonly markets: MarketSettingsService,
     private readonly enterprise: EnterpriseScopeService,
     private readonly clock: SaversClock,
+    private readonly sellMoreTerms: SellMoreTermsRegistry,
   ) {}
 
   /** Enterprise plan → ENTERPRISE (prices per org, D06); single-site business → SINGLE; else MULTI. */
@@ -135,6 +137,7 @@ export class ModulesViewService {
     const prices = {} as Record<ModulePriceKey, number | null>;
     for (const key of PRICE_KEYS) prices[key] = resolveModulePrice(ctx.scope, ctx.input.prices, key, null, from.at);
     const { sites, sellMore, complete } = this.lines(preview, ctx);
+    const terms = await this.sellMoreTerms.forOrganisation(organisationId);
 
     return {
       billingModel: ctx.billingModel,
@@ -148,7 +151,7 @@ export class ModulesViewService {
         SELL_MORE: ctx.input.orgModules.SELL_MORE === true,
       },
       sites,
-      sellMore,
+      sellMore: { ...sellMore, terms: terms?.terms ?? null, termsActive: terms?.active ?? false, startsOn: terms?.startsOn ?? null },
       prices,
       monthlyFeeMinor: preview.totalMinor,
       monthlyFeeFrom: preview.monthlyFeeFrom,
@@ -166,6 +169,7 @@ export class ModulesViewService {
     const from = firstDayOfNextMonth(at, ctx.timezone);
     const current = previewMonthlyFee(ctx.input, at);
     const next = previewMonthlyFee(ctx.input, at, { pricesAsOf: from.at });
+    const terms = await this.sellMoreTerms.forOrganisation(organisationId);
     return {
       scope: ctx.scope,
       currency: ctx.currency,
@@ -175,6 +179,7 @@ export class ModulesViewService {
       current: this.lines(current, ctx),
       next: this.lines(next, ctx),
       changeMinor: next.totalMinor - current.totalMinor,
+      sellMore: { enabled: next.sellMore.enabled, terms: terms?.terms ?? null, termsActive: terms?.active ?? false, startsOn: terms?.startsOn ?? null },
     };
   }
 

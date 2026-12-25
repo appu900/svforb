@@ -84,7 +84,35 @@ export const SAVERS_TABLES: readonly string[] = [
 ];
 
 /** Sell More tables, children before parents. Each milestone that adds a table appends it here. */
-export const SELL_MORE_TABLES: readonly string[] = [];
+export const SELL_MORE_TABLES: readonly string[] = [
+  'sell_more_notices',
+  'sell_more_idempotency_keys',
+  'sell_more_recall_updates',
+  'sell_more_recall_recipients',
+  'sell_more_recalls',
+  'sell_more_leftovers',
+  'sell_more_month_closes',
+  'sell_more_charge_attempts',
+  'sell_more_charges',
+  'sell_more_saving_flags',
+  'sell_more_saved_searches',
+  'sell_more_messages',
+  'sell_more_threads',
+  'sell_more_order_events',
+  'sell_more_documents',
+  'sell_more_orders',
+  'sell_more_offer_rounds',
+  'sell_more_offers',
+  'sell_more_stock_holds',
+  'sell_more_listing_events',
+  'sell_more_declarations',
+  'sell_more_listing_formats',
+  'sell_more_listings',
+  'stock_lots',
+  'sell_more_profiles',
+  'sell_more_org_terms',
+  'sell_more_market_settings',
+];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 

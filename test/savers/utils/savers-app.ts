@@ -10,13 +10,14 @@ import {
   Global,
   INestApplication,
   Module,
+  Type,
   ValidationPipe,
 } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { Test } from '@nestjs/testing';
+import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import {
   EnterpriseRole,
   OrgRole,
@@ -368,6 +369,9 @@ export class RecordingConnectListingQueue {
 export interface SaversAppOptions {
   /** S8c socket specs: the real `/savers` gateway and Redis fan-out instead of RecordingRealtime. */
   realSocket?: boolean;
+  /** Sell More specs add their module and overrides on top of the same app. */
+  imports?: Type<unknown>[];
+  configure?: (builder: TestingModuleBuilder) => void;
 }
 
 export async function createSaversApp(
@@ -401,6 +405,7 @@ export async function createSaversApp(
       TestSubscriptionsModule,
       SaversModule,
       InternalApiModule,
+      ...(options.imports ?? []),
     ],
     providers: [JwtStrategy],
   })
@@ -448,6 +453,7 @@ export async function createSaversApp(
   // Socket specs keep the real gateway + Redis fan-out; every other spec records emits.
   if (!options.realSocket)
     builder.overrideProvider(SAVERS_REALTIME).useValue(realtime);
+  options.configure?.(builder);
   const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication({ logger: false, rawBody: true });

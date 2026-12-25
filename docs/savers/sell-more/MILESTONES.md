@@ -8,8 +8,8 @@ Read `BASE_PROMPT.md`, then `SPEC.md`, `CONTRACT.md` and `TESTING.md`. Paths bel
 
 | # | Milestone | Needs | Unblocks | Status |
 |---|---|---|---|---|
-| SM0 | Groundwork and billing fix | none | everything, BM0, PM0 | ☐ |
-| SM1 | Fees and market settings | SM0 | PM5 | ☐ |
+| SM0 | Groundwork and billing fix | none | everything, BM0, PM0 | 🔨 built, not tested |
+| SM1 | Fees and market settings | SM0 | PM5 | 🔨 built, not tested |
 | SM2 | Verification, roles, setup | SM1 | BM1 | ☐ |
 | SM3 | Inventory | SM2 | BM2 | ☐ |
 | SM4 | Listings | SM3 | BM3 | ☐ |

@@ -253,6 +253,12 @@ import { SaversAnalyticsService } from './insights/analytics.service';
     InsightsQuery,
     InsightsScopeService,
     SaversAnalyticsService,
+    // Sell More reuses the same access rules, products and recalls.
+    ProductAccessPolicy,
+    ProductsService,
+    RecallService,
+    SiteAdminScope,
+    EnterpriseScopeService,
   ],
 })
 export class SaversModule {}
