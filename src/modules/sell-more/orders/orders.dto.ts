@@ -13,6 +13,7 @@ export class OrdersQueryDto extends SellMorePageDto {
   @ApiProperty({ enum: SellMoreSide }) @IsEnum(SellMoreSide) role!: SellMoreSide;
   @ApiPropertyOptional({ enum: ['ACTIVE', 'COMPLETED'], default: 'ACTIVE' }) @IsOptional() @IsIn(['ACTIVE', 'COMPLETED']) tab?: 'ACTIVE' | 'COMPLETED';
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) siteId?: number;
+  @ApiPropertyOptional({ description: 'Only orders of this listing (rows and counts)' }) @IsOptional() @IsString() @MaxLength(64) listingId?: string;
 }
 
 export class ConfirmOrderDto extends VersionDto {

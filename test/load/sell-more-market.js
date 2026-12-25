@@ -38,6 +38,12 @@ export const options = {
 
 const headers = (token, more) => Object.assign({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, more);
 
+/** The API only takes a real UUID as Idempotency-Key. */
+function uuid() {
+  const h = crypto.hexEncode(crypto.randomBytes(16));
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 export function setup() {
   return { buyAt: Date.now() + 25000 };
 }
@@ -58,7 +64,7 @@ export function buy(data) {
   const wait = data.buyAt - Date.now();
   if (wait > 0) sleep(wait / 1000);
   const body = { siteId: buyer.siteId, format: 'CARTON', quantity: 40, deliveryMethod: 'BUYER_COLLECTS', acceptedResaleLimits: ['NOT_FOR_RETAIL'], expectedGoodsMinor: 48000 };
-  const res = http.post(`${BASE}/market/${fixtures.hotListing}/buy`, JSON.stringify(body), { headers: headers(buyer.tokens[0], { 'Idempotency-Key': crypto.hexEncode(crypto.randomBytes(16)) }), tags: { name: 'buy' } });
+  const res = http.post(`${BASE}/market/${fixtures.hotListing}/buy`, JSON.stringify(body), { headers: headers(buyer.tokens[0], { 'Idempotency-Key': uuid() }), tags: { name: 'buy' } });
   if (res.status === 201) bought.add(1);
   else if (res.status === 409) soldOut.add(1);
   else if (res.status >= 500) serverErrors.add(1);

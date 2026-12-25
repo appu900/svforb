@@ -237,7 +237,8 @@ MESSAGE, ADD_UPDATE` · fees `PAY_NOW` · admin `APPROVE, REJECT, SUSPEND, UNSUS
 | Saved search | `siteId?` |
 | Offer | `askingMinor`, `currentMinor` are totals; per unit: `askingPriceMinor, currentPriceMinor, counterRange { fromMinor, toMinor }\|null`. Also `formatQuantity, weightKg, threadId, closeReason` |
 | Thread | `role, reference, listingId, orderId, hasMore`; in lists `messages: []` |
-| Order | `contact { name, phone, email }\|null, documents[], pickup, deliverTo, agreedFrom, agreedTo, carrier, tracking, note, closeReason, closedBy, receive { format, orderedQuantity, pricePerFormatMinor }`; `confirm` also takes `agreedFrom, agreedTo` (`HH:mm`) |
+| Order | `productId\|null` (seller only), `contact { name, phone, email }\|null, documents[], pickup, deliverTo, agreedFrom, agreedTo, carrier, tracking, note, closeReason, closedBy, receive { format, orderedQuantity, pricePerFormatMinor }`; `confirm` also takes `agreedFrom, agreedTo` (`HH:mm`) |
+| Lists | `?listingId=` on orders and offers, `?kind=LISTING\|ORDER` on threads |
 | Orders list | `counts { active, completed }`; buyer `month { label, spentMinor, foodBoughtKg, savedMinor, currency }\|null` |
 | Fees | `salesMinor, closed, started, blocked, card.brand`; charges `?month=` and `description, orderId, currency, createdAt, paidAt` |
 | Leftover | `batchNumber, siteId, siteTimezone, unitsPerCarton, netWeightKg, foodDateType, resaleLimits`; option `SAVERS` has `sites [{ id, name }]`. `sell-again` `quantity` = products or `{ format, amount }` |

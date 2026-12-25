@@ -11,7 +11,7 @@ import { orderActions, orderStatusLabel } from './order-machine';
 const S = SellMoreOrderStatus;
 
 export const ORDER_INCLUDE = {
-  listing: { select: { publicId: true, marketCode: true, loadingNotes: true, pickupDays: true, pickupFrom: true, pickupTo: true } },
+  listing: { select: { publicId: true, marketCode: true, loadingNotes: true, pickupDays: true, pickupFrom: true, pickupTo: true, product: { select: { publicId: true } } } },
   sellerSite: { select: { name: true, organisationName: true, address: true, state: true } },
   buyerSite: { select: { name: true, organisationName: true, address: true, state: true } },
   thread: { select: { publicId: true } },
@@ -155,6 +155,8 @@ export function orderView(o: OrderRow, x: OrderContext) {
     version: o.version,
     role: x.side,
     listingId: seller || !([S.COMPLETED, S.REJECTED] as SellMoreOrderStatus[]).includes(o.status) ? o.listing.publicId : null,
+    // Only for the seller: it could link two listings of a hidden seller.
+    productId: seller ? o.listing.product.publicId : null,
     status: o.status,
     statusLabel: orderStatusLabel(o.status, part),
     other: seller ? party(x.other, o.buyerSite) : sellerPartyOf(o, x.other, o.sellerSite),

@@ -139,9 +139,12 @@ export class SellMoreOrdersService implements OnModuleInit {
     this.access.requireView(caller, q.role);
     const siteId = await this.access.siteFilter(caller, q.siteId);
     const seller = q.role === SellMoreSide.SELLER;
-    const base: Prisma.SellMoreOrderWhereInput = seller
-      ? { sellerOrganisationId: caller.organisationId, ...(siteId !== undefined ? { sellerSiteId: siteId } : {}) }
-      : { buyerOrganisationId: caller.organisationId, ...(siteId !== undefined ? { buyerSiteId: siteId } : {}) };
+    const base: Prisma.SellMoreOrderWhereInput = {
+      ...(seller
+        ? { sellerOrganisationId: caller.organisationId, ...(siteId !== undefined ? { sellerSiteId: siteId } : {}) }
+        : { buyerOrganisationId: caller.organisationId, ...(siteId !== undefined ? { buyerSiteId: siteId } : {}) }),
+      ...(q.listingId ? { listing: { publicId: q.listingId } } : {}),
+    };
     const active = (q.tab ?? 'ACTIVE') === 'ACTIVE';
     const p = pageOf(q);
     const [counts, rows] = await Promise.all([

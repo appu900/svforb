@@ -126,6 +126,16 @@ describe('SM7 orders and delivery', () => {
     expect((await sell.get('/sell-more/orders?role=SELLER')).body).toMatchObject({ counts: { active: 1, completed: 0 }, rows: [{ id: o.id }] });
   });
 
+  it('orders can be narrowed to one listing, and only the seller gets the product id', async () => {
+    const { listing } = await publishedListing(t, seller);
+    const o = await confirmedOrder(t, seller, buyer, listing.id);
+    const mine = (await sell.get(`/sell-more/orders?role=SELLER&listingId=${listing.id}`).expect(200)).body;
+    expect(mine).toMatchObject({ counts: { active: 1, completed: 0 }, rows: [{ id: o.id }] });
+    expect(mine.rows[0].productId).toEqual(expect.any(String));
+    expect((await sell.get('/sell-more/orders?role=SELLER&listingId=another').expect(200)).body).toMatchObject({ counts: { active: 0, completed: 0 }, rows: [] });
+    expect((await shop.get(`/sell-more/orders/${o.id}`).expect(200)).body.productId).toBeNull();
+  });
+
   it('scenario 6: 16 of 20 pallets sold → the whole-lot price is withdrawn', async () => {
     const { listing } = await publishedListing(t, seller);
     await finishedOrder(t, seller, buyer, listing.id, { format: 'PALLET', quantity: 16, expectedGoodsMinor: 704000 });
