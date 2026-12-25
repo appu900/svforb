@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Prisma, SellMoreDocument, SellMoreDocumentKind, SellMoreDocumentPurpose, SellMoreDocumentStatus, SellMoreOrderStatus } from '@prisma/client';
 import { IsEnum, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
@@ -8,6 +8,7 @@ import { S3Service } from '../../../uploads/s3/s3.service';
 import { SaversClock } from '../../savers/savers-clock';
 import { SellMoreAccessService, SellMoreCaller } from '../access/sell-more-access.service';
 import { Tx } from '../common/sell-more-tx';
+import { MINUTE_MS, SellMoreJobRegistry } from '../jobs/job-registry';
 import { sellMoreError } from '../sell-more.errors';
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -54,7 +55,7 @@ export function docView(d: Pick<SellMoreDocument, 'publicId' | 'kind'>, availabl
 
 /** Private files: spec sheets, invoices, delivery photos (R-SM-INV-09). */
 @Injectable()
-export class SellMoreDocumentsService {
+export class SellMoreDocumentsService implements OnModuleInit {
   private readonly logger = new Logger(SellMoreDocumentsService.name);
 
   constructor(
@@ -62,7 +63,12 @@ export class SellMoreDocumentsService {
     private readonly s3: S3Service,
     private readonly access: SellMoreAccessService,
     private readonly clock: SaversClock,
+    private readonly jobs: SellMoreJobRegistry,
   ) {}
+
+  onModuleInit(): void {
+    this.jobs.register({ name: 'documents.unused', everyMs: 60 * MINUTE_MS, run: () => this.sweepUnused() });
+  }
 
   async start(caller: SellMoreCaller, dto: SellMoreDocumentDto) {
     this.access.requirePerson(caller, dto.purpose === SellMoreDocumentPurpose.DELIVERY_PHOTO ? 'BUYER' : 'SELLER');

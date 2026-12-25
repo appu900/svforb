@@ -70,4 +70,10 @@ export function sellMoreError(
   return new SellMoreException(key, message, details);
 }
 
+/** Code of any marketplace error (Savers or Sell More), for turning one into the other. */
+export function errorCodeOf(err: unknown): string | null {
+  const body = err instanceof HttpException ? (err.getResponse() as { code?: unknown }) : null;
+  return typeof body?.code === 'string' ? body.code : null;
+}
+
 export const SELL_MORE_ERROR_KEYS = Object.keys(ERRORS) as SellMoreErrorKey[];

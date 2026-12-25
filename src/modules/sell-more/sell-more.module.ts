@@ -1,4 +1,6 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { EnterpriseScopeService } from '../enterprise/services/enterprise-scope.service';
 import { MarketplaceCoreModule } from '../marketplace-core/marketplace-core.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { SaversModule } from '../savers/savers.module';
@@ -11,6 +13,13 @@ import { SellMoreTx } from './common/sell-more-tx';
 import { SellMoreDocumentsService } from './documents/documents.service';
 import { SellMoreInventoryController } from './inventory/inventory.controller';
 import { SellMoreLotsService } from './inventory/lots.service';
+import { SellMoreJobRegistry } from './jobs/job-registry';
+import { SELL_MORE_QUEUE, SellMoreQueue } from './jobs/sell-more.queue';
+import { SellMoreWorker } from './jobs/sell-more.worker';
+import { SellMoreListingLifecycle } from './listings/listing-lifecycle.service';
+import { SellMoreListingsController } from './listings/listings.controller';
+import { SellMoreListingsService } from './listings/listings.service';
+import { SellMoreParties } from './market/party.service';
 import { SellMoreNotices } from './notices/notice.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
 import { SellMoreAdminSettingsService } from './settings/admin-settings.service';
@@ -24,7 +33,7 @@ import { SellMoreSetupService } from './setup/setup.service';
  * `marketplace-core` and `savers` never import from here; they expose hooks that this module registers with.
  */
 @Module({
-  imports: [MarketplaceCoreModule, SaversModule, PaymentsModule],
+  imports: [BullModule.registerQueue({ name: SELL_MORE_QUEUE }), MarketplaceCoreModule, SaversModule, PaymentsModule],
   controllers: [
     // SM1: fees and settings (D09)
     SellMoreAdminSettingsController,
@@ -33,6 +42,8 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreAdminBusinessesController,
     // SM3: inventory and private documents
     SellMoreInventoryController,
+    // SM4: listings
+    SellMoreListingsController,
   ],
   providers: [
     SellMoreTx,
@@ -46,6 +57,14 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreAdminBusinessesService,
     SellMoreDocumentsService,
     SellMoreLotsService,
+    SellMoreJobRegistry,
+    SellMoreQueue,
+    SellMoreWorker,
+    // Needs only Prisma, so it is provided here as SaversModule does
+    EnterpriseScopeService,
+    SellMoreParties,
+    SellMoreListingLifecycle,
+    SellMoreListingsService,
   ],
 })
 export class SellMoreModule {}

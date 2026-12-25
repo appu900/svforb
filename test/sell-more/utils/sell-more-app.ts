@@ -2,6 +2,9 @@ import { AbnStatus, ModuleKey, Organisation, OrgRole, OrgType, PlatformRole, Pri
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { seedSavers } from '../../../prisma/seed-savers';
+import { SellMoreJobRegistry } from '../../../src/modules/sell-more/jobs/job-registry';
+import { SellMoreQueue } from '../../../src/modules/sell-more/jobs/sell-more.queue';
+import { SellMoreWorker } from '../../../src/modules/sell-more/jobs/sell-more.worker';
 import { SellMoreModule } from '../../../src/modules/sell-more/sell-more.module';
 import { createSaversApp, SaversAppOptions, SaversTestApp } from '../../savers/utils/savers-app';
 import { createOrganisation, createPlatformAdmin, createSite, createUser, truncateSellMore } from '../../utils/db';
@@ -20,7 +23,22 @@ export interface TestBusiness {
 /** The Savers test app plus Sell More, with SELL_MORE_ENABLED on. */
 export async function createSellMoreApp(now = NOW, options: SaversAppOptions = {}): Promise<SaversTestApp> {
   process.env.SELL_MORE_ENABLED = 'true';
-  return createSaversApp(now, { ...options, imports: [SellMoreModule, ...(options.imports ?? [])] });
+  return createSaversApp(now, {
+    ...options,
+    imports: [SellMoreModule, ...(options.imports ?? [])],
+    configure: (builder) => {
+      // Timers never run on their own in specs: `runJob` runs one.
+      builder.overrideProvider(SellMoreQueue).useValue({}).overrideProvider(SellMoreWorker).useValue({});
+      options.configure?.(builder);
+    },
+  });
+}
+
+export const runJob = (t: SaversTestApp, name: string): Promise<void> => t.app.get(SellMoreJobRegistry).run(name);
+
+/** Moves the test clock. */
+export function setNow(t: SaversTestApp, at: string | Date): void {
+  t.clock.set(new Date(at));
 }
 
 /** Clean tables, AU market live and the Sell More rates switched on (10% and $99) from 1 Jan 2026. */
@@ -155,4 +173,37 @@ export function lotBody(product: Product, b: TestBusiness, over: Record<string, 
     locationNote: 'Bay 4',
     ...over,
   };
+}
+
+/** The client's M05/M06 example: $12.00 a carton, $440 a pallet, $8,000 the lot; 15 Dec to 10 Jan. */
+export const EXAMPLE_TERMS = {
+  formats: [
+    { format: 'CARTON', enabled: true, priceMinor: 1200, minQuantity: 10, multipleOf: 5 },
+    { format: 'PALLET', enabled: true, priceMinor: 44000, minQuantity: 1 },
+    { format: 'WHOLE_LOT', enabled: true, priceMinor: 800000 },
+    { format: 'UNIT', enabled: false },
+  ],
+  buyersCan: ['BUY_NOW', 'OFFER', 'QUESTION'],
+  minimumOrderMinor: 25000,
+  comparison: { type: 'NORMAL_WHOLESALE', format: 'CARTON', priceMinor: 1800, genuineConfirmed: true },
+  availableFrom: '2026-12-13',
+  availableUntil: '2027-01-10',
+  pickupTimes: { days: ['MON', 'TUE', 'WED', 'THU', 'FRI'], from: '06:00', to: '14:00' },
+  deliveryMethods: ['BUYER_COLLECTS', 'THIRD_PARTY_FREIGHT'],
+  freightPaidBy: 'BUYER',
+  loadingNotes: 'Forklift on site. Refrigerated transport needed.',
+  buyerStates: [] as string[],
+  hideSellerName: true,
+  resaleLimits: ['NOT_FOR_RETAIL'],
+};
+
+/** A lot and a listing of it, published through the API. */
+export async function publishedListing(t: SaversTestApp, b: TestBusiness, over: Record<string, unknown> = {}, lot: Record<string, unknown> = {}, product?: Product) {
+  const me = api(t, b.token);
+  const p = product ?? (await yoghurt(t, b));
+  const created = (await me.post('/sell-more/lots', lotBody(p, b, lot)).expect(201)).body;
+  const draft = (await me.post('/sell-more/listings', { lotId: created.id, quantity: { format: 'WHOLE_LOT', amount: 1 } }).expect(201)).body;
+  const saved = (await me.patch(`/sell-more/listings/${draft.id}`, { version: draft.version, ...EXAMPLE_TERMS, ...over }).expect(200)).body;
+  const live = (await me.post(`/sell-more/listings/${draft.id}/publish`, { version: saved.version, declarationAccepted: true, termsVersion: TERMS }).expect(200)).body;
+  return { product: p, lot: created, listing: live };
 }

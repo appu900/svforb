@@ -12,7 +12,7 @@ Read `BASE_PROMPT.md`, then `SPEC.md`, `CONTRACT.md` and `TESTING.md`. Paths bel
 | SM1 | Fees and market settings | SM0 | PM5 | 🔨 built, not tested |
 | SM2 | Verification, roles, setup | SM1 | BM1 | 🔨 built, not tested |
 | SM3 | Inventory | SM2 | BM2 | 🔨 built, not tested |
-| SM4 | Listings | SM3 | BM3 | ☐ |
+| SM4 | Listings | SM3 | BM3 | 🔨 built, not tested |
 | SM5 | Marketplace | SM4 | BM4, PM1 | ☐ |
 | SM6 | Buying: requests, offers, messages | SM5 | BM4, BM5, PM1 | ☐ |
 | SM7 | Orders and delivery | SM6 | BM6, PM1 | ☐ |

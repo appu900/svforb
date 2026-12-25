@@ -79,6 +79,11 @@ export interface SellMoreSwitchedOffHandler {
       afterCommit: (() => void | Promise<void>)[];
     },
   ): Promise<void>;
+  /** The same, when it comes back on. */
+  onSellMoreSwitchedOn(
+    tx: Prisma.TransactionClient,
+    event: { organisationId: number; actor: ModuleSwitchActor; reason: string | null; afterCommit: (() => void | Promise<void>)[] },
+  ): Promise<void>;
 }
 
 export const MODULE_AUDIT_ACTION = {
@@ -276,6 +281,11 @@ export class ModuleSwitchService {
         this.logger.log(`Savers switched off org=${organisationId} sites=${saversSwitchedOffSiteIds.join(',')}`);
       }
 
+      if (applied.some((a) => a.level === 'ORG' && a.module === ModuleKey.SELL_MORE && !a.before && a.after)) {
+        for (const handler of this.sellMoreOffHandlers) {
+          await handler.onSellMoreSwitchedOn(tx, { organisationId, actor, reason: why, afterCommit });
+        }
+      }
       if (applied.some((a) => a.level === 'ORG' && a.module === ModuleKey.SELL_MORE && a.before === true && !a.after)) {
         for (const handler of this.sellMoreOffHandlers) {
           await handler.onSellMoreSwitchedOff(tx, { organisationId, actor, reason: why, afterCommit });

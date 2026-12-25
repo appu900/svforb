@@ -185,6 +185,25 @@ export class StockService {
     return this.summary(productId, siteId, tx);
   }
 
+  /** Stock not listed or offered anywhere; null when this product isn't tracked at the site (so nothing limits it). */
+  async freeIfTracked(productId: number, siteId: number, db: Tx | PrismaService = this.prisma): Promise<number | null> {
+    const balance = await db.stockBalance.findUnique({ where: { productId_siteId: { productId, siteId } } });
+    return balance ? balance.onHandUnits - (await committedUnits(db, productId, siteId)) : null;
+  }
+
+  /** Releases up to `units` of what one source (a listing) still holds, oldest first. Returns how many were released. */
+  async releaseFromSource(source: StockSource, units: number, options: Pick<ConsumeOptions, 'actorUserId' | 'movementType'>, tx: Tx): Promise<number> {
+    const allocations = await tx.stockAllocation.findMany({ where: { sourceType: source.type, sourceId: source.id, status: StockAllocationStatus.ACTIVE }, orderBy: { id: 'asc' }, select: { id: true, units: true } });
+    let left = units;
+    for (const a of allocations) {
+      const n = Math.min(left, a.units);
+      if (n < 1) continue;
+      await this.release(a.id, { ...options, units: n }, tx);
+      left -= n;
+    }
+    return units - left;
+  }
+
   /** Locks the balance row, if there is one. Call it before locking a stock lot (Sell More lock order R-SM-INV-08). */
   async lock(productId: number, siteId: number, tx: Tx): Promise<void> {
     await lockBalance(tx, productId, siteId);

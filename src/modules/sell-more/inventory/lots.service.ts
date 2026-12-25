@@ -13,7 +13,7 @@ import { SellMoreTx, Tx } from '../common/sell-more-tx';
 import { cleanText } from '../common/text-guard';
 import { dateOnly, productView } from '../common/views';
 import { MAX_LOT_DOCUMENTS, SellMoreDocumentsService, docView } from '../documents/documents.service';
-import { sellMoreError } from '../sell-more.errors';
+import { errorCodeOf, sellMoreError } from '../sell-more.errors';
 import { CreateLotDto, InventoryQueryDto, LotsQueryDto, UpdateLotDto } from './inventory.dto';
 
 /** Used only for sites with no time zone of their own. */
@@ -316,7 +316,7 @@ export class SellMoreLotsService {
     try {
       await this.stock.adjustIfTracked(lot.productId, lot.siteId, delta, { type: 'STOCK_LOT', id: lot.publicId }, userId, tx);
     } catch (err) {
-      if ((err as { code?: string }).code === 'SAVERS_INVALID_QUANTITY') throw sellMoreError('LOT_IN_USE', 'This stock is listed or offered somewhere else, so it can’t be lowered this far.');
+      if (errorCodeOf(err) === 'SAVERS_INVALID_QUANTITY') throw sellMoreError('LOT_IN_USE', 'This stock is listed or offered somewhere else, so it can’t be lowered this far.');
       throw err;
     }
   }
