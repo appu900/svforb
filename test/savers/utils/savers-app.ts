@@ -122,6 +122,23 @@ export class FakeS3Service {
       url: `https://test-bucket.s3.test.amazonaws.com/${key}`,
     });
   }
+  /** Sell More private files: `objects` stands in for the bucket; specs put the bytes there. */
+  objects = new Map<string, Buffer>();
+  createPrivatePut(key: string): Promise<string> {
+    return Promise.resolve(`https://test-bucket.s3.test.amazonaws.com/${key}?X-Amz-Signature=put`);
+  }
+  createPrivateGet(key: string, filename: string): Promise<string> {
+    return Promise.resolve(`https://test-bucket.s3.test.amazonaws.com/${key}?name=${filename}`);
+  }
+  copyKey(from: string, to: string): Promise<void> {
+    const file = this.objects.get(from);
+    if (file) this.objects.set(to, file);
+    return Promise.resolve();
+  }
+  inspect(key: string, bytes = 16): Promise<{ sizeBytes: number; start: Buffer } | null> {
+    const file = this.objects.get(key);
+    return Promise.resolve(file ? { sizeBytes: file.length, start: file.subarray(0, bytes) } : null);
+  }
   /** S11c issue photos: a fake 15-minute read link. */
   createPresignedGet(key: string): Promise<string> {
     return Promise.resolve(`https://test-bucket.s3.test.amazonaws.com/${key}?X-Amz-Signature=get`);

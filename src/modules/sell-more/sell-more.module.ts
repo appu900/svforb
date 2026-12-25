@@ -8,6 +8,9 @@ import { SellMoreAdminBusinessesController } from './admin/admin-businesses.cont
 import { SellMoreAdminBusinessesService } from './admin/admin-businesses.service';
 import { SellMoreLive } from './common/live';
 import { SellMoreTx } from './common/sell-more-tx';
+import { SellMoreDocumentsService } from './documents/documents.service';
+import { SellMoreInventoryController } from './inventory/inventory.controller';
+import { SellMoreLotsService } from './inventory/lots.service';
 import { SellMoreNotices } from './notices/notice.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
 import { SellMoreAdminSettingsService } from './settings/admin-settings.service';
@@ -28,6 +31,8 @@ import { SellMoreSetupService } from './setup/setup.service';
     // SM2: set-up, permissions, approval
     SellMoreSetupController,
     SellMoreAdminBusinessesController,
+    // SM3: inventory and private documents
+    SellMoreInventoryController,
   ],
   providers: [
     SellMoreTx,
@@ -39,6 +44,8 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreBusinessHooks,
     SellMoreSetupService,
     SellMoreAdminBusinessesService,
+    SellMoreDocumentsService,
+    SellMoreLotsService,
   ],
 })
 export class SellMoreModule {}

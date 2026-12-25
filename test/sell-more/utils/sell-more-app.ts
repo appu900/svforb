@@ -1,4 +1,4 @@
-import { AbnStatus, ModuleKey, Organisation, OrgRole, OrgType, PlatformRole, SellMoreBusinessType, SellMoreVerificationStatus, Site, User } from '@prisma/client';
+import { AbnStatus, ModuleKey, Organisation, OrgRole, OrgType, PlatformRole, Prisma, Product, SellMoreBusinessType, SellMoreVerificationStatus, Site, User } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { seedSavers } from '../../../prisma/seed-savers';
@@ -117,5 +117,42 @@ export function api(t: SaversTestApp, token: string) {
     put: (path: string, body: object) => http().put(at(path)).set('Authorization', `Bearer ${token}`).send(body),
     patch: (path: string, body: object) => http().patch(at(path)).set('Authorization', `Bearer ${token}`).send(body),
     delete: (path: string) => http().delete(at(path)).set('Authorization', `Bearer ${token}`),
+  };
+}
+
+export async function yoghurt(t: SaversTestApp, b: TestBusiness, over: Partial<Prisma.ProductUncheckedCreateInput> = {}): Promise<Product> {
+  return t.prisma.product.create({
+    data: {
+      organisationId: b.org.id,
+      scope: 'ORG',
+      kind: 'ITEM',
+      name: 'Greek Yoghurt 1 kg',
+      description: 'Plain Greek yoghurt.',
+      categoryKey: 'DAIRY_EGGS',
+      foodType: 'READY_TO_EAT',
+      storage: 'CHILLED',
+      storageNotes: '0–4°C',
+      allergens: ['MILK'],
+      netWeightKg: '1.000',
+      itemsPerCarton: 12,
+      cartonsPerPallet: 40,
+      sku: 'FVD-GY1000',
+      ...over,
+    },
+  });
+}
+
+export function lotBody(product: Product, b: TestBusiness, over: Record<string, unknown> = {}) {
+  return {
+    productId: product.publicId,
+    siteId: b.site.id,
+    pallets: 20,
+    batchNumber: 'L2391',
+    foodDateType: 'BEST_BEFORE',
+    foodDate: '2027-01-14',
+    condition: 'GOOD',
+    surplusReason: 'PRODUCTION_OVERRUN',
+    locationNote: 'Bay 4',
+    ...over,
   };
 }

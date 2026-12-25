@@ -185,6 +185,26 @@ export class StockService {
     return this.summary(productId, siteId, tx);
   }
 
+  /** Locks the balance row, if there is one. Call it before locking a stock lot (Sell More lock order R-SM-INV-08). */
+  async lock(productId: number, siteId: number, tx: Tx): Promise<void> {
+    await lockBalance(tx, productId, siteId);
+  }
+
+  /**
+   * Stock that arrived or left outside a sale (a Sell More lot added, corrected, or thrown away). Changes the balance only
+   * when one exists: creating a row here would suddenly limit Savers listings that have no tracked stock (R-SM-INV-07).
+   */
+  async adjustIfTracked(productId: number, siteId: number, delta: number, ref: StockSource, actorUserId: number | null, tx: Tx): Promise<void> {
+    if (delta === 0) return;
+    const balance = await lockBalance(tx, productId, siteId);
+    if (!balance) return;
+    const onHandUnits = balance.onHandUnits + delta;
+    const committed = await committedUnits(tx, productId, siteId);
+    if (onHandUnits < committed) throw invalidQuantity('Stock on hand cannot be less than the units already listed or offered.', { committed });
+    await tx.stockBalance.update({ where: { productId_siteId: { productId, siteId } }, data: { onHandUnits } });
+    await tx.stockMovement.create({ data: { productId, siteId, type: StockMovementType.ADJUSTED, units: delta, refType: ref.type, refId: ref.id, actorUserId } });
+  }
+
   /** B04C panel for one product at one site. */
   async summary(productId: number, siteId: number, tx?: Tx): Promise<StockSummary> {
     const db = tx ?? this.prisma;
@@ -197,7 +217,12 @@ export class StockService {
     });
     const product = await db.product.findUnique({ where: { id: productId }, select: { netWeightKg: true } });
     const byPathway = new Map<Pathway, number>(groups.map((g) => [g.pathway, g._sum.units ?? 0]));
-    return buildSummary(siteId, balance?.onHandUnits ?? null, byPathway, product?.netWeightKg ?? null);
+    // No tracked balance: what is still in Sell More stock lots, plus what is listed elsewhere, is the stock (R-SM-INV-07).
+    const lots = balance ? null : await db.stockLot.aggregate({ where: { productId, siteId }, _count: { _all: true }, _sum: { totalUnits: true, soldUnits: true, movedOutUnits: true } });
+    const inLots = lots && lots._count._all > 0 ? (lots._sum.totalUnits ?? 0) - (lots._sum.soldUnits ?? 0) - (lots._sum.movedOutUnits ?? 0) : null;
+    const elsewhere = [Pathway.SAVERS, Pathway.CONNECT, Pathway.MFC].reduce((sum, p) => sum + (byPathway.get(p) ?? 0), 0);
+    const onHand = balance?.onHandUnits ?? (inLots === null ? null : inLots + elsewhere);
+    return buildSummary(siteId, onHand, byPathway, product?.netWeightKg ?? null);
   }
 
   private async change(

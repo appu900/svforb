@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { ModuleKey, ModuleScope, PlatformRole } from '@prisma/client';
+import { ModuleKey, ModuleScope, PlatformRole, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { Jwtpayload } from '../../auth/interface/jwt.interface';
 import { SubscriptionAccessService } from '../../subscriptions/services/subscription-access.service';
