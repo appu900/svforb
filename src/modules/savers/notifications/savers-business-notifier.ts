@@ -517,14 +517,20 @@ export class PushSaversBusinessNotifier implements SaversBusinessNotifier {
       });
       const { push, email } = splitByChannel(recipients, prefs);
       if (push.length) {
-        await this.notifications.send({
-          title: copy.title,
-          body: copy.body,
-          data: { type, organisationId: String(organisationId), ...data },
-          deepLink,
-          targetUserIds: push.map(String),
-          targetApp: 'business',
-        });
+        // Nobody with the app installed, or a push that fails, must not cost the others their email.
+        try {
+          await this.notifications.send({
+            title: copy.title,
+            body: copy.body,
+            data: { type, organisationId: String(organisationId), ...data },
+            deepLink,
+            targetUserIds: push.map(String),
+            targetApp: 'business',
+            allowEmptyTargets: true,
+          });
+        } catch (err) {
+          this.logger.error(`Savers ${type} push failed for org ${organisationId}: ${(err as Error).message}`);
+        }
       }
       if (email.length) await this.email_(type, email, copy);
     } catch (err) {

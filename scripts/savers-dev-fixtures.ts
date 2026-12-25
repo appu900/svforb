@@ -83,8 +83,9 @@ async function seed(t: SaversTestApp): Promise<string[]> {
     await internal(`${base}/orders/${orderId}/payment-status`, undefined, consumer, 200);
     return orderId;
   };
-  const list = (p: Product, siteId: number, start: number, quantityTotal: number, saverPriceMinor: number, referencePriceMinor: number) =>
-    insertListing(prisma, {
+  const list = (p: Product, siteId: number, start: number, quantityTotal: number, saverPriceMinor: number, referencePriceMinor: number) => {
+    const onSale = at(Math.min(start - 6 * HOUR, -HOUR)); // tomorrow's food is already on sale today
+    return insertListing(prisma, {
       organisationId: org.id,
       siteId,
       ...HERE,
@@ -94,14 +95,15 @@ async function seed(t: SaversTestApp): Promise<string[]> {
       quantityTotal,
       saverPriceMinor,
       referencePriceMinor,
-      availableFrom: at(start - 6 * HOUR),
-      publishedAt: at(start - 6 * HOUR),
-      firstLiveAt: at(start - 6 * HOUR),
+      availableFrom: onSale,
+      publishedAt: onSale,
+      firstLiveAt: onSale,
       collectionStart: at(start),
       collectionEnd: at(start + 4 * HOUR),
       foodDate: at(start + 3 * DAY),
       createdByUserId: owner.id,
     });
+  };
 
   // Three weeks: most collected, some not picked up, some food left.
   for (let day = 21; day >= 1; day -= 2) {
@@ -118,7 +120,7 @@ async function seed(t: SaversTestApp): Promise<string[]> {
     t.clock.at = at(start + HOUR);
     const missed = day % 6 === 3 ? made.pop() : undefined;
     for (const o of made) await internal(`${base}/orders/${o.id}/redeem`, undefined, o.consumer, 200);
-    if (day === 5) await internal(`${base}/orders/${made[0].id}/issues`, { reason: 'MISSING_ITEMS', details: 'Only two rolls in the bag.' }, made[0].consumer, 201);
+    if (day === 5) await internal(`${base}/orders/${made[0].id}/issues`, { reason: 'MISSING_ITEMS', details: 'Only two rolls in the bag.' }, made[0].consumer, 200);
     t.clock.at = at(start + 6 * HOUR);
     if (missed) await t.app.get(NoShowService).sweep();
     await t.app.get(ListingLifecycleService).sweep();
