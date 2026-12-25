@@ -1,5 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
 import { EnterpriseScopeService } from '../enterprise/services/enterprise-scope.service';
 import { FoodListingModule } from '../foodlisting/foodlisting.module';
 import { MarketplaceCoreModule } from '../marketplace-core/marketplace-core.module';
@@ -35,11 +37,15 @@ import { SellMoreSavedSearchesService } from './market/saved-searches.service';
 import { SellMoreSavingFlagsService } from './market/saving-flags.service';
 import { SellMoreParties } from './market/party.service';
 import { SellMoreThreadsService } from './messages/threads.service';
+import { SellMoreNoticeSender } from './notices/notice-sender.service';
+import { SellMoreRecipients } from './notices/recipients.service';
 import { SellMoreNotices } from './notices/notice.service';
 import { SellMoreOffersService } from './offers/offers.service';
 import { SellMoreOrderLifecycle } from './orders/order-lifecycle.service';
 import { SellMoreOrdersController } from './orders/orders.controller';
 import { SellMoreOrdersService } from './orders/orders.service';
+import { SellMoreGateway } from './realtime/sell-more.gateway';
+import { SellMoreRealtime } from './realtime/sell-more-realtime';
 import { SellMoreAdminRecallsController, SellMoreRecallsController } from './recalls/recalls.controller';
 import { SellMoreRecallsService } from './recalls/recalls.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
@@ -54,7 +60,16 @@ import { SellMoreSetupService } from './setup/setup.service';
  * `marketplace-core` and `savers` never import from here; they expose hooks that this module registers with.
  */
 @Module({
-  imports: [BullModule.registerQueue({ name: SELL_MORE_QUEUE }), MarketplaceCoreModule, SaversModule, PaymentsModule, OutcomesModule, FoodListingModule],
+  imports: [
+    BullModule.registerQueue({ name: SELL_MORE_QUEUE }),
+    MarketplaceCoreModule,
+    SaversModule,
+    PaymentsModule,
+    OutcomesModule,
+    FoodListingModule,
+    // Socket sign-in: same secret AuthModule signs tokens with
+    JwtModule.registerAsync({ imports: [ConfigModule], inject: [ConfigService], useFactory: (config: ConfigService) => ({ secret: config.get<string>('JWT_SECRET') }) }),
+  ],
   controllers: [
     // SM1: fees and settings (D09)
     SellMoreAdminSettingsController,
@@ -113,6 +128,11 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreFeesService,
     SellMoreLeftoversService,
     SellMoreRecallsService,
+    // SM10: push, email and live updates
+    SellMoreRecipients,
+    SellMoreNoticeSender,
+    SellMoreGateway,
+    SellMoreRealtime,
   ],
 })
 export class SellMoreModule {}

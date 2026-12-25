@@ -18,7 +18,7 @@ Read `BASE_PROMPT.md`, then `SPEC.md`, `CONTRACT.md` and `TESTING.md`. Paths bel
 | SM7 | Orders and delivery | SM6 | BM6, PM1 | 🔨 built, not tested |
 | SM8 | Charging | SM7 | BM6, launch | 🔨 built, not tested |
 | SM9 | Recalls and leftovers | SM7 (SM8 for amounts) | BM7, PM2 | 🔨 built, not tested |
-| SM10 | Notifications and live updates | SM9 | BM8 | ☐ |
+| SM10 | Notifications and live updates | SM9 | BM8 | 🔨 built, not tested |
 | SM11 | Reports and admin | SM8, SM9 | BM8, PM3, PM4 | ☐ |
 | SM12 | Hardening and release | all | BM9, PM6 | ☐ |
 | SG1 | Finish the open Savers items | none | SG2, SG3 | ☐ |

@@ -234,3 +234,34 @@ export type NoticeAudience = Audience;
 
 export const SELL_MORE_NOTICE_TYPES = Object.keys(NOTICE_KINDS) as SellMoreNoticeType[];
 export const LOCKED_NOTICE_TYPES = SELL_MORE_NOTICE_TYPES.filter((t) => 'locked' in NOTICE_KINDS[t]);
+
+/** Names in the notification settings. */
+export const NOTICE_LABELS: Record<SellMoreNoticeType, string> = {
+  SELL_MORE_APPROVED: 'Application approved',
+  SELL_MORE_REJECTED: 'Application needs changes',
+  SELL_MORE_SUSPENDED: 'Sell More paused for your business',
+  SELL_MORE_ORDER_REQUESTED: 'New orders to confirm',
+  SELL_MORE_ORDER_CONFIRMED: 'Orders confirmed',
+  SELL_MORE_ORDER_DECLINED: 'Orders declined',
+  SELL_MORE_ORDER_EXPIRED: 'Order requests expired',
+  SELL_MORE_ORDER_CANCELLED: 'Orders cancelled',
+  SELL_MORE_OFFER_RECEIVED: 'New offers',
+  SELL_MORE_OFFER_COUNTERED: 'New prices on offers',
+  SELL_MORE_OFFER_ACCEPTED: 'Offers accepted',
+  SELL_MORE_OFFER_DECLINED: 'Offers declined',
+  SELL_MORE_OFFER_EXPIRED: 'Offers expired',
+  SELL_MORE_MESSAGE: 'Messages',
+  SELL_MORE_INVOICE_ADDED: 'Invoices added',
+  SELL_MORE_DISPATCHED: 'Orders on their way',
+  SELL_MORE_DELIVERED: 'Deliveries to check',
+  SELL_MORE_CONFIRM_REMINDER: 'Reminders to confirm a delivery',
+  SELL_MORE_DELIVERY_OVERDUE: 'Deliveries past their date',
+  SELL_MORE_ORDER_COMPLETED: 'Deliveries confirmed',
+  SELL_MORE_REJECTED_DELIVERY: 'Deliveries rejected',
+  SELL_MORE_WHOLE_LOT_PRICE_NEEDED: 'Whole-lot price needed',
+  SELL_MORE_LISTING_ENDED: 'Listings ended',
+  SELL_MORE_CHARGE_FAILED: 'Fee payments that failed',
+  SELL_MORE_LISTINGS_PAUSED: 'Listings paused for an unpaid fee',
+  SELL_MORE_RECALL: 'Recalls',
+  SELL_MORE_SAVED_SEARCH: 'New stock for saved searches',
+};

@@ -1,7 +1,10 @@
 import { AbnStatus, ModuleKey, Organisation, OrgRole, OrgType, PlatformRole, Prisma, Product, SellMoreBusinessType, SellMoreVerificationStatus, Site, User } from '@prisma/client';
+import { Global, Module } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { seedSavers } from '../../../prisma/seed-savers';
+import { EmailQueueService } from '../../../src/modules/notifications/queues/email.queue.service';
+import { NotificationService } from '../../../src/modules/notifications/services/notification.service';
 import { SellMoreJobRegistry } from '../../../src/modules/sell-more/jobs/job-registry';
 import { SellMoreQueue } from '../../../src/modules/sell-more/jobs/sell-more.queue';
 import { SellMoreWorker } from '../../../src/modules/sell-more/jobs/sell-more.worker';
@@ -20,15 +23,55 @@ export interface TestBusiness {
   token: string;
 }
 
+/** Records pushes and emails instead of sending them. */
+export const sent = {
+  push: [] as { type: string; users: string[]; title: string; body: string; deepLink: string }[],
+  email: [] as { to: string; subject: string; text: string }[],
+  /** An address that can't be reached */
+  failFor: null as string | null,
+  clear() {
+    this.push = [];
+    this.email = [];
+    this.failFor = null;
+  },
+};
+const fakePush = {
+  send: (n: { title: string; body: string; data: { type: string }; deepLink: string; targetUserIds: string[] }) => {
+    sent.push.push({ type: n.data.type, users: [...n.targetUserIds].sort(), title: n.title, body: n.body, deepLink: n.deepLink });
+    return Promise.resolve({ notificationId: 0, message: '', targetCount: n.targetUserIds.length });
+  },
+};
+const fakeEmail = {
+  sendSaversNotification: (p: { to: string; subject: string; text: string }) => {
+    if (p.to === sent.failFor) return Promise.reject(new Error('SMTP down'));
+    sent.email.push({ to: p.to, subject: p.subject, text: p.text });
+    return Promise.resolve();
+  },
+};
+const senders = [
+  { provide: NotificationService, useValue: fakePush },
+  { provide: EmailQueueService, useValue: fakeEmail },
+];
+@Global()
+@Module({ providers: senders, exports: [NotificationService, EmailQueueService] })
+class TestSendersModule {}
+
+/** Sends everything that is waiting. The rows get the database's own time, which is not the test clock. */
+export async function sendNotices(t: SaversTestApp): Promise<void> {
+  await t.prisma.sellMoreNotice.updateMany({ where: { status: 'PENDING' }, data: { nextTryAt: new Date(0) } });
+  await runJob(t, 'notices.send');
+}
+
 /** The Savers test app plus Sell More, with SELL_MORE_ENABLED on. */
 export async function createSellMoreApp(now = NOW, options: SaversAppOptions = {}): Promise<SaversTestApp> {
   process.env.SELL_MORE_ENABLED = 'true';
   return createSaversApp(now, {
     ...options,
-    imports: [SellMoreModule, ...(options.imports ?? [])],
+    imports: [TestSendersModule, SellMoreModule, ...(options.imports ?? [])],
     configure: (builder) => {
       // Timers never run on their own in specs: `runJob` runs one.
       builder.overrideProvider(SellMoreQueue).useValue({}).overrideProvider(SellMoreWorker).useValue({});
+      for (const s of senders) builder.overrideProvider(s.provide).useValue(s.useValue);
       options.configure?.(builder);
     },
   });
@@ -43,6 +86,7 @@ export function setNow(t: SaversTestApp, at: string | Date): void {
 
 /** Clean tables, AU market live and the Sell More rates switched on (10% and $99) from 1 Jan 2026. */
 export async function resetSellMore(t: SaversTestApp): Promise<void> {
+  sent.clear();
   await truncateSellMore(t.prisma);
   await seedSavers(t.prisma);
   await t.prisma.market.update({ where: { code: 'AU' }, data: { status: 'LIVE' } });

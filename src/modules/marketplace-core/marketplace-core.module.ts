@@ -6,6 +6,7 @@ import { LeftoverHandoffRegistry } from './handoff/leftover-handoff.registry';
 import { MarketSettingsService } from './markets/market-settings.service';
 import { ABN_LOOKUP_PROVIDER, NoAbnLookupProvider } from './verification/abn-lookup.provider';
 import { VerificationService } from './verification/verification.service';
+import { NotificationTypesRegistry } from './notifications/notification-types.registry';
 import { ModuleAccessService } from './modules/module-access.service';
 import { ModuleSwitchService } from './modules/module-switch.service';
 import { SiteModuleGuard } from './modules/requires-site-module';
@@ -24,6 +25,7 @@ import { SaversClock } from '../savers/savers-clock';
     FeeRuleService,
     SellMoreTermsRegistry,
     LeftoverHandoffRegistry,
+    NotificationTypesRegistry,
     VerificationService,
     { provide: ABN_LOOKUP_PROVIDER, useClass: NoAbnLookupProvider },
     ModuleAccessService,
@@ -39,6 +41,7 @@ import { SaversClock } from '../savers/savers-clock';
     FeeRuleService,
     SellMoreTermsRegistry,
     LeftoverHandoffRegistry,
+    NotificationTypesRegistry,
     VerificationService,
     ModuleAccessService,
     ModuleSwitchService,
