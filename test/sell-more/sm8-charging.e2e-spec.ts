@@ -79,7 +79,7 @@ describe('SM8 charging', () => {
     expect(await charges()).toHaveLength(0);
   });
 
-  it('T15: refused after 1, 3 and 7 days → listings paused, orders carry on; paying brings them back', async () => {
+  it('R-SM-FEE-08: refused after 1, 3 and 7 days → listings paused, orders carry on; paying brings them back', async () => {
     const { listing } = await publishedListing(t, seller, { availableUntil: '2027-01-10' });
     const running = await confirmedOrder(t, seller, buyer, listing.id);
     await finishedOrder(t, seller, buyer, listing.id);

@@ -26,6 +26,7 @@ import { SellMoreAdminChargesController, SellMoreFeesController } from './fees/f
 import { SellMoreFeesService } from './fees/fees.service';
 import { SellMoreInventoryController } from './inventory/inventory.controller';
 import { SellMoreLotsService } from './inventory/lots.service';
+import { SellMoreHealthService } from './jobs/health.service';
 import { SellMoreJobRegistry } from './jobs/job-registry';
 import { SELL_MORE_QUEUE, SellMoreQueue } from './jobs/sell-more.queue';
 import { SellMoreWorker } from './jobs/sell-more.worker';
@@ -124,6 +125,7 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreJobRegistry,
     SellMoreQueue,
     SellMoreWorker,
+    SellMoreHealthService,
     // Needs only Prisma, so it is provided here as SaversModule does
     EnterpriseScopeService,
     SellMoreParties,

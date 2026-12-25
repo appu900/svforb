@@ -1,134 +1,181 @@
 /**
- * npm run sell-more:dev-fixtures — LOCAL TEST DB ONLY (assert-test-db refuses anything else).
+ * npm run sell-more:dev-fixtures — LOCAL TEST DB ONLY (assert-test-db refuses anything else). EMPTIES that database first.
  *
- * The client's own example businesses (docs/savers/sell-more/TESTING.md §5), so every screen can be tried by hand.
- * Safe to run again: it deletes and rebuilds only its own organisations (names in BUSINESSES) and users
- * (`…@sellmore.test`). Each milestone adds its data here. Every login uses the password printed at the end.
+ * The client's own examples (docs/savers/sell-more/TESTING.md §5), so every screen can be tried by hand. Everything after
+ * the approvals is done through the real API with the clock set back, so the data is what the app itself would have made.
+ * Dates count from today: run it again when the listings have ended. Pushes and emails are only recorded, never sent.
  */
-import { PrismaPg } from '@prisma/adapter-pg';
-import { FoodType, ModuleKey, OrgRole, OrgType, PrismaClient, ProductKind, ProductScope, SiteRole, StorageKind } from '@prisma/client';
+import '../test/setup-env';
+import { ModuleKey, OrgRole, OrgType, SellMoreBusinessType, SiteRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { seedSavers } from '../prisma/seed-savers';
-import { createPgPool } from '../src/infra/prisma/create-pg-pool';
-import { assertTestDatabaseUrl } from './assert-test-db';
+import { SaversTestApp } from '../test/savers/utils/savers-app';
+import { TERMS, TestBusiness, adminToken, api, approve, buyBody, confirmedOrder, createSellMoreApp, finishedOrder, offerBody, publishedListing, resetSellMore, runJob, sendNotices, setNow, tokenFor, yoghurt } from '../test/sell-more/utils/sell-more-app';
+import { createSite, createUser } from '../test/utils/db';
 
 const PASSWORD = 'SellMore!2026';
 const DOMAIN = 'sellmore.test';
+const TZ = 'Australia/Melbourne';
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
-interface Business {
-  key: string;
-  name: string;
-  type: OrgType;
-  site: { name: string; address: string; postcode: string; lat: number; lng: number };
-  sellMoreOn: boolean;
+const BUSINESSES = {
+  dairy: { name: 'Fresh Valley Dairy', type: OrgType.BUSINESS_SINGLE, site: 'Dandenong', address: '12 Dairy Drive, Dandenong South VIC 3175', postcode: '3175', lat: -38.0203, lng: 145.2145 },
+  greenleaf: { name: 'Green Leaf Catering', type: OrgType.BUSINESS_SINGLE, site: 'Port Melbourne', address: '80 Bay Street, Port Melbourne VIC 3207', postcode: '3207', lat: -37.8399, lng: 144.9423 },
+  harbour: { name: 'Harbour Wholesale', type: OrgType.BUSINESS_SINGLE, site: 'Footscray', address: '5 Dock Road, Footscray VIC 3011', postcode: '3011', lat: -37.8, lng: 144.9 },
+  northside: { name: 'Northside Foodservice', type: OrgType.BUSINESS_SINGLE, site: 'Preston', address: '200 High Street, Preston VIC 3072', postcode: '3072', lat: -37.7419, lng: 145.0009 },
+  grower: { name: 'Goulburn Orchards', type: OrgType.FARMER_PRODUCER, site: 'Shepparton', address: '1 Orchard Lane, Shepparton VIC 3630', postcode: '3630', lat: -36.3805, lng: 145.3987 },
+  pending: { name: 'Bayside Bakers', type: OrgType.BUSINESS_SINGLE, site: 'Brighton', address: '9 Church Street, Brighton VIC 3186', postcode: '3186', lat: -37.9134, lng: 144.9947 },
+  suspended: { name: 'Closed Gate Foods', type: OrgType.BUSINESS_SINGLE, site: 'Altona', address: '3 Port Road, Altona VIC 3018', postcode: '3018', lat: -37.8676, lng: 144.8306 },
+} as const;
+type Key = keyof typeof BUSINESSES;
+
+const today = Date.now();
+/** A moment `days` from now, at the same time of day. */
+const at = (days: number, hours = 0) => new Date(today + days * DAY + hours * HOUR);
+/** The date in Melbourne `days` from now. */
+const date = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(at(days));
+
+async function createBusiness(t: SaversTestApp, key: Key, passwordHash: string): Promise<TestBusiness> {
+  const b = BUSINESSES[key];
+  const org = await t.prisma.organisation.create({ data: { name: b.name, organizationType: b.type, address: b.address, region: 'AU', timezone: TZ } });
+  const site = await createSite(t.prisma, org.id, {
+    organisationName: b.site,
+    name: b.site,
+    address: b.address,
+    postcode: b.postcode,
+    marketCode: 'AU',
+    state: 'VIC',
+    timezone: TZ,
+    latitude: b.lat,
+    longitude: b.lng,
+    contactName: 'Sam Nguyen',
+    contactEmail: `${key}@${DOMAIN}`,
+    contactMobile: '0395550142',
+  });
+  const person = async (role: 'owner' | 'staff') => {
+    const owner = role === 'owner';
+    const user = await createUser(t.prisma, { firstName: owner ? 'Sam' : 'Alex', lastName: owner ? 'Nguyen' : 'Lee', email: `${key}-${role}@${DOMAIN}`, passwordHash });
+    await t.prisma.orgMemeberShip.create({ data: { userId: user.id, organisationId: org.id, orgRole: owner ? OrgRole.SUPER_ADMIN : OrgRole.ORG_MEMBER } });
+    await t.prisma.siteAccess.create({ data: { userId: user.id, siteId: site.id, organisationId: org.id, siteRole: owner ? SiteRole.SITE_ADMIN : SiteRole.STAFF, grantedBy: user.id } });
+    return user;
+  };
+  const user = await person('owner');
+  await person('staff');
+  return { org, site, user, token: tokenFor(t, user, org, site) };
 }
 
-export const BUSINESSES: readonly Business[] = [
-  { key: 'dairy', name: 'Fresh Valley Dairy', type: OrgType.BUSINESS_SINGLE, sellMoreOn: true, site: { name: 'Dandenong', address: '12 Dairy Drive, Dandenong South VIC 3175', postcode: '3175', lat: -38.0203, lng: 145.2145 } },
-  { key: 'greenleaf', name: 'Green Leaf Catering', type: OrgType.BUSINESS_SINGLE, sellMoreOn: false, site: { name: 'Port Melbourne', address: '80 Bay Street, Port Melbourne VIC 3207', postcode: '3207', lat: -37.8399, lng: 144.9423 } },
-  { key: 'harbour', name: 'Harbour Wholesale', type: OrgType.BUSINESS_SINGLE, sellMoreOn: false, site: { name: 'Footscray', address: '5 Dock Road, Footscray VIC 3011', postcode: '3011', lat: -37.8, lng: 144.9 } },
-  { key: 'northside', name: 'Northside Foodservice', type: OrgType.BUSINESS_SINGLE, sellMoreOn: false, site: { name: 'Preston', address: '200 High Street, Preston VIC 3072', postcode: '3072', lat: -37.7419, lng: 145.0009 } },
-  { key: 'grower', name: 'Goulburn Orchards', type: OrgType.FARMER_PRODUCER, sellMoreOn: true, site: { name: 'Shepparton', address: '1 Orchard Lane, Shepparton VIC 3630', postcode: '3630', lat: -36.3805, lng: 145.3987 } },
-  { key: 'pending', name: 'Bayside Bakers', type: OrgType.BUSINESS_SINGLE, sellMoreOn: false, site: { name: 'Brighton', address: '9 Church Street, Brighton VIC 3186', postcode: '3186', lat: -37.9134, lng: 144.9947 } },
-  { key: 'suspended', name: 'Closed Gate Foods', type: OrgType.BUSINESS_SINGLE, sellMoreOn: true, site: { name: 'Altona', address: '3 Port Road, Altona VIC 3018', postcode: '3018', lat: -37.8676, lng: 144.8306 } },
-];
-
-const PRODUCTS = [
-  { owner: 'dairy', name: 'Greek Yoghurt 1 kg', description: 'Plain Greek yoghurt.', categoryKey: 'DAIRY_EGGS', foodType: FoodType.READY_TO_EAT, storage: StorageKind.CHILLED, kg: '1.000', perCarton: 12, perPallet: 40, sku: 'FVD-GY1000', allergens: ['MILK'] },
-  { owner: 'dairy', name: 'Natural Yoghurt 500 g', description: 'Natural yoghurt.', categoryKey: 'DAIRY_EGGS', foodType: FoodType.READY_TO_EAT, storage: StorageKind.CHILLED, kg: '0.500', perCarton: 12, perPallet: 60, sku: 'FVD-NY500', allergens: ['MILK'] },
-  { owner: 'grower', name: 'Hass Avocados', description: 'Ripen 5–7 days.', categoryKey: 'FRUIT_VEG', foodType: FoodType.READY_TO_EAT, storage: StorageKind.AMBIENT, kg: '0.250', perCarton: 20, perPallet: 80, sku: null, allergens: [] },
-] as const;
-
-async function seed(prisma: PrismaClient): Promise<void> {
-  await seedSavers(prisma);
-  // Only our own rows, on a database assert-test-db has confirmed is the local test one.
-  const old = await prisma.organisation.findMany({ where: { name: { in: BUSINESSES.map((b) => b.name) } }, select: { id: true } });
-  const orgIds = old.map((o) => o.id);
-  await prisma.siteAccess.deleteMany({ where: { organisationId: { in: orgIds } } });
-  await prisma.site.deleteMany({ where: { organisationId: { in: orgIds } } });
-  await prisma.organisation.deleteMany({ where: { id: { in: orgIds } } });
-  await prisma.user.deleteMany({ where: { email: { endsWith: `@${DOMAIN}` } } });
+async function seed(t: SaversTestApp): Promise<void> {
+  await resetSellMore(t);
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
+  const b = {} as Record<Key, TestBusiness>;
+  for (const key of Object.keys(BUSINESSES) as Key[]) b[key] = await createBusiness(t, key, passwordHash);
+  const { user: adminUser, token } = await adminToken(t);
+  await t.prisma.user.update({ where: { id: adminUser.id }, data: { email: `admin@${DOMAIN}`, passwordHash } });
+  const admin = api(t, token);
 
-  for (const b of BUSINESSES) {
-    const org = await prisma.organisation.create({
-      data: { name: b.name, organizationType: b.type, address: b.site.address, region: 'AU', timezone: 'Australia/Melbourne' },
-    });
-    const site = await prisma.site.create({
-      data: {
-        organisationId: org.id,
-        organisationName: b.site.name,
-        name: b.site.name,
-        address: b.site.address,
-        postcode: b.site.postcode,
-        marketCode: 'AU',
-        state: 'VIC',
-        timezone: 'Australia/Melbourne',
-        latitude: b.site.lat,
-        longitude: b.site.lng,
-        contactName: 'Sam Nguyen',
-        contactEmail: `${b.key}@${DOMAIN}`,
-        contactMobile: '0395550142',
-      },
-    });
-    for (const role of ['owner', 'staff'] as const) {
-      const user = await prisma.user.create({
-        data: {
-          firstName: role === 'owner' ? 'Sam' : 'Alex',
-          lastName: b.name.split(' ')[0],
-          email: `${b.key}-${role}@${DOMAIN}`,
-          passwordHash,
-          phoneNumber: '',
-          emailVerified: true,
-        },
-      });
-      await prisma.orgMemeberShip.create({
-        data: { userId: user.id, organisationId: org.id, orgRole: role === 'owner' ? OrgRole.SUPER_ADMIN : OrgRole.ORG_MEMBER },
-      });
-      await prisma.siteAccess.create({
-        data: { userId: user.id, siteId: site.id, organisationId: org.id, siteRole: role === 'owner' ? SiteRole.SITE_ADMIN : SiteRole.STAFF, grantedBy: user.id },
-      });
-    }
-    if (b.sellMoreOn) {
-      await prisma.orgModule.create({ data: { organisationId: org.id, module: ModuleKey.SELL_MORE, enabled: true } });
-    }
-    for (const p of PRODUCTS.filter((x) => x.owner === b.key)) {
-      await prisma.product.create({
-        data: {
-          organisationId: org.id,
-          scope: ProductScope.ORG,
-          kind: ProductKind.ITEM,
-          name: p.name,
-          description: p.description,
-          categoryKey: p.categoryKey,
-          foodType: p.foodType,
-          storage: p.storage,
-          netWeightKg: p.kg,
-          itemsPerCarton: p.perCarton,
-          cartonsPerPallet: p.perPallet,
-          sku: p.sku,
-          allergens: [...p.allergens],
-        },
-      });
-    }
-  }
+  // ─── Approvals ───────────────────────────────────────────────────────────
+  await approve(t, b.dairy);
+  await approve(t, b.greenleaf, { seller: false, type: SellMoreBusinessType.FOOD_SERVICE });
+  await approve(t, b.harbour, { seller: false, type: SellMoreBusinessType.WHOLESALER });
+  await approve(t, b.northside, { seller: false, type: SellMoreBusinessType.DISTRIBUTOR });
+  await approve(t, b.grower, { type: SellMoreBusinessType.GROWER });
+  await approve(t, b.suspended);
+  const approvedAt = at(-70);
+  await t.prisma.sellMoreProfile.updateMany({ data: { termsAcceptedAt: approvedAt, submittedAt: approvedAt, reviewedAt: approvedAt } });
+  await t.prisma.sellMoreProfile.updateMany({ where: { sellerApprovedAt: { not: null } }, data: { sellerApprovedAt: approvedAt } });
+  await t.prisma.orgModule.updateMany({ where: { module: ModuleKey.SELL_MORE }, data: { updatedAt: approvedAt } });
+  // Nothing may be edited by staff until somebody lets them; at the dairy Alex can sell.
+  await t.prisma.orgMemeberShip.updateMany({ where: { organisationId: b.dairy.org.id, orgRole: OrgRole.ORG_MEMBER }, data: { canSell: true } });
+
+  const { dairy, greenleaf, harbour, northside, grower } = b;
+  const greek = await yoghurt(t, dairy);
+  const natural = await yoghurt(t, dairy, { name: 'Natural Yoghurt 500 g', description: 'Natural yoghurt.', sku: 'FVD-NY500', netWeightKg: '0.500' });
+  const cream = await yoghurt(t, dairy, { name: 'Thickened Cream 600 ml', description: 'Thickened cream.', sku: 'FVD-TC600', netWeightKg: '0.600' });
+  const avocado = await yoghurt(t, grower, { name: 'Hass Avocados', description: 'Ripen 5–7 days.', categoryKey: 'FRUIT_VEG', storage: 'AMBIENT', storageNotes: null, allergens: [], netWeightKg: '0.250', itemsPerCarton: 20, cartonsPerPallet: 80, sku: null });
+  const pallets = (quantity: number) => ({ format: 'PALLET', quantity, expectedGoodsMinor: quantity * 44000 });
+
+  // ─── Last month: L2340, 16 of 20 pallets sold ────────────────────────────
+  setNow(t, at(-40));
+  const old = (await publishedListing(t, dairy, { availableFrom: date(-40), availableUntil: date(-1), buyersCan: ['BUY_NOW', 'QUESTION'] }, { batchNumber: 'L2340', foodDate: date(30) }, greek)).listing;
+  setNow(t, at(-35));
+  await finishedOrder(t, dairy, greenleaf, old.id, pallets(6));
+  setNow(t, at(-20));
+  await finishedOrder(t, dairy, harbour, old.id, pallets(4));
+  setNow(t, at(-10));
+  await finishedOrder(t, dairy, northside, old.id, pallets(6), 5);
+
+  // ─── This week ───────────────────────────────────────────────────────────
+  const stillGood = { foodDate: date(45) };
+  setNow(t, at(-6));
+  const creamListing = (await publishedListing(t, dairy, { availableFrom: date(-6), availableUntil: date(20) }, { batchNumber: 'L2402', ...stillGood }, cream)).listing;
+  setNow(t, at(-3));
+  // Collected, waiting for the buyer (M15).
+  const delivered = await confirmedOrder(t, dairy, greenleaf, creamListing.id, { quantity: 200, expectedGoodsMinor: 240000 });
+  await api(t, dairy.token).post(`/sell-more/orders/${delivered.id}/collected`, { version: delivered.version }).expect(200);
+  // Confirmed, not collected yet (M10).
+  await confirmedOrder(t, dairy, northside, creamListing.id, { quantity: 100, expectedGoodsMinor: 120000 });
+
+  setNow(t, at(-2));
+  const l2391 = (await publishedListing(t, dairy, { availableFrom: date(-2), availableUntil: date(25) }, { batchNumber: 'L2391', ...stillGood }, greek)).listing;
+  const l2377 = (await publishedListing(t, dairy, { availableFrom: date(-2), availableUntil: date(25), hideSellerName: false }, { batchNumber: 'L2377', ...stillGood }, natural)).listing;
+  await publishedListing(
+    t,
+    grower,
+    {
+      formats: [
+        { format: 'CARTON', enabled: true, priceMinor: 2000, minQuantity: 15 },
+        { format: 'PALLET', enabled: true, priceMinor: 150000, minQuantity: 1 },
+        { format: 'WHOLE_LOT', enabled: false },
+        { format: 'UNIT', enabled: false },
+      ],
+      comparison: null,
+      resaleLimits: [],
+      hideSellerName: false,
+      availableFrom: date(-2),
+      availableUntil: date(10),
+    },
+    { pallets: 6, batchNumber: 'AV-118', foodDate: date(20), locationNote: 'Cool room 1' },
+    avocado,
+  );
+
+  // ─── Now: things to answer ───────────────────────────────────────────────
+  setNow(t, at(0, -6));
+  await runJob(t, 'listings.timers'); // L2340 has ended: 4 pallets left, plus what Northside sent back (M16)
+  await api(t, greenleaf.token).post(`/sell-more/market/${l2391.id}/buy`, buyBody(greenleaf)).expect(201);
+  await api(t, northside.token).post(`/sell-more/market/${l2391.id}/question`, { siteId: northside.site.id, text: 'Can we collect on Saturday morning?' }).expect(201);
+  const offer = (await api(t, harbour.token).post(`/sell-more/market/${l2377.id}/offers`, offerBody(harbour)).expect(201)).body;
+  await api(t, dairy.token).post(`/sell-more/offers/${offer.id}/counter`, { version: offer.version, priceMinor: 760000 }).expect(200);
+  // A draft half-way, and a lot that isn't listed yet.
+  const spare = { siteId: dairy.site.id, pallets: 5, foodDateType: 'BEST_BEFORE', foodDate: date(45), condition: 'GOOD', surplusReason: 'PRODUCTION_OVERRUN' };
+  const lot = (await api(t, dairy.token).post('/sell-more/lots', { ...spare, productId: natural.publicId, batchNumber: 'L2410' }).expect(201)).body;
+  await api(t, dairy.token).post('/sell-more/listings', { lotId: lot.id, quantity: { format: 'PALLET', amount: 3 } }).expect(201);
+  await api(t, dairy.token).post('/sell-more/lots', { ...spare, productId: cream.publicId, batchNumber: 'L2411' }).expect(201);
+
+  // ─── Businesses for the admin's queue ────────────────────────────────────
+  const baker = api(t, b.pending.token);
+  await baker.put('/sell-more/setup', { roles: { seller: true, buyer: true }, businessType: 'MANUFACTURER', contactName: 'Sam Nguyen', contactPhone: '03 9555 0142', contactEmail: `pending@${DOMAIN}`, abn: '51 824 753 556', foodRegistrations: [{ state: 'VIC', number: 'BAY-204' }] }).expect(200);
+  await baker.post('/sell-more/setup/submit', { termsVersion: TERMS, accepted: true }).expect(200);
+  await admin.post(`/admin/sell-more/businesses/${b.suspended.org.id}/suspend`, { reason: 'Food registration has ended' }).expect(200);
+
+  // ─── Fees up to today; nothing is left waiting to be sent ────────────────
+  setNow(t, at(0));
+  await runJob(t, 'fees.month-end');
+  await runJob(t, 'fees.collect');
+  await sendNotices(t);
 }
 
 async function main(): Promise<void> {
-  assertTestDatabaseUrl(process.env.DATABASE_URL);
-  const pool = createPgPool();
-  const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+  const t = await createSellMoreApp(new Date());
   try {
-    await seed(prisma);
+    await seed(t);
   } finally {
-    await prisma.$disconnect();
-    await pool.end();
+    await t.close();
   }
-  console.log(`sell-more:dev-fixtures: ${BUSINESSES.length} businesses ready. Log in as <key>-owner@${DOMAIN} or <key>-staff@${DOMAIN}, password ${PASSWORD}`);
-  console.log(`Keys: ${BUSINESSES.map((b) => b.key).join(', ')}`);
+  console.log(`sell-more:dev-fixtures: ready. Log in as <key>-owner@${DOMAIN} or <key>-staff@${DOMAIN}, or admin@${DOMAIN}; password ${PASSWORD}`);
+  console.log(`Keys: ${Object.keys(BUSINESSES).join(', ')}`);
 }
 
 main().catch((err: Error) => {
-  console.error(`sell-more:dev-fixtures: ${err.message}`);
+  console.error(`sell-more:dev-fixtures: ${err.stack ?? err.message}`);
   process.exit(1);
 });

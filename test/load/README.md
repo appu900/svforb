@@ -28,3 +28,17 @@ script warms up one keep-alive connection per VU (`GET /health`) and then starts
 
 Last run (2026-12-14, MacBook, test DB under amd64 emulation): 200 VUs → 93 reserved, 107 `409` sold out, 0 other,
 0 5xx, p95 checkout 504 ms; `--verify` oversold=0 (93 units of 100 taken, 93 orders).
+
+## Sell More (SM12)
+
+Same local stack, with `SELL_MORE_ENABLED=true` added to the start command:
+
+```bash
+npm run sell-more:load-fixtures                       # empties the test DB; 101 listings, 50 buyers → test/load/sell-more.json
+k6 run -e BASE_URL=http://localhost:3999 test/load/sell-more-market.js
+npm run sell-more:load-fixtures -- --verify           # orders=20, no stock problems
+```
+
+200 people search for a minute; after 25 seconds 50 businesses each try to buy 40 of the same 800 cartons, so 20 get them.
+
+Last run: not run yet.

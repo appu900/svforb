@@ -865,7 +865,7 @@ CREATE INDEX "sell_more_orders_sellerOrganisationId_completedAt_idx" ON "sell_mo
 CREATE INDEX "sell_more_orders_buyerOrganisationId_completedAt_idx" ON "sell_more_orders"("buyerOrganisationId", "completedAt");
 
 -- CreateIndex
-CREATE INDEX "sell_more_orders_sellerOrganisationId_buyerOrganisationId_co_idx" ON "sell_more_orders"("sellerOrganisationId", "buyerOrganisationId", "completedAt");
+CREATE INDEX "sell_more_orders_sellerOrganisationId_buyerOrganisationId_c_idx" ON "sell_more_orders"("sellerOrganisationId", "buyerOrganisationId", "completedAt");
 
 -- CreateIndex
 CREATE INDEX "sell_more_orders_completedAt_idx" ON "sell_more_orders"("completedAt");

@@ -25,6 +25,7 @@
     "test:savers:e2e": "jest -c test/jest-e2e-savers.json --runInBand --passWithNoTests",
     "test:sell-more:e2e": "jest -c test/jest-e2e-sell-more.json --runInBand --passWithNoTests",
     "sell-more:dev-fixtures": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/sell-more-dev-fixtures.ts",
+    "sell-more:load-fixtures": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/sell-more-load-fixtures.ts",
     "sites:backfill-market": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/backfill-site-market.ts",
     "savers:dev-fixtures": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/savers-dev-fixtures.ts",
     "savers:load-fixtures": "npm run test:db:assert && dotenv -e .env.test -o -- ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/savers-load-fixtures.ts",

@@ -69,7 +69,7 @@ describe('SM6 buying', () => {
     expect(await listing(l.id)).toMatchObject({ status: 'SOLD_OUT', heldUnits: 1440 });
   });
 
-  it('T8: the same request twice makes one order; another body with the same key is refused', async () => {
+  it('the same request twice makes one order; another body with the same key is refused', async () => {
     const { listing: l } = await publishedListing(t, seller);
     const key = randomUUID();
     const url = `/sell-more/market/${l.id}/buy`;

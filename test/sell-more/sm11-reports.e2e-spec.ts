@@ -43,7 +43,7 @@ describe('SM11 reports and admin', () => {
     return { listing, product };
   }
 
-  it('T19: the same figures in M01, D08, D11, M14 and every CSV', async () => {
+  it('R-SM-RPT-07: the same figures in M01, D08, D11, M14 and every CSV', async () => {
     const { listing } = await trade();
     await confirmedOrder(t, seller, buyer, listing.id);
     const want = { sales: 132_000, commission: 13_200, kg: 1320 };
@@ -139,7 +139,7 @@ describe('SM11 reports and admin', () => {
     expect((await sell.get(`/sell-more/reports/overview?${DECEMBER}`)).body.sellThroughPercent).toBe(100);
   });
 
-  it('T17: staff see no reports, a site admin only their site, other businesses nothing', async () => {
+  it('R-SM-PER-02: staff see no reports, a site admin only their site, other businesses nothing', async () => {
     await trade();
     const other = await createSite(t.prisma, seller.org.id, { name: 'Second site', marketCode: 'AU', timezone: 'Australia/Melbourne', state: 'VIC' });
     const person = async (siteId: number, siteRole: SiteRole) => {
