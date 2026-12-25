@@ -2,6 +2,9 @@
 
 # Sell More (B2B marketplace) — later milestone outline
 
+> **Replaced on 25 Dec 2026.** Sell More is now planned in full in [`sell-more/`](sell-more/README.md): rules, contract and
+> milestones. This outline is kept for history only.
+
 **Status: NOT in the current build.** The user chose "Savers + the seven shared foundations" now. Sell More's own
 screens are built **after Savers launches** (brief §34: "in parallel only if this does not slow Savers down").
 This file is the outline so the foundations are built in the right shape. Do **not** start any task here without
