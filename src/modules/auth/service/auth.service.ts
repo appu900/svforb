@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { siteMarketFields } from '../../marketplace-core/markets/site-market';
 import { AuthCacheManager } from '../cache/auth.cache.manager';
 import {
   ForgotPasswordDto,
@@ -146,6 +147,7 @@ export class AuthService {
             data: {
               organisationId: org.id,
               address: dto.businessAddress,
+              ...(await siteMarketFields(tx, { region: org.region, address: dto.businessAddress })),
               contactName: `${dto.firstName} ${dto.lastName}`,
               contactEmail: email,
               latitude: dto.latitude,
@@ -272,6 +274,7 @@ export class AuthService {
           organisationId: org.id,
           organisationName: dto.charityName,
           address: dto.charityAddress,
+          ...(await siteMarketFields(tx, { region: org.region, address: dto.charityAddress, postcode: dto.pickupPostCode })),
           postcode: dto.pickupPostCode ?? '',
           contactName: `${dto.firstName} ${dto.lastName}`,
           contactEmail: email,
@@ -426,6 +429,7 @@ export class AuthService {
         data: {
           organisationId: org.id,
           address: dto.address,
+          ...(await siteMarketFields(tx, { region: org.region, address: dto.address })),
           contactName: `${dto.firstName} ${dto.lastName}`,
           contactEmail: email,
           latitude: dto.latitude,
@@ -536,6 +540,7 @@ export class AuthService {
         data: {
           organisationId: org.id,
           address: dto.businessAddress,
+          ...(await siteMarketFields(tx, { region: org.region, address: dto.businessAddress })),
           contactName: `${dto.firstName} ${dto.lastName}`,
           contactEmail: email,
           latitude: dto.latitude,

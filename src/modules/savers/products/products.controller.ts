@@ -4,7 +4,7 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { NoCache } from '../../../infra/http-cache/http-cache.decorators';
 import { SkipSubscriptionCheck } from '../../subscriptions/decorators/skip-subscription-check.decorator';
 import { SaversRequest } from '../modules-admin/modules-caller';
-import { SaversEnabledGuard } from '../savers-enabled.guard';
+import { MarketplaceEnabledGuard } from '../marketplace-enabled.guard';
 import { ProductAccessPolicy } from './product-access';
 import {
   SaversCreateProductDto,
@@ -22,7 +22,7 @@ import { ProductsService } from './products.service';
 @ApiTags('Savers products')
 @ApiBearerAuth('bearer')
 @Controller('savers/products')
-@UseGuards(SaversEnabledGuard, JwtAuthGuard)
+@UseGuards(MarketplaceEnabledGuard, JwtAuthGuard)
 @SkipSubscriptionCheck()
 export class SaversProductsController {
   constructor(

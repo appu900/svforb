@@ -636,6 +636,8 @@ model Site {
 
   /// Savers market (R-MKT-01). Null = no market yet → SAVERS_MARKET_NOT_LIVE. Set by platform admin for NZ/UK.
   marketCode String?
+  /// State or territory ("VIC"), AU only. Sell More buyer regions. Null = not known.
+  state      String?
   market     Market? @relation(fields: [marketCode], references: [code])
 
   siteModules           SiteModule[]
@@ -1358,6 +1360,7 @@ enum AuditArea {
   SAVERS
   MODULES
   COMMERCIAL_SETTINGS
+  SELL_MORE
 }
 
 enum ReportFormat {

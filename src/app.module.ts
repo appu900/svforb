@@ -19,6 +19,7 @@ import { FoodListingModule } from './modules/foodlisting/foodlisting.module';
 import { GatewayModule } from './gateway/gateway.module';
 import { MarketplaceCoreModule } from './modules/marketplace-core/marketplace-core.module';
 import { SaversModule } from './modules/savers/savers.module';
+import { SellMoreModule } from './modules/sell-more/sell-more.module';
 import { InternalApiModule } from './modules/internal-api/internal-api.module';
 import { DriversModule } from './modules/drivers/drivers.module';
 import { ClaimsModule } from './modules/claims/claims.module';
@@ -38,6 +39,7 @@ import { MfcModule } from './modules/make-food-count/mfc.module';
     GatewayModule,
     MarketplaceCoreModule,
     SaversModule,
+    SellMoreModule,
     InternalApiModule,
     DriversModule,
     ClaimsModule,

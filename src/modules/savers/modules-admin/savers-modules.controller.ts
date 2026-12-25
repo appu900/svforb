@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { NoCache } from '../../../infra/http-cache/http-cache.decorators';
 import { ModuleSwitchService } from '../../marketplace-core/modules/module-switch.service';
-import { SaversEnabledGuard } from '../savers-enabled.guard';
+import { MarketplaceEnabledGuard } from '../marketplace-enabled.guard';
 import { UpdateModulesDto } from './modules-admin.dto';
 import { ModulesCallerPolicy, SaversRequest } from './modules-caller';
 import { ModulesViewService } from './modules-view.service';
@@ -12,7 +12,7 @@ import { ModulesViewService } from './modules-view.service';
 @ApiTags('Savers modules')
 @ApiBearerAuth('bearer')
 @Controller('savers/modules')
-@UseGuards(SaversEnabledGuard, JwtAuthGuard)
+@UseGuards(MarketplaceEnabledGuard, JwtAuthGuard)
 export class SaversModulesController {
   constructor(
     private readonly policy: ModulesCallerPolicy,

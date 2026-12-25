@@ -9,6 +9,7 @@ import {
 import { AuditArea, EnterpriseRole, InvitationStatus, OrgRole, OrgType, PlatformRole, Prisma, ScopeType, SiteRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { siteMarketFields } from '../../marketplace-core/markets/site-market';
 import { Jwtpayload } from '../../../modules/auth/interface/jwt.interface';
 import { EmailQueueService } from '../../../modules/notifications/queues/email.queue.service';
 import { BillingService } from '../../billing/services/billing.service';
@@ -298,6 +299,7 @@ export class SitesService {
           siteCode: requestedCode,
           address: dto.address,
           postcode: dto.postcode?.trim() || null,
+          ...(await siteMarketFields(this.prisma, { region: org.region, address: dto.address, postcode: dto.postcode })),
           contactName: dto.contactName?.trim() || '',
           contactEmail: dto.contactEmail?.trim().toLowerCase() || '',
           contactMobile: dto.phoneNumber?.trim() || '',
@@ -1006,6 +1008,20 @@ export class SitesService {
     return { message: 'Site deleted successfully', siteId };
   }
 
+  private async placeAfterEdit(
+    organisationId: number,
+    before: { address: string; postcode: string | null; marketCode: string | null } | null,
+    dto: Pick<UpdateSiteDto, 'address' | 'postcode'>,
+  ): Promise<{ state: string | null; marketCode?: string | null }> {
+    const org = await this.prisma.organisation.findUnique({ where: { id: organisationId }, select: { region: true } });
+    const found = await siteMarketFields(this.prisma, {
+      region: org?.region,
+      address: dto.address ?? before?.address,
+      postcode: dto.postcode ?? before?.postcode,
+    });
+    return before?.marketCode ? { state: found.state } : found;
+  }
+
   // ─── Update Site ──────────────────────────────────────────────────────────────
   // Partial update — only fields present in the DTO are written.
   // Business organisations (single or multi-site), by whoever may edit the site.
@@ -1021,6 +1037,9 @@ export class SitesService {
     await this.assertStructureTargets(caller.orgId!, dto);
 
     const before = await this.prisma.site.findUnique({ where: { id: siteId } });
+    // A moved site may be in another state (Sell More buyer regions, food registrations). A market already set stays.
+    const moved = dto.address !== undefined || dto.postcode !== undefined;
+    const place = moved ? await this.placeAfterEdit(caller.orgId!, before, dto) : {};
 
     let updated;
     try {
@@ -1033,6 +1052,7 @@ export class SitesService {
           }),
           ...(dto.address !== undefined && { address: dto.address }),
           ...(dto.postcode !== undefined && { postcode: dto.postcode?.trim() || null }),
+          ...place,
           ...(dto.siteCode !== undefined && { siteCode: dto.siteCode.trim() || null }),
           ...(dto.contactName !== undefined && { contactName: dto.contactName }),
           ...(dto.contactEmail !== undefined && { contactEmail: dto.contactEmail }),

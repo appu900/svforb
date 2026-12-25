@@ -9,6 +9,7 @@ import {
 import { OrgRole, OrgType, PlatformRole, SiteRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { siteMarketFields } from '../../marketplace-core/markets/site-market';
 import { Jwtpayload } from '../../../modules/auth/interface/jwt.interface';
 import { EmailQueueService } from '../../../modules/notifications/queues/email.queue.service';
 import {
@@ -79,6 +80,7 @@ export class CharityService {
           organisationName: dto.locationName,
           address: dto.address,
           postcode: dto.postcode,
+          ...(await siteMarketFields(tx, { region: org.region, address: dto.address, postcode: dto.postcode })),
           contactName: dto.adminContactName,
           contactEmail: dto.adminEmail.toLowerCase(),
           contactMobile: dto.adminMobile,

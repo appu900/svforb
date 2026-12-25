@@ -315,6 +315,45 @@ describe('S16 module billing (local test DB, fake Stripe)', () => {
     });
   });
 
+  describe('T20: Sell More is never a subscription charge (SM0, R-SM-FEE-05)', () => {
+    it('on and off: no Stripe item, no charge; the preview still shows the $99', async () => {
+      await onModulesMidJanuary();
+      const before = stripe.sub.items.data.map((i) => i.price.unit_amount);
+      const on = await putModules({ org: { SELL_MORE: true } }).expect(200);
+      expect(on.body.org.SELL_MORE).toBe(true);
+      await putModules({ org: { SELL_MORE: false } }).expect(200);
+      expect(stripe.immediateInvoices).toEqual([]);
+      expect(stripe.sub.items.data.map((i) => i.price.unit_amount)).toEqual(before);
+      expect([...stripe.products.values()].some((p) => p.name.includes('Sell More'))).toBe(false);
+    });
+
+    it('an item left from before SM0 is removed by the next sync, without a charge or credit', async () => {
+      await onModulesMidJanuary();
+      await t.prisma.orgModule.create({ data: { organisationId: orgId, module: ModuleKey.SELL_MORE, enabled: true } });
+      await t.prisma.moduleBillingProduct.create({
+        data: { organisationId: orgId, key: `org:${orgId}:SELL_MORE`, stripeProductId: 'prod_old_sm', name: 'Sell More' },
+      });
+      stripe.sub.items.data.push({
+        id: 'si_old_sm',
+        quantity: 1,
+        metadata: { moduleBillingKey: 'org:SELL_MORE' },
+        price: { id: 'price_old_sm', unit_amount: 9900, currency: 'aud', product: 'prod_old_sm', recurring: { interval: 'month' } },
+      });
+      await t.app.get(ModuleBillingService).reconcileAll();
+      expect(stripe.sub.items.data.some((i) => i.id === 'si_old_sm')).toBe(false);
+      expect(stripe.sub.items.data).toHaveLength(8);
+      expect(stripe.immediateInvoices).toEqual([]);
+      const removal = stripe.calls.find((c) => c.kind === 'subscriptions.update');
+      expect(removal?.params).toMatchObject({ proration_behavior: 'none' });
+    });
+
+    it('opt-in shows the fee without Sell More', async () => {
+      await t.prisma.orgModule.create({ data: { organisationId: orgId, module: ModuleKey.SELL_MORE, enabled: true } });
+      const res = await optIn(false).expect(200);
+      expect(res.body.newMonthlyMinor).toBe(88200);
+    });
+  });
+
   describe('opt-in (task 3)', () => {
     it('confirm=false previews plan vs modules and changes nothing', async () => {
       const res = await optIn(false).expect(200);

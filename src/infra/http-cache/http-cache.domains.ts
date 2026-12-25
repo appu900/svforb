@@ -61,13 +61,17 @@ const PREFIX_DOMAINS: Record<string, CacheDomain> = {
   'savers': 'savers',
   'admin/savers': 'savers',
   'internal': 'savers',
+  // Sell More reads are never cached (see NO_CACHE_PREFIXES: offers and stock change by the second); its writes
+  // still invalidate `savers`, because products and stock are shared.
+  'sell-more': 'savers',
+  'admin/sell-more': 'savers',
 };
 
 /**
  * Route prefixes whose GETs are never cached, whatever the handler says.
- * Server-to-server reads must always see live state.
+ * Server-to-server reads and Sell More (offers, holds, deadlines) must always see live state.
  */
-const NO_CACHE_PREFIXES = ['internal'];
+const NO_CACHE_PREFIXES = ['internal', 'sell-more', 'admin/sell-more'];
 
 /**
  * What a write in each domain can make stale. Structure feeds the reports and

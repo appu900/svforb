@@ -69,6 +69,18 @@ export class ModuleAccessService {
     return siteSwitchOn(siteRow, this.clock.now());
   }
 
+  /** Is a module in effect for the organisation as a whole? For ORG-scope modules (SELL_MORE), which have no site switch. */
+  async isOrgEffective(organisationId: number, module: ModuleKey): Promise<boolean> {
+    const [def, row] = await Promise.all([
+      this.prisma.productModuleDef.findUnique({ where: { key: module } }),
+      this.prisma.orgModule.findUnique({ where: { organisationId_module: { organisationId, module } } }),
+    ]);
+    if (!def?.isActive) return false;
+    if (!isPlanModule(module)) return row?.enabled === true;
+    if (row && !row.enabled) return false;
+    return this.planEntitles(organisationId, module);
+  }
+
   /**
    * Every module for one organisation in one go (D06/D07 screens, fee preview). Same rules as isEffective:
    * `org` is the org-level state in effect (switch, plan for MFC/CONNECT, def active); `sites[].modules` are the

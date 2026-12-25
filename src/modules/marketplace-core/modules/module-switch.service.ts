@@ -6,7 +6,7 @@ import { SaversClock } from '../../savers/savers-clock';
 import { MarketSettingsService } from '../markets/market-settings.service';
 import { firstDayOfNextMonth } from './fee-preview';
 
-/** Paid per site under module billing (S16). SAVERS is commission only; SELL_MORE is not billed yet. */
+/** Paid per site under module billing (S16). SAVERS is commission only; SELL_MORE is charged by Sell More itself. */
 export const PAID_SITE_MODULES: readonly ModuleKey[] = [ModuleKey.MFC, ModuleKey.CONNECT];
 /** Used when an organisation has no timezone (AU is the launch market). Same as the Savers fallback. */
 const FALLBACK_TIMEZONE = 'Australia/Melbourne';
@@ -67,6 +67,20 @@ export interface SaversSwitchedOffHandler {
   ): Promise<void>;
 }
 
+/** Runs inside the switch transaction when Sell More stops being in effect for an organisation. */
+export interface SellMoreSwitchedOffHandler {
+  onSellMoreSwitchedOff(
+    tx: Prisma.TransactionClient,
+    event: {
+      organisationId: number;
+      actor: ModuleSwitchActor;
+      reason: string | null;
+      /** Effects to run after the switch transaction commits (sockets, queues). */
+      afterCommit: (() => void | Promise<void>)[];
+    },
+  ): Promise<void>;
+}
+
 export const MODULE_AUDIT_ACTION = {
   ORG_SWITCHED: 'module.org_switched',
   SITE_SWITCHED: 'module.site_switched',
@@ -85,6 +99,7 @@ export const MODULE_AUDIT_ACTION = {
 export class ModuleSwitchService {
   private readonly logger = new Logger(ModuleSwitchService.name);
   private readonly saversOffHandlers: SaversSwitchedOffHandler[] = [];
+  private readonly sellMoreOffHandlers: SellMoreSwitchedOffHandler[] = [];
   private readonly afterHandlers: AfterModuleSwitchHandler[] = [];
 
   constructor(
@@ -101,6 +116,11 @@ export class ModuleSwitchService {
   /** S5 registers the listing pauser here (LIVE/SCHEDULED → PAUSED, reason MODULE_OFF). */
   registerSaversSwitchedOffHandler(handler: SaversSwitchedOffHandler): void {
     this.saversOffHandlers.push(handler);
+  }
+
+  /** SM4 registers the Sell More listing pauser here. */
+  registerSellMoreSwitchedOffHandler(handler: SellMoreSwitchedOffHandler): void {
+    this.sellMoreOffHandlers.push(handler);
   }
 
   async apply(
@@ -254,6 +274,13 @@ export class ModuleSwitchService {
           });
         }
         this.logger.log(`Savers switched off org=${organisationId} sites=${saversSwitchedOffSiteIds.join(',')}`);
+      }
+
+      if (applied.some((a) => a.level === 'ORG' && a.module === ModuleKey.SELL_MORE && a.before === true && !a.after)) {
+        for (const handler of this.sellMoreOffHandlers) {
+          await handler.onSellMoreSwitchedOff(tx, { organisationId, actor, reason: why, afterCommit });
+        }
+        this.logger.log(`Sell More switched off org=${organisationId}`);
       }
 
       return { applied, saversSwitchedOffSiteIds, billingModel: org.billingModel };

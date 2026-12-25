@@ -4,7 +4,7 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { PlatformAdminGuard } from '../../../common/guards/platform-admin.guard';
 import { ModuleSwitchService } from '../../marketplace-core/modules/module-switch.service';
 import { reasonRequired } from '../savers.errors';
-import { SaversEnabledGuard } from '../savers-enabled.guard';
+import { MarketplaceEnabledGuard } from '../marketplace-enabled.guard';
 import { AdminUpdateModulesDto, CreatePricesDto, FeePreviewQueryDto } from './modules-admin.dto';
 import { ModulesCallerPolicy, SaversRequest } from './modules-caller';
 import { ModulePricesService } from './module-prices.service';
@@ -14,7 +14,7 @@ import { ModulesViewService } from './modules-view.service';
 @ApiTags('Savers admin: modules & prices')
 @ApiBearerAuth('bearer')
 @Controller('admin/organisations/:orgId')
-@UseGuards(SaversEnabledGuard, JwtAuthGuard, PlatformAdminGuard)
+@UseGuards(MarketplaceEnabledGuard, JwtAuthGuard, PlatformAdminGuard)
 export class AdminOrgModulesController {
   constructor(
     private readonly policy: ModulesCallerPolicy,

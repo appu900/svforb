@@ -83,6 +83,9 @@ export const SAVERS_TABLES: readonly string[] = [
   'consumers',
 ];
 
+/** Sell More tables, children before parents. Each milestone that adds a table appends it here. */
+export const SELL_MORE_TABLES: readonly string[] = [];
+
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
 /** A Prisma client on the same pg pool settings the app uses, pointed at the test DB. */
@@ -105,6 +108,11 @@ export async function truncateTables(prisma: PrismaClient, tables: readonly stri
 /** Empties every Savers table. Call in `beforeEach` of each Savers spec file. */
 export function truncateSavers(prisma: PrismaClient): Promise<void> {
   return truncateTables(prisma, SAVERS_TABLES);
+}
+
+/** Empties every Sell More and Savers table (products and stock are shared). Call in `beforeEach` of Sell More specs. */
+export function truncateSellMore(prisma: PrismaClient): Promise<void> {
+  return truncateTables(prisma, [...SELL_MORE_TABLES, ...SAVERS_TABLES]);
 }
 
 // ─── Factories ──────────────────────────────────────────────────────────────

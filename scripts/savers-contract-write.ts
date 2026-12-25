@@ -10,13 +10,16 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const master = process.env.SAVERS_MASTER_DIR?.trim();
+// `--local`: write to this repo's docs/savers/contracts/fixtures instead (the master folder is not on every computer).
+const local = process.argv.includes('--local');
+const master = local ? path.resolve(__dirname, '..', 'docs', 'savers') : process.env.SAVERS_MASTER_DIR?.trim();
 if (!master) {
-  console.log('savers:contract:write skipped: SAVERS_MASTER_DIR is not set (path to the savers-milestones folder).');
+  console.log('savers:contract:write skipped: SAVERS_MASTER_DIR is not set (path to the savers-milestones folder). Use --local to write in this repo.');
   process.exit(0);
 }
 const out = path.resolve(master, 'contracts', 'fixtures');
-if (!fs.existsSync(path.join(out, 'README.md'))) {
+if (local) fs.mkdirSync(out, { recursive: true });
+else if (!fs.existsSync(path.join(out, 'README.md'))) {
   console.error(`savers:contract:write: ${out} does not look like the master fixtures folder (no README.md). Nothing written.`);
   process.exit(1);
 }
@@ -30,4 +33,4 @@ for (const config of ['test/jest-e2e-savers.json', 'test/jest-int.json']) {
     process.exit(run.status ?? 1);
   }
 }
-console.log(`Fixtures written to ${out}. Next: ${path.resolve(master, 'scripts', 'sync-docs.sh')}`);
+console.log(`Fixtures written to ${out}.${local ? '' : ` Next: ${path.resolve(master, 'scripts', 'sync-docs.sh')}`}`);

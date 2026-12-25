@@ -44,11 +44,11 @@ export const MODULE_PRICE_LABEL: Record<ModulePriceKey, string> = {
   SELL_MORE: 'Sell More',
 };
 
-/** One subscription item: one per site (its module price), Sell More for the org, or a $0 placeholder. */
+/** One subscription item: one per site (its module price), or a $0 placeholder. Never Sell More. */
 export interface DesiredItem {
-  /** Item identity on the subscription: "site:<id>", "org:SELL_MORE" or "org:none". */
+  /** Item identity on the subscription: "site:<id>" or "org:none" ("org:SELL_MORE" only on items from before SM0). */
   key: string;
-  /** Stripe product identity (ModuleBillingProduct.key): "site:<id>:<priceKey>", "org:<orgId>:SELL_MORE|none". */
+  /** Stripe product identity (ModuleBillingProduct.key): "site:<id>:<priceKey>", "org:<orgId>:none". */
   productKey: string;
   siteId: number | null;
   priceKey: ModulePriceKey | null;
@@ -519,16 +519,9 @@ export class ModuleBillingService implements OnModuleInit {
         name: itemName(siteName, line.priceKey, site?.billingCode ?? null),
       });
     }
-    if (preview.sellMore.enabled && preview.sellMore.monthlyFeeMinor && preview.sellMore.monthlyFeeMinor > 0) {
-      items.push({
-        key: 'org:SELL_MORE',
-        productKey: `org:${organisationId}:SELL_MORE`,
-        siteId: null,
-        priceKey: ModulePriceKey.SELL_MORE,
-        amountMinor: preview.sellMore.monthlyFeeMinor,
-        name: `${org?.name ?? 'Organisation'} · ${MODULE_PRICE_LABEL.SELL_MORE}`.slice(0, 250),
-      });
-    }
+    // Sell More is never a subscription item (R-SM-FEE-05): its monthly fee is a month-end top-up after commission,
+    // charged by Sell More itself. An `org:SELL_MORE` item from before SM0 is not in this list, so the next sync
+    // removes it without a charge.
     if (!items.length) {
       // A subscription cannot have zero items; a $0 line keeps it (and access) alive.
       items.push({
@@ -545,8 +538,9 @@ export class ModuleBillingService implements OnModuleInit {
       currency: ctx.currency,
       timezone: ctx.timezone,
       items,
-      totalMinor: preview.totalMinor,
-      complete: preview.complete,
+      // What the subscription will really invoice, so without Sell More.
+      totalMinor: preview.totalMinor - (preview.sellMore.monthlyFeeMinor ?? 0),
+      complete: preview.sites.every((l) => l.monthlyFeeMinor !== null),
       priceCurrency: priceRow?.currency ?? null,
       sites: preview.sites.map((l) => ({
         siteId: l.siteId,

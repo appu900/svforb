@@ -2,7 +2,7 @@ import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { SaversRequest } from '../modules-admin/modules-caller';
-import { SaversEnabledGuard } from '../savers-enabled.guard';
+import { MarketplaceEnabledGuard } from '../marketplace-enabled.guard';
 import { ProductAccessPolicy } from './product-access';
 import { SaversProductGetQueryDto } from './products.dto';
 import { TaxonomyService } from './taxonomy.service';
@@ -11,7 +11,7 @@ import { TaxonomyService } from './taxonomy.service';
 @ApiTags('Savers products')
 @ApiBearerAuth('bearer')
 @Controller('savers/taxonomy')
-@UseGuards(SaversEnabledGuard, JwtAuthGuard)
+@UseGuards(MarketplaceEnabledGuard, JwtAuthGuard)
 export class SaversTaxonomyController {
   constructor(
     private readonly policy: ProductAccessPolicy,
