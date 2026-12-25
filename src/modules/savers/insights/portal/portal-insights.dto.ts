@@ -3,7 +3,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 /** D01 food by outcome (CONTRACT B.7, PB1). Kilograms to 3 decimals, from the outcome ledger (R-MFC-01). */
 export class SaversOutcomesDto {
   @ApiProperty({ description: 'SOLD_TO_CONSUMER kg (collected Savers orders): "Sold to customers"' }) soldToCustomersKg!: number;
-  @ApiProperty({ description: 'SOLD_TO_BUSINESS kg (Sell More, later; 0 until then): "Sold to businesses"' }) soldToBusinessesKg!: number;
+  @ApiProperty({ description: 'SOLD_TO_BUSINESS kg (Sell More): "Sold to businesses"' }) soldToBusinessesKg!: number;
   @ApiProperty({ description: 'DONATED kg (Connect collected): "Donated (Connect)"' }) donatedKg!: number;
   @ApiProperty({
     description:

@@ -135,9 +135,10 @@ export class SellMoreOrderLifecycle {
         buyerTimezone: n.buyerSite.timezone ?? n.market.timezone ?? DEFAULT_TIMEZONE,
         expiresAt: n.expiresAt,
         confirmedAt: status === S.CONFIRMED ? now : null,
+        createdAt: now,
       },
     });
-    await tx.sellMoreOrderEvent.create({ data: { orderId: order.id, type: 'CREATED', toStatus: status, side: SellMoreSide.BUYER, actorUserId: n.buyerUserId } });
+    await tx.sellMoreOrderEvent.create({ data: { orderId: order.id, type: 'CREATED', toStatus: status, side: SellMoreSide.BUYER, actorUserId: n.buyerUserId, createdAt: now } });
     await tx.sellMoreThread.create({
       data: { kind: SellMoreThreadKind.ORDER, listingId: l.id, orderId: order.id, sellerOrganisationId: l.organisationId, sellerSiteId: l.siteId, buyerOrganisationId: n.buyerOrganisationId, buyerSiteId: n.buyerSite.id },
     });
@@ -148,7 +149,7 @@ export class SellMoreOrderLifecycle {
   async move(tx: Tx, after: After, o: SellMoreOrder, to: SellMoreOrderStatus, m: Move): Promise<SellMoreOrder> {
     if (!canMove(o.status, to)) throw sellMoreError('WRONG_STATUS', null, { status: o.status });
     const row = await tx.sellMoreOrder.update({ where: { id: o.id }, data: { ...m.patch, status: to, version: { increment: 1 } } });
-    await tx.sellMoreOrderEvent.create({ data: { orderId: o.id, type: m.type ?? to, fromStatus: o.status, toStatus: to, side: m.side, actorUserId: m.userId, ...(m.data ? { data: m.data } : {}) } });
+    await tx.sellMoreOrderEvent.create({ data: { orderId: o.id, type: m.type ?? to, fromStatus: o.status, toStatus: to, side: m.side, actorUserId: m.userId, createdAt: this.clock.now(), ...(m.data ? { data: m.data } : {}) } });
     this.changed(after, row);
     return row;
   }
@@ -156,7 +157,7 @@ export class SellMoreOrderLifecycle {
   /** A change that doesn't move the status (invoice replaced, returns recorded). */
   async note(tx: Tx, after: After, o: SellMoreOrder, type: string, m: Omit<Move, 'type'>): Promise<SellMoreOrder> {
     const row = await tx.sellMoreOrder.update({ where: { id: o.id }, data: { ...m.patch, version: { increment: 1 } } });
-    await tx.sellMoreOrderEvent.create({ data: { orderId: o.id, type, side: m.side, actorUserId: m.userId, ...(m.data ? { data: m.data } : {}) } });
+    await tx.sellMoreOrderEvent.create({ data: { orderId: o.id, type, side: m.side, actorUserId: m.userId, createdAt: this.clock.now(), ...(m.data ? { data: m.data } : {}) } });
     this.changed(after, row);
     return row;
   }

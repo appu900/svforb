@@ -188,9 +188,9 @@ export const NOTICE_KINDS = {
     copy: (d) => ({ title: 'Price needed for what’s left', body: `Part of ${d.title} sold. Set a new whole-lot price for the remaining ${d.left}.` }),
     ...sellerListing,
   }),
-  SELL_MORE_LISTING_ENDED: kind<{ listingId: string; title: string; left: string | null }>({
+  SELL_MORE_LISTING_ENDED: kind<{ listingId: string; title: string; left: string | null; removedFor?: string }>({
     audience: 'SELLER',
-    copy: (d) => ({ title: 'Listing ended', body: d.left ? `${d.title} has ended with ${d.left} left. Choose what to do with it.` : `${d.title} has ended. Everything sold.` }),
+    copy: (d) => (d.removedFor ? { title: 'Listing removed by Saveful', body: `${d.title} is no longer on sale. Reason: ${d.removedFor}` } : { title: 'Listing ended', body: d.left ? `${d.title} has ended with ${d.left} left. Choose what to do with it.` : `${d.title} has ended. Everything sold.` }),
     ...sellerListing,
   }),
   SELL_MORE_CHARGE_FAILED: kind<{ amount: string; last: boolean }>({

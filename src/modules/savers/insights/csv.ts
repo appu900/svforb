@@ -30,15 +30,15 @@ export function csvCell(value: string | number | boolean | null | undefined): st
 }
 
 /** `# Saveful Savers export · from=2026-11-01 · to=2026-11-30 · siteId=all` (only filters that are set). */
-export function csvFilterComment(filters: CsvFilters): string {
+export function csvFilterComment(filters: CsvFilters, product = 'Saveful Savers'): string {
   const parts = Object.entries(filters)
     .filter(([, v]) => v !== undefined && v !== null && v !== '')
     .map(([k, v]) => `${k}=${String(v).replace(/[\r\n]/g, ' ')}`);
-  return `# Saveful Savers export${parts.length ? ` · ${parts.join(' · ')}` : ''}`;
+  return `# ${product} export${parts.length ? ` · ${parts.join(' · ')}` : ''}`;
 }
 
-export function csvExport<T>(rows: readonly T[], columns: readonly CsvColumn<T>[], filters: CsvFilters): string {
-  const lines = [csvFilterComment(filters), columns.map((c) => csvCell(c.header)).join(',')];
+export function csvExport<T>(rows: readonly T[], columns: readonly CsvColumn<T>[], filters: CsvFilters, product?: string): string {
+  const lines = [csvFilterComment(filters, product), columns.map((c) => csvCell(c.header)).join(',')];
   for (const row of rows) lines.push(columns.map((c) => csvCell(c.value(row))).join(','));
   return `${UTF8_BOM}${lines.join('\r\n')}\r\n`;
 }

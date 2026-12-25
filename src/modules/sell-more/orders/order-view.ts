@@ -115,10 +115,16 @@ function steps(o: OrderRow, x: OrderContext): Step[] {
   return list.map((s, i) => ({ key: s.key, title: s.title, detail: s.detail || null, state: s.done ? 'DONE' : i === current ? 'CURRENT' : 'TO_DO' }));
 }
 
+/** Commission of an order: what was charged for the accepted goods, what it would be, or nothing once it is off. */
+export function commissionMinorOf(o: Pick<OrderRow, 'status' | 'commissionMinor' | 'commissionRule' | 'goodsMinor'>): number {
+  if (([S.DECLINED, S.EXPIRED, S.CANCELLED, S.REJECTED] as SellMoreOrderStatus[]).includes(o.status)) return 0;
+  return o.commissionMinor ?? commissionOn(storedCommissionRule(o.commissionRule), o.goodsMinor);
+}
+
 function commission(o: OrderRow, x: OrderContext) {
   if (x.side !== SellMoreSide.SELLER) return null;
   const dead = ([S.DECLINED, S.EXPIRED, S.CANCELLED, S.REJECTED] as SellMoreOrderStatus[]).includes(o.status);
-  const amountMinor = dead ? 0 : (o.commissionMinor ?? commissionOn(storedCommissionRule(o.commissionRule), o.goodsMinor));
+  const amountMinor = commissionMinorOf(o);
   const text = money(amountMinor, o.currency).replace(/^([^.]*)$/, '$1.00');
   const charge = o.charges[0]?.status;
   if (dead) return { amountMinor, state: 'NONE' as const, text: 'No commission is charged for this order.' };

@@ -12,6 +12,10 @@ import { SellMoreBusinessHooks } from './access/business-hooks';
 import { SellMoreAccessService } from './access/sell-more-access.service';
 import { SellMoreAdminBusinessesController } from './admin/admin-businesses.controller';
 import { SellMoreAdminBusinessesService } from './admin/admin-businesses.service';
+import { SellMoreAdminListingsService } from './admin/admin-listings.service';
+import { SellMoreAdminMarketplaceController } from './admin/admin-marketplace.controller';
+import { SellMoreAdminOrdersService } from './admin/admin-orders.service';
+import { SellMoreAdminOverviewService } from './admin/admin-overview.service';
 import { SellMoreBuyingController } from './buying/buying.controller';
 import { SellMoreBuyingRules } from './buying/buying-rules.service';
 import { SellMoreLive } from './common/live';
@@ -48,6 +52,12 @@ import { SellMoreGateway } from './realtime/sell-more.gateway';
 import { SellMoreRealtime } from './realtime/sell-more-realtime';
 import { SellMoreAdminRecallsController, SellMoreRecallsController } from './recalls/recalls.controller';
 import { SellMoreRecallsService } from './recalls/recalls.service';
+import { SellMoreAttention } from './reports/attention.service';
+import { SellMoreHomeService } from './reports/home.service';
+import { SellMoreReportScopes } from './reports/report-scope';
+import { SellMoreHomeController, SellMoreReportsController } from './reports/reports.controller';
+import { SellMoreReportsQuery } from './reports/reports.query';
+import { SellMoreReportsService } from './reports/reports.service';
 import { SellMoreAdminSettingsController } from './settings/admin-settings.controller';
 import { SellMoreAdminSettingsService } from './settings/admin-settings.service';
 import { SellMoreSettingsService } from './settings/sell-more-settings.service';
@@ -94,6 +104,10 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreLeftoversController,
     SellMoreRecallsController,
     SellMoreAdminRecallsController,
+    // SM11: home, reports, Saveful admin
+    SellMoreHomeController,
+    SellMoreReportsController,
+    SellMoreAdminMarketplaceController,
   ],
   providers: [
     SellMoreTx,
@@ -128,6 +142,15 @@ import { SellMoreSetupService } from './setup/setup.service';
     SellMoreFeesService,
     SellMoreLeftoversService,
     SellMoreRecallsService,
+    // SM11: one query layer for every figure
+    SellMoreReportsQuery,
+    SellMoreReportScopes,
+    SellMoreAttention,
+    SellMoreHomeService,
+    SellMoreReportsService,
+    SellMoreAdminOrdersService,
+    SellMoreAdminListingsService,
+    SellMoreAdminOverviewService,
     // SM10: push, email and live updates
     SellMoreRecipients,
     SellMoreNoticeSender,

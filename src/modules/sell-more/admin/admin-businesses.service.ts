@@ -50,6 +50,11 @@ export class SellMoreAdminBusinessesService {
     private readonly clock: SaversClock,
   ) {}
 
+  /** "Businesses awaiting approval" on D11. */
+  waiting(): Promise<number> {
+    return this.prisma.organisationVerification.count({ where: WAITING });
+  }
+
   async list(q: AdminBusinessListDto) {
     const p = pageOf(q);
     const text = q.q?.trim();

@@ -41,10 +41,12 @@ export class PortalInsightsService {
 
   async outcomes(scope: InsightsScope): Promise<SaversOutcomesDto> {
     const m = await this.query.outcomes(scope);
+    // A Savers bag or item filter can't match business sales.
+    const businesses = scope.kind ? 0 : await this.query.soldToBusinessesKg(scope);
     const kg = (p: OutcomePathway) => m.get(p)?.kg ?? 0;
     return {
       soldToCustomersKg: kg3(kg(OutcomePathway.SOLD_TO_CONSUMER)),
-      soldToBusinessesKg: kg3(kg(OutcomePathway.SOLD_TO_BUSINESS)),
+      soldToBusinessesKg: kg3(businesses),
       donatedKg: kg3(kg(OutcomePathway.DONATED)),
       mfcRecordedKg: kg3(MFC_RECORDED_PATHWAYS.reduce((a, p) => a + kg(p), 0)),
     };

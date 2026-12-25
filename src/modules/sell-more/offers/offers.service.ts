@@ -147,7 +147,8 @@ export class SellMoreOffersService implements OnModuleInit {
           freightPaidBy: l.freightPaidBy ?? 'AGREE_PER_ORDER',
           resaleLimits: l.resaleLimits,
           expiresAt: this.rules.deadline(shopper, l.endsAt),
-          rounds: { create: { side: BUYER, round: 1, priceMinor: dto.priceMinor, totalMinor: quote.goodsMinor, note: cleanText(dto.note), actorUserId: caller.userId } },
+          rounds: { create: { side: BUYER, round: 1, priceMinor: dto.priceMinor, totalMinor: quote.goodsMinor, note: cleanText(dto.note), actorUserId: caller.userId, createdAt: this.clock.now() } },
+          createdAt: this.clock.now(),
         },
       });
       await this.threads.open(tx, { listingId: l.id, sellerOrganisationId: l.organisationId, sellerSiteId: l.siteId, buyerOrganisationId: caller.organisationId, buyerSiteId: shopper.site.id });
@@ -180,7 +181,7 @@ export class SellMoreOffersService implements OnModuleInit {
           expiresAt: new Date(Math.min(this.clock.now().getTime() + settings.answerHours * HOUR_MS, l.endsAt?.getTime() ?? Infinity)),
           remindedAt: null,
           version: { increment: 1 },
-          rounds: { create: { side, round: (seller ? o.sellerRounds : o.buyerRounds) + 1, priceMinor: dto.priceMinor, totalMinor: dto.priceMinor * o.quantity, note, actorUserId: caller.userId } },
+          rounds: { create: { side, round: (seller ? o.sellerRounds : o.buyerRounds) + 1, priceMinor: dto.priceMinor, totalMinor: dto.priceMinor * o.quantity, note, actorUserId: caller.userId, createdAt: this.clock.now() } },
         },
       });
       await this.tell(tx, l, row, 'SELL_MORE_OFFER_COUNTERED', seller ? BUYER : SELLER, `v${row.version}`);

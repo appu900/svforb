@@ -45,18 +45,28 @@ export class SellMoreLotsService {
     private readonly clock: SaversClock,
   ) {}
 
+  private visible(caller: SellMoreCaller, siteId: number | { in: number[] } | undefined): Prisma.ProductWhereInput {
+    const site = siteId !== undefined ? { siteId } : {};
+    return {
+      organisationId: caller.organisationId,
+      kind: ProductKind.ITEM,
+      // An archived product stays on the list while there is stock of it.
+      OR: [{ archivedAt: null }, { stockLots: { some: { organisationId: caller.organisationId, ...site } } }],
+      ...(siteId !== undefined ? { AND: [{ OR: [{ scope: ProductScope.ORG }, { siteId }] }] } : {}),
+    };
+  }
+
+  /** "12 products" on M01: the same products as M02 lists. */
+  async productCount(caller: SellMoreCaller, siteId?: number): Promise<number> {
+    return this.prisma.product.count({ where: this.visible(caller, await this.access.siteFilter(caller, siteId)) });
+  }
+
   async inventory(caller: SellMoreCaller, q: InventoryQueryDto) {
     this.access.requireView(caller, 'SELLER');
     const siteId = await this.access.siteFilter(caller, q.siteId);
     const p = pageOf(q);
     const lotWhere: Prisma.StockLotWhereInput = { organisationId: caller.organisationId, ...(siteId !== undefined ? { siteId } : {}) };
-    const visible: Prisma.ProductWhereInput = {
-      organisationId: caller.organisationId,
-      kind: ProductKind.ITEM,
-      // An archived product stays on the list while there is stock of it.
-      OR: [{ archivedAt: null }, { stockLots: { some: lotWhere } }],
-      ...(siteId !== undefined ? { AND: [{ OR: [{ scope: ProductScope.ORG }, { siteId }] }] } : {}),
-    };
+    const visible = this.visible(caller, siteId);
     const like = q.q ? likePattern(q.q).slice(1, -1) : null;
     const where: Prisma.ProductWhereInput = like
       ? {

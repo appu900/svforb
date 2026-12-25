@@ -82,6 +82,8 @@ export class SellMoreFeesService {
       covered: topUpMinor === 0,
       topUpMinor,
       closed: closed !== null,
+      /** The monthly fee applies to this month (R-SM-FEE-06) */
+      started: closed !== null || due,
       taxMinor: paid.reduce((n, c) => n + c.taxMinor, 0),
       totalChargedMinor: paid.reduce((n, c) => n + c.totalMinor, 0),
       card: card?.providerPaymentMethodId && card.last4 ? { last4: card.last4, brand: card.brand } : null,
@@ -128,6 +130,12 @@ export class SellMoreFeesService {
     const p = pageOf(q);
     const [total, rows] = await Promise.all([this.prisma.sellMoreCharge.count({ where }), this.prisma.sellMoreCharge.findMany({ where, include: INCLUDE, orderBy: { id: 'desc' }, skip: p.skip, take: p.take })]);
     return paged(rows.map((c) => this.adminView(c)), total, p);
+  }
+
+  /** Commission and credits of one order, for the admin order page. */
+  async adminForOrder(orderId: number) {
+    const rows = await this.prisma.sellMoreCharge.findMany({ where: { orderId }, include: INCLUDE, orderBy: { id: 'asc' } });
+    return rows.map((c) => this.adminView(c));
   }
 
   async adminRetry(publicId: string, reason: string, actor: ModuleSwitchActor) {

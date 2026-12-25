@@ -1,11 +1,13 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SellMoreSide } from '@prisma/client';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { NoCache } from '../../../infra/http-cache/http-cache.decorators';
 import { SkipSubscriptionCheck } from '../../subscriptions/decorators/skip-subscription-check.decorator';
 import { SellMoreAccessService } from '../access/sell-more-access.service';
 import { OptionalReasonDto, VersionDto } from '../buying/buying.dto';
 import type { SellMoreRequest } from '../common/sell-more-request';
+import { SellMoreHomeService } from '../reports/home.service';
 import { SellMoreEnabledGuard } from '../sell-more-enabled.guard';
 import { ConfirmOrderDto, DispatchDto, InvoiceDto, OrdersQueryDto, ReceiveDto, ReceivePreviewDto, RejectDto, ReturnsDto } from './orders.dto';
 import { SellMoreOrdersService } from './orders.service';
@@ -21,12 +23,16 @@ export class SellMoreOrdersController {
   constructor(
     private readonly access: SellMoreAccessService,
     private readonly orders: SellMoreOrdersService,
+    private readonly home: SellMoreHomeService,
   ) {}
 
   @Get()
   @ApiOperation({ summary: 'Orders of one side, active or finished' })
   async list(@Req() req: SellMoreRequest, @Query() q: OrdersQueryDto) {
-    return this.orders.list(await this.access.caller(req.user), q);
+    const caller = await this.access.caller(req.user);
+    const list = await this.orders.list(caller, q);
+    // M14 "This month"
+    return q.role === SellMoreSide.BUYER ? { ...list, month: await this.home.purchases(caller, q.siteId) } : list;
   }
 
   @Get(':id')

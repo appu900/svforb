@@ -617,6 +617,24 @@ export class InsightsQuery {
     return out;
   }
 
+  /** Food sold through Sell More (D01 "Sold to businesses"). Its category, group and sites are on the order. */
+  async soldToBusinessesKg(scope: InsightsScope, period: InsightsPeriod = scope.period): Promise<number> {
+    if (this.empty(scope)) return 0;
+    const { from, to } = this.bounds(scope, period);
+    const c: Prisma.Sql[] = [Prisma.sql`f."module" = 'SELL_MORE'::"ModuleKey"`, Prisma.sql`f."pathway" = 'SOLD_TO_BUSINESS'::"OutcomePathway"`, Prisma.sql`f."occurredAt" >= ${from}`, Prisma.sql`f."occurredAt" < ${to}`];
+    if (scope.organisationId !== null) c.push(Prisma.sql`f."organisationId" = ${scope.organisationId}`);
+    if (scope.siteIds !== null) c.push(Prisma.sql`f."siteId" IN (${Prisma.join(scope.siteIds)})`);
+    if (scope.groupId !== undefined) c.push(Prisma.sql`o."snapshotGroupId" = ${scope.groupId}`);
+    if (scope.clusterId !== undefined) c.push(Prisma.sql`o."snapshotClusterId" = ${scope.clusterId}`);
+    if (scope.territoryId !== undefined) c.push(Prisma.sql`o."snapshotTerritoryId" = ${scope.territoryId}`);
+    if (scope.categoryKey) c.push(Prisma.sql`o."categoryKey" = ${scope.categoryKey}`);
+    const [r] = await this.raw<{ kg: Prisma.Decimal | null }[]>`
+      SELECT SUM(f."weightKg") AS kg FROM "food_outcomes" f
+      LEFT JOIN "sell_more_orders" o ON o."publicId" = f."sourceId"
+      WHERE ${Prisma.join(c, ' AND ')}`;
+    return n(r?.kg);
+  }
+
   async donationTotals(scope: InsightsScope, period: InsightsPeriod = scope.period): Promise<{ totalKg: number; completedCount: number }> {
     if (this.empty(scope)) return { totalKg: 0, completedCount: 0 };
     const [r] = await this.raw<{ kg: Prisma.Decimal | null; count: bigint }[]>`

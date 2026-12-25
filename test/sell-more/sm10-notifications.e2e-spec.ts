@@ -34,7 +34,7 @@ describe('SM10 notifications and live updates', () => {
   async function colleague(b: TestBusiness, over: { canSell?: boolean; canBuy?: boolean; site?: boolean } = {}) {
     const user = await createUser(t.prisma);
     await t.prisma.orgMemeberShip.create({ data: { userId: user.id, organisationId: b.org.id, orgRole: OrgRole.ORG_MEMBER, canSell: over.canSell ?? false, canBuy: over.canBuy ?? false } });
-    if (over.site !== false) await t.prisma.siteAccess.create({ data: { userId: user.id, siteId: b.site.id, organisationId: b.org.id } as never });
+    if (over.site !== false) await t.prisma.siteAccess.create({ data: { userId: user.id, siteId: b.site.id, organisationId: b.org.id, grantedBy: b.user.id } });
     return { user, token: tokenFor(t, user, b.org, b.site) };
   }
   const buy = async (listingId: string) => (await shop.post(`/sell-more/market/${listingId}/buy`, buyBody(buyer)).expect(201)).body;

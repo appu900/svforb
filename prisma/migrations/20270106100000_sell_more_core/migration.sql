@@ -781,6 +781,9 @@ CREATE INDEX "sell_more_listings_productId_batchNumber_idx" ON "sell_more_listin
 CREATE INDEX "sell_more_listings_sourceListingId_idx" ON "sell_more_listings"("sourceListingId");
 
 -- CreateIndex
+CREATE INDEX "sell_more_listings_rootListingId_idx" ON "sell_more_listings"("rootListingId");
+
+-- CreateIndex
 CREATE INDEX "sell_more_listings_location_gist_idx" ON "sell_more_listings" USING GIST ("location");
 
 -- CreateIndex
@@ -860,6 +863,9 @@ CREATE INDEX "sell_more_orders_sellerOrganisationId_completedAt_idx" ON "sell_mo
 
 -- CreateIndex
 CREATE INDEX "sell_more_orders_buyerOrganisationId_completedAt_idx" ON "sell_more_orders"("buyerOrganisationId", "completedAt");
+
+-- CreateIndex
+CREATE INDEX "sell_more_orders_sellerOrganisationId_buyerOrganisationId_co_idx" ON "sell_more_orders"("sellerOrganisationId", "buyerOrganisationId", "completedAt");
 
 -- CreateIndex
 CREATE INDEX "sell_more_orders_completedAt_idx" ON "sell_more_orders"("completedAt");

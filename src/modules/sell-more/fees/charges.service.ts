@@ -107,6 +107,7 @@ export class SellMoreChargesService implements OnModuleInit {
           taxRateBps: b.market.taxRateBps,
           taxMinor,
           totalMinor: x.amountMinor + taxMinor,
+          createdAt: now,
           // R-SM-FEE-09: collected on one invoice after the month has ended.
           ...(monthly ? { status: C.INVOICED, statementKey: `${organisationId}:${x.month}` } : { status: C.SCHEDULED, nextTryAt: now }),
         },

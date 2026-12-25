@@ -32,7 +32,7 @@ describe('SM2 setup, roles and approval', () => {
   const member = async (over: { canSell?: boolean; canBuy?: boolean; siteRole?: SiteRole; enterpriseRole?: EnterpriseRole }) => {
     const user = await createUser(t.prisma);
     await t.prisma.orgMemeberShip.create({ data: { userId: user.id, organisationId: b.org.id, orgRole: OrgRole.ORG_MEMBER, canSell: over.canSell, canBuy: over.canBuy, enterpriseRole: over.enterpriseRole } });
-    await t.prisma.siteAccess.create({ data: { userId: user.id, organisationId: b.org.id, siteId: b.site.id, siteRole: over.siteRole ?? SiteRole.STAFF } });
+    await t.prisma.siteAccess.create({ data: { userId: user.id, organisationId: b.org.id, siteId: b.site.id, siteRole: over.siteRole ?? SiteRole.STAFF, grantedBy: b.user.id } });
     return { user, api: api(t, tokenFor(t, user, b.org, b.site)) };
   };
 
