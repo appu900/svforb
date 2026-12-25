@@ -68,24 +68,27 @@ A screen milestone starts only when the backend milestones in its "Needs" column
 
 ## Status (all repos)
 
-🔨 = built, not tested yet. ✅ = tested and accepted. Change it here and in the repo's `MILESTONES.md`.
+🔨 = built; something is still to be tested (see below). ✅ = built and tested locally (automatic tests, and the screens on an Android emulator or in the browser), 25 Dec 2026. Change it here and in the repo's `MILESTONES.md`.
 
 | svforb | | App | | Portal | |
 |---|---|---|---|---|---|
-| SM0 Groundwork | 🔨 | BM0 Foundation | 🔨 | PM0 Foundation | ☐ |
-| SM1 Fees and settings | 🔨 | BM1 Home and setup | 🔨 | PM1 Buyer marketplace | ☐ |
-| SM2 Verification and roles | 🔨 | BM2 Inventory | 🔨 | PM2 Seller workflows | ☐ |
-| SM3 Inventory | 🔨 | BM3 Create listing | 🔨 | PM3 Seller reporting | ☐ |
-| SM4 Listings | 🔨 | BM4 Marketplace and offers | 🔨 | PM4 Saveful admin | ☐ |
-| SM5 Marketplace | 🔨 | BM5 Listings, offers, enquiries | 🔨 | PM5 Plans and modules | ☐ |
-| SM6 Buying | 🔨 | BM6 Orders and delivery | 🔨 | PM6 QA and release | ☐ |
-| SM7 Orders and delivery | 🔨 | BM7 Leftovers and recalls | 🔨 | SG3 Finish Savers | ☐ |
-| SM8 Charging | 🔨 | BM8 Notifications and links | 🔨 | | |
-| SM9 Recalls and leftovers | 🔨 | BM9 QA and release | ☐ | | |
-| SM10 Notifications | 🔨 | SG2 Finish Savers | 🔨 | | |
-| SM11 Reports and admin | 🔨 | | | | |
+| SM0 Groundwork | ✅ | BM0 Foundation | ✅ | PM0 Foundation | ✅ |
+| SM1 Fees and settings | ✅ | BM1 Home and setup | ✅ | PM1 Buyer marketplace | ✅ |
+| SM2 Verification and roles | ✅ | BM2 Inventory | ✅ | PM2 Seller workflows | ✅ |
+| SM3 Inventory | ✅ | BM3 Create listing | ✅ | PM3 Seller reporting | ✅ |
+| SM4 Listings | ✅ | BM4 Marketplace and offers | ✅ | PM4 Saveful admin | ✅ |
+| SM5 Marketplace | ✅ | BM5 Listings, offers, enquiries | ✅ | PM5 Plans and modules | ✅ |
+| SM6 Buying | ✅ | BM6 Orders and delivery | ✅ | PM6 QA and release | 🔨 |
+| SM7 Orders and delivery | ✅ | BM7 Leftovers and recalls | ✅ | SG3 Finish Savers | 🔨 |
+| SM8 Charging | ✅ | BM8 Notifications and links | ✅ | | |
+| SM9 Recalls and leftovers | ✅ | BM9 QA and release | 🔨 | | |
+| SM10 Notifications | ✅ | SG2 Finish Savers | 🔨 | | |
+| SM11 Reports and admin | ✅ | | | | |
 | SM12 Hardening | 🔨 | | | | |
 | SG1 Finish Savers | 🔨 | | | | |
+
+Still to be tested: real card charges with Stripe test keys (SM12), a load test (SM12), real iPhones and Android phones
+(BM9), the deployed portal (PM6), and the Savers screens touched by SG1–SG3 by hand (their automatic tests pass).
 
 ## How to run a milestone
 

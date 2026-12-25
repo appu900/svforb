@@ -8,20 +8,20 @@ Read `BASE_PROMPT.md`, then `SPEC.md`, `CONTRACT.md` and `TESTING.md`. Paths bel
 
 | # | Milestone | Needs | Unblocks | Status |
 |---|---|---|---|---|
-| SM0 | Groundwork and billing fix | none | everything, BM0, PM0 | 🔨 built, not tested |
-| SM1 | Fees and market settings | SM0 | PM5 | 🔨 built, not tested |
-| SM2 | Verification, roles, setup | SM1 | BM1 | 🔨 built, not tested |
-| SM3 | Inventory | SM2 | BM2 | 🔨 built, not tested |
-| SM4 | Listings | SM3 | BM3 | 🔨 built, not tested |
-| SM5 | Marketplace | SM4 | BM4, PM1 | 🔨 built, not tested |
-| SM6 | Buying: requests, offers, messages | SM5 | BM4, BM5, PM1 | 🔨 built, not tested |
-| SM7 | Orders and delivery | SM6 | BM6, PM1 | 🔨 built, not tested |
-| SM8 | Charging | SM7 | BM6, launch | 🔨 built, not tested |
-| SM9 | Recalls and leftovers | SM7 (SM8 for amounts) | BM7, PM2 | 🔨 built, not tested |
-| SM10 | Notifications and live updates | SM9 | BM8 | 🔨 built, not tested |
-| SM11 | Reports and admin | SM8, SM9 | BM8, PM3, PM4 | 🔨 built, not tested |
-| SM12 | Hardening and release | all | BM9, PM6 | 🔨 built, not tested |
-| SG1 | Finish the open Savers items | none | SG2, SG3 | 🔨 built, not tested |
+| SM0 | Groundwork and billing fix | none | everything, BM0, PM0 | ✅ built and tested locally |
+| SM1 | Fees and market settings | SM0 | PM5 | ✅ built and tested locally |
+| SM2 | Verification, roles, setup | SM1 | BM1 | ✅ built and tested locally |
+| SM3 | Inventory | SM2 | BM2 | ✅ built and tested locally |
+| SM4 | Listings | SM3 | BM3 | ✅ built and tested locally |
+| SM5 | Marketplace | SM4 | BM4, PM1 | ✅ built and tested locally |
+| SM6 | Buying: requests, offers, messages | SM5 | BM4, BM5, PM1 | ✅ built and tested locally |
+| SM7 | Orders and delivery | SM6 | BM6, PM1 | ✅ built and tested locally |
+| SM8 | Charging | SM7 | BM6, launch | ✅ built and tested locally |
+| SM9 | Recalls and leftovers | SM7 (SM8 for amounts) | BM7, PM2 | ✅ built and tested locally |
+| SM10 | Notifications and live updates | SM9 | BM8 | ✅ built and tested locally |
+| SM11 | Reports and admin | SM8, SM9 | BM8, PM3, PM4 | ✅ built and tested locally |
+| SM12 | Hardening and release | all | BM9, PM6 | 🔨 built, last checks open (README) |
+| SG1 | Finish the open Savers items | none | SG2, SG3 | 🔨 built, last checks open (README) |
 
 ---
 
